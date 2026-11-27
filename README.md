@@ -92,3 +92,7 @@ The published `MiniMon.exe` includes these libraries:
 | System.Management, System.IO.Ports | MIT | [github.com/dotnet/runtime](https://github.com/dotnet/runtime) |
 
 The MPL-2.0 libraries are used unmodified; their source code is available at the links above.
+
+## License
+
+Copyright (c) 2026 valbergProd. All rights reserved. The source code is published for viewing only. You're welcome to download and use `MiniMon.exe` for free for your own use, but not to copy, modify or redistribute the code or the program. See [LICENSE](LICENSE).
