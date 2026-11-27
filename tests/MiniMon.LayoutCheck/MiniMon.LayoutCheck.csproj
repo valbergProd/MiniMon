@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Renders MiniMon's readout with the longest values at 100 % and 150 % scaling and checks that
+       no column runs into its neighbour. Uses the app's own Readout code; nothing here ships. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\MiniMon\Readout.cs" Link="Readout.cs" />
+    <Compile Include="..\..\src\MiniMon\SensorReader.cs" Link="SensorReader.cs" />
+    <Compile Include="..\..\src\MiniMon\NvmlGpu.cs" Link="NvmlGpu.cs" />
+    <Compile Include="..\..\src\MiniMon\PeakTracker.cs" Link="PeakTracker.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
+
+</Project>

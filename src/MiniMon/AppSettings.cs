@@ -1,0 +1,98 @@
+using System.Globalization;
+
+namespace MiniMon;
+
+/// <summary>Window position, size and "Hover over", stored as key=value lines in %APPDATA%\MiniMon\settings.ini.</summary>
+internal sealed class AppSettings
+{
+    public Point? Location { get; set; }
+    public Size? Size { get; set; }
+
+    /// <summary>
+    /// Keep the window above all others. On by default. Stored as "HoverOver"; the older "TopMost"
+    /// key is deliberately ignored so the new default applies to existing installs too.
+    /// </summary>
+    public bool HoverOver { get; set; } = true;
+
+    /// <summary>The minimal dark design (the default) instead of the classic gray one. Stored as "Design=Minimal|Classic".</summary>
+    public bool Minimal { get; set; } = true;
+
+    /// <summary>Period for the "(…°C top)" peak: 24, 12, 6 or 3 hours. Stored as "PeakHours".</summary>
+    public int PeakHours { get; set; } = 24;
+
+    public static readonly int[] PeakHourChoices = { 24, 12, 6, 3 };
+
+    private static string FilePath => PathFor("MiniMon");
+
+    /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
+    private static string LegacyFilePath => PathFor("MiniTemp");
+
+    private static string PathFor(string appName) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), appName, "settings.ini");
+
+    public static AppSettings Load()
+    {
+        var settings = new AppSettings();
+        try
+        {
+            var path = File.Exists(FilePath) ? FilePath : LegacyFilePath;
+            if (!File.Exists(path))
+                return settings;
+
+            int? x = null, y = null, w = null, h = null;
+            foreach (var line in File.ReadAllLines(path))
+            {
+                var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
+                if (parts.Length != 2)
+                    continue;
+                switch (parts[0])
+                {
+                    case "X" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vx): x = vx; break;
+                    case "Y" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vy): y = vy; break;
+                    case "Width" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vw): w = vw; break;
+                    case "Height" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vh): h = vh; break;
+                    case "HoverOver" when bool.TryParse(parts[1], out var t): settings.HoverOver = t; break;
+                    case "Design": settings.Minimal = parts[1].Equals("Minimal", StringComparison.OrdinalIgnoreCase); break;
+                    case "PeakHours" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ph)
+                                          && PeakHourChoices.Contains(ph): settings.PeakHours = ph; break;
+                }
+            }
+            if (x is not null && y is not null)
+                settings.Location = new Point(x.Value, y.Value);
+            if (w > 0 && h > 0)
+                settings.Size = new Size(w.Value, h.Value);
+        }
+        catch
+        {
+            // Unreadable settings fall back to defaults.
+        }
+        return settings;
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            var lines = new List<string>();
+            if (Location is Point p)
+            {
+                lines.Add(FormattableString.Invariant($"X={p.X}"));
+                lines.Add(FormattableString.Invariant($"Y={p.Y}"));
+            }
+            if (Size is Size s)
+            {
+                lines.Add(FormattableString.Invariant($"Width={s.Width}"));
+                lines.Add(FormattableString.Invariant($"Height={s.Height}"));
+            }
+            lines.Add($"HoverOver={HoverOver}");
+            lines.Add($"Design={(Minimal ? "Minimal" : "Classic")}");
+            lines.Add(FormattableString.Invariant($"PeakHours={PeakHours}"));
+            File.WriteAllLines(FilePath, lines);
+        }
+        catch
+        {
+            // Not being able to persist settings must never break the monitor.
+        }
+    }
+}

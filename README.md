@@ -1,0 +1,94 @@
+<img src="docs/icon.png" width="64" align="right" alt="MiniMon icon">
+
+# MiniMon
+
+MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that stays on top of your games, with the highest temperatures from the last 24, 12, 6 or 3 hours. It's built to run next to demanding games with almost no overhead. [Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/MiniMon.exe).
+
+![MiniMon](docs/screenshot.png)
+
+## Getting started
+
+1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/MiniMon.exe). It's a single portable file: no installer, nothing to set up.
+2. Run it. If the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) isn't installed, Windows offers to download it.
+3. The file isn't code-signed, so Windows SmartScreen may warn the first time. Choose *More info* → *Run anyway*.
+
+GPU temperature, load and VRAM, CPU load and RAM use work right away. CPU and RAM temperatures need administrator rights and a driver; see [CPU and RAM temperatures](#cpu-and-ram-temperatures).
+
+## What it shows
+
+| Row | Temperature | Top | Load | Memory |
+|---|---|---|---|---|
+| GPU | GPU core | highest in the chosen period | GPU load | dedicated VRAM: used / total GB (percent) |
+| CPU | CPU package | highest in the chosen period | total CPU load | |
+| RAM | hottest memory module | highest in the chosen period | | system RAM: used / total GB (percent) |
+
+- Values are color-coded with the same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red. Top temperatures are gray.
+- `—` means a reading isn't available right now. MiniMon never shows a made-up value like `0°C`.
+- It refreshes every 2 seconds. The columns are fixed, so values don't jump around as they change.
+
+## Settings
+
+Click the ⚙ (or right-click anywhere in the window):
+
+- **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
+- **Top temp:** the period for the "(…°C top)" values: last 24h, 12h, 6h or 3h.
+- **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
+- **Exit**
+
+Drag the window anywhere to move it, and drag its edges to resize it; the text scales with it. MiniMon remembers its position, size and settings.
+
+## CPU and RAM temperatures
+
+Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver:
+
+1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon never installs drivers itself.
+2. Run MiniMon as administrator (right-click → *Run as administrator*).
+
+To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\admin-shortcut.ps1
+```
+
+It asks for administrator rights once, then creates a scheduled task and a *MiniMon (admin)* desktop shortcut that start MiniMon as administrator without a prompt. After that, starting `MiniMon.exe` normally also switches to admin mode by itself. To undo it, run the script again with `-Remove`.
+
+RAM temperature only appears if your memory modules have a thermal sensor. Most DDR5 modules do, and some DDR4 modules do.
+
+## Light on resources
+
+MiniMon is meant to run while you play:
+
+- NVIDIA values come straight from the driver (NVML) instead of polling every sensor on the card.
+- Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
+- Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
+- Typically under 0.5% of one CPU core and about 25–40 MB of memory.
+
+## Limitations
+
+- A game in exclusive fullscreen can't be covered by any window. Use the game's borderless or windowed-fullscreen mode, or put MiniMon on a second monitor.
+- AMD and Intel GPUs are read through LibreHardwareMonitor, and what's available depends on the card and driver.
+- Top temperatures are tracked in 10-minute steps and saved once an hour and on exit, so a crash can lose up to the last hour of peaks.
+
+## Build from source
+
+Requires the .NET 8 SDK on Windows.
+
+```powershell
+dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
+```
+
+`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC. `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling. `tools\make-icon.ps1` regenerates the icon.
+
+## Third-party software
+
+The published `MiniMon.exe` includes these libraries:
+
+| Library | License | Source |
+|---|---|---|
+| LibreHardwareMonitorLib | MPL-2.0 | [github.com/LibreHardwareMonitor/LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) |
+| RAMSPDToolkit-NDD | MPL-2.0 | [github.com/Blacktempel/RAMSPDToolkit](https://github.com/Blacktempel/RAMSPDToolkit) |
+| DiskInfoToolkit | MPL-2.0 | [github.com/Blacktempel/DiskInfoToolkit](https://github.com/Blacktempel/DiskInfoToolkit) |
+| HidSharp | Apache-2.0 | [software.seekye.com/hidsharp](https://software.seekye.com/hidsharp) |
+| System.Management, System.IO.Ports | MIT | [github.com/dotnet/runtime](https://github.com/dotnet/runtime) |
+
+The MPL-2.0 libraries are used unmodified; their source code is available at the links above.

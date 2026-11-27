@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+
+# Build output: the exe is attached to GitHub releases, not committed
+publish/
+
+# Local test and debug leftovers
+copytest/
+debug*.txt
+*.log
