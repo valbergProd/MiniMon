@@ -11,28 +11,30 @@ internal readonly record struct Display(string Text, Tone Tone)
 
 /// <summary>Everything in the readout; compared as a whole so the window only repaints on a visible change.</summary>
 internal readonly record struct View(
-    Display GpuTemp, Display GpuPeak, Display GpuLoad, Display GpuMemory,
+    Display GpuTemp, Display GpuPeak, Display GpuLoad, Display GpuMemory, Display GpuFree,
     Display CpuTemp, Display CpuPeak, Display CpuLoad,
-    Display RamTemp, Display RamPeak, Display RamMemory)
+    Display RamTemp, Display RamPeak, Display RamMemory, Display RamFree)
 {
     /// <summary>Shown for a supported reading that is unavailable; never a made-up zero.</summary>
     public const string Missing = "—";
 
     private static readonly Display M = new(Missing, Tone.Missing);
     private static readonly Display B = Display.Blank;
-    public static readonly View Empty = new(M, B, M, M, M, B, M, M, B, M);
+    public static readonly View Empty = new(M, B, M, M, M, M, B, M, M, B, M, M);
 
     public static View From(Readings r, Peaks p) => new(
         GpuTemp: Value(r.GpuTemp, "°C"),
         GpuPeak: Peak(p.Gpu),
         GpuLoad: Value(r.GpuLoad, "%"),
         GpuMemory: Memory(r.VramUsedMB, r.VramTotalMB, r.VramLoad),
+        GpuFree: Free(r.VramUsedMB, r.VramTotalMB, r.VramLoad),
         CpuTemp: Value(r.CpuTemp, "°C"),
         CpuPeak: Peak(p.Cpu),
         CpuLoad: Value(r.CpuLoad, "%"),
         RamTemp: Value(r.RamTemp, "°C"),
         RamPeak: Peak(p.Ram),
-        RamMemory: Memory(r.RamUsedMB, r.RamTotalMB, r.RamLoad));
+        RamMemory: Memory(r.RamUsedMB, r.RamTotalMB, r.RamLoad),
+        RamFree: Free(r.RamUsedMB, r.RamTotalMB, r.RamLoad));
 
     /// <summary>Same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red.</summary>
     private static Display Value(float? value, string unit)
@@ -54,6 +56,18 @@ internal readonly record struct View(
             return M;
         int rounded = (int)MathF.Round(p);
         return new Display($"{used / 1024:0.0} / {total / 1024:0.0} GB ({rounded}%)", Threshold(rounded));
+    }
+
+    /// <summary>
+    /// "12.0 GB free": total minus used, from the same reading as the memory cell so the numbers add
+    /// up, and colored the same way (it turns red as memory runs out).
+    /// </summary>
+    private static Display Free(double? usedMB, double? totalMB, float? percent)
+    {
+        if (usedMB is not double used || totalMB is not double total || percent is not float p)
+            return M;
+        double free = Math.Max(0, total - used);
+        return new Display($"{free / 1024:0.0} GB free", Threshold((int)MathF.Round(p)));
     }
 
     private static Tone Threshold(int value) => value < 50 ? Tone.Cool : value <= 80 ? Tone.Warm : Tone.Hot;
@@ -102,7 +116,7 @@ internal sealed record Palette(
 }
 
 /// <summary>
-/// The three-row table (GPU, CPU, RAM; columns temperature, 24 h peak, load, memory) with fixed,
+/// The three-row table (GPU, CPU, RAM; columns temperature, peak, load, memory, free memory) with fixed,
 /// right-aligned columns. Column widths are measured from the widest text each column can hold, in
 /// the actual font at the actual scale, so values never shift as they change and always fit at any
 /// display scaling.
@@ -114,6 +128,7 @@ internal sealed class Readout : IDisposable
     private const string WidestPeak = "(100°C top)";
     private const string WidestLoad = "100%";
     private const string WidestMemory = "999.9 / 999.9 GB (100%)";
+    private const string WidestFree = "999.9 GB free";
 
     private static readonly string[] Labels = { "GPU", "CPU", "RAM" };
 
@@ -121,7 +136,8 @@ internal sealed class Readout : IDisposable
     private const TextFormatFlags Right = TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
 
     private readonly Font _font;
-    private readonly int _tempLeft, _tempRight, _peakLeft, _peakRight, _loadLeft, _loadRight, _memoryLeft, _memoryRight, _rowHeight;
+    private readonly int _tempLeft, _tempRight, _peakLeft, _peakRight, _loadLeft, _loadRight,
+                         _memoryLeft, _memoryRight, _freeLeft, _freeRight, _rowHeight;
 
     public Size Size { get; }
 
@@ -143,8 +159,10 @@ internal sealed class Readout : IDisposable
         _loadRight = _loadLeft + Measure(WidestLoad);
         _memoryLeft = _loadRight + gap;
         _memoryRight = _memoryLeft + Measure(WidestMemory);
+        _freeLeft = _memoryRight + gap;
+        _freeRight = _freeLeft + Measure(WidestFree);
         _rowHeight = _font.Height + S(5);
-        Size = new Size(_memoryRight, _rowHeight * Labels.Length - S(5));
+        Size = new Size(_freeRight, _rowHeight * Labels.Length - S(5));
     }
 
     /// <summary>Draws the table with its top-left corner at <paramref name="origin"/>, without a background.</summary>
@@ -152,19 +170,20 @@ internal sealed class Readout : IDisposable
     {
         var rows = new[]
         {
-            (palette.Gpu, v.GpuTemp, v.GpuPeak, v.GpuLoad, v.GpuMemory),
-            (palette.Cpu, v.CpuTemp, v.CpuPeak, v.CpuLoad, Display.Blank),
-            (palette.Ram, v.RamTemp, v.RamPeak, Display.Blank, v.RamMemory),
+            (palette.Gpu, v.GpuTemp, v.GpuPeak, v.GpuLoad, v.GpuMemory, v.GpuFree),
+            (palette.Cpu, v.CpuTemp, v.CpuPeak, v.CpuLoad, Display.Blank, Display.Blank),
+            (palette.Ram, v.RamTemp, v.RamPeak, Display.Blank, v.RamMemory, v.RamFree),
         };
         for (int i = 0; i < rows.Length; i++)
         {
             int y = origin.Y + i * _rowHeight;
-            var (labelColor, temp, peak, load, memory) = rows[i];
+            var (labelColor, temp, peak, load, memory, free) = rows[i];
             TextRenderer.DrawText(g, Labels[i], _font, new Point(origin.X, y), labelColor, Left);
             Cell(g, temp, palette, origin.X + _tempLeft, origin.X + _tempRight, y);
             Cell(g, peak, palette, origin.X + _peakLeft, origin.X + _peakRight, y);
             Cell(g, load, palette, origin.X + _loadLeft, origin.X + _loadRight, y);
             Cell(g, memory, palette, origin.X + _memoryLeft, origin.X + _memoryRight, y);
+            Cell(g, free, palette, origin.X + _freeLeft, origin.X + _freeRight, y);
         }
     }
 

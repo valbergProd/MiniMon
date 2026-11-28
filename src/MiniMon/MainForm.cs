@@ -18,6 +18,10 @@ internal sealed class MainForm : Form
     private const int PollIntervalMs = 2000;
     private const float MinZoom = 0.75f; // smallest text relative to the default size
 
+    // Bump when the table's columns change, so a window size saved for the old table isn't reused
+    // (see AppSettings.LayoutVersion). 2 = free-memory column added.
+    private const int LayoutVersion = 2;
+
     // Title line colors (classic design), matching the standard Windows 11 light title bar.
     private static readonly Color TitleBack = Color.FromArgb(0xF3, 0xF3, 0xF3);
     private static readonly Color TitleInactiveText = Color.FromArgb(0x8A, 0x8A, 0x8A);
@@ -108,7 +112,7 @@ internal sealed class MainForm : Form
         _readoutScale = _scale;
         _baseReadoutSize = _readout.Size;
         ApplyDesign(_settings.Minimal, fitWindow: true);
-        if (_settings.Size is Size savedSize)
+        if (_settings.Size is Size savedSize && _settings.LayoutVersion == LayoutVersion)
             Size = new Size(Math.Max(savedSize.Width, MinimumSize.Width), Math.Max(savedSize.Height, MinimumSize.Height));
 
         ApplyHoverOver();
@@ -307,8 +311,10 @@ internal sealed class MainForm : Form
 
         // Text doesn't shrink exactly proportionally (hinting), so measure the smallest table for real.
         MinimumSize = Size.Empty;
+        // Set the window size, not ClientSize: before the handle exists WinForms would add a standard
+        // frame to a client size, which the minimal design doesn't have.
         if (fitWindow)
-            ClientSize = ClientSizeFor(_readout.Size);
+            Size = SizeFromClientSize(ClientSizeFor(_readout.Size));
         using (var smallest = new Readout(_scale * MinZoom))
             MinimumSize = SizeFromClientSize(ClientSizeFor(smallest.Size));
 
@@ -540,6 +546,7 @@ internal sealed class MainForm : Form
         {
             _settings.Location = Location;
             _settings.Size = Size;
+            _settings.LayoutVersion = LayoutVersion;
         }
         _settings.Save();
 

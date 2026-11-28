@@ -2,13 +2,13 @@
 
 # MiniMon
 
-MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that stays on top of your games, with the highest temperatures from the last 24, 12, 6 or 3 hours. It's built to run next to demanding games with almost no overhead. [Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/MiniMon.exe).
+MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that stays on top of your games, with the highest temperatures from the last 24, 12, 6 or 3 hours. It's built to run next to demanding games with almost no overhead. [Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.1.0/MiniMon.exe).
 
 ![MiniMon](docs/screenshot.png)
 
 ## Getting started
 
-1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/MiniMon.exe). It's a single portable file: no installer, nothing to set up.
+1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/download/v1.1.0/MiniMon.exe). It's a single portable file: no installer, nothing to set up.
 2. Run it. If the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) isn't installed, Windows offers to download it.
 3. The file isn't code-signed, so Windows SmartScreen may warn the first time. Choose *More info* → *Run anyway*.
 
@@ -16,11 +16,11 @@ GPU temperature, load and VRAM, CPU load and RAM use work right away. CPU and RA
 
 ## What it shows
 
-| Row | Temperature | Top | Load | Memory |
-|---|---|---|---|---|
-| GPU | GPU core | highest in the chosen period | GPU load | dedicated VRAM: used / total GB (percent) |
-| CPU | CPU package | highest in the chosen period | total CPU load | |
-| RAM | hottest memory module | highest in the chosen period | | system RAM: used / total GB (percent) |
+| Row | Temperature | Top | Load | Memory | Free |
+|---|---|---|---|---|---|
+| GPU | GPU core | highest in the chosen period | GPU load | dedicated VRAM: used / total GB (percent) | free VRAM in GB |
+| CPU | CPU package | highest in the chosen period | total CPU load | | |
+| RAM | hottest memory module | highest in the chosen period | | system RAM: used / total GB (percent) | free RAM in GB |
 
 - Values are color-coded with the same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red. Top temperatures are gray.
 - `—` means a reading isn't available right now. MiniMon never shows a made-up value like `0°C`.
@@ -44,7 +44,7 @@ Windows only lets programs read CPU and memory-module temperatures with administ
 1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon never installs drivers itself.
 2. Run MiniMon as administrator (right-click → *Run as administrator*).
 
-To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/download/v1.0.0/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
+To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/download/v1.1.0/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\admin-shortcut.ps1

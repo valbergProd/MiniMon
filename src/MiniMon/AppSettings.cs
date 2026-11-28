@@ -9,6 +9,12 @@ internal sealed class AppSettings
     public Size? Size { get; set; }
 
     /// <summary>
+    /// Which table layout <see cref="Size"/> was saved for (stored as "Layout"). When the table gains
+    /// a column, a size saved for the narrower table would shrink the text, so it's ignored once.
+    /// </summary>
+    public int LayoutVersion { get; set; }
+
+    /// <summary>
     /// Keep the window above all others. On by default. Stored as "HoverOver"; the older "TopMost"
     /// key is deliberately ignored so the new default applies to existing installs too.
     /// </summary>
@@ -52,6 +58,7 @@ internal sealed class AppSettings
                     case "Width" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vw): w = vw; break;
                     case "Height" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var vh): h = vh; break;
                     case "HoverOver" when bool.TryParse(parts[1], out var t): settings.HoverOver = t; break;
+                    case "Layout" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var lv): settings.LayoutVersion = lv; break;
                     case "Design": settings.Minimal = parts[1].Equals("Minimal", StringComparison.OrdinalIgnoreCase); break;
                     case "PeakHours" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ph)
                                           && PeakHourChoices.Contains(ph): settings.PeakHours = ph; break;
@@ -84,6 +91,7 @@ internal sealed class AppSettings
             {
                 lines.Add(FormattableString.Invariant($"Width={s.Width}"));
                 lines.Add(FormattableString.Invariant($"Height={s.Height}"));
+                lines.Add(FormattableString.Invariant($"Layout={LayoutVersion}"));
             }
             lines.Add($"HoverOver={HoverOver}");
             lines.Add($"Design={(Minimal ? "Minimal" : "Classic")}");

@@ -15,7 +15,9 @@ var longest = new Readings(
     RamUsedMB: MaxMB, RamTotalMB: MaxMB, RamTemp: 100);
 var full = View.From(longest, new Peaks(100, 100, 100)); // "(100°C top)", the widest peak text
 var b = Display.Blank;
-var blank = new View(b, b, b, b, b, b, b, b, b, b);
+var blank = new View(b, b, b, b, b, b, b, b, b, b, b, b);
+// The widest free text: 999.9 GB free (all of a 999.9 GB total unused).
+var mostFree = View.From(longest with { VramUsedMB = 0, RamUsedMB = 0 }, new Peaks(100, 100, 100));
 
 bool ok = true;
 foreach (var (design, palette) in new[] { ("classic", Palette.Classic), ("minimal", Palette.Dark) })
@@ -34,6 +36,7 @@ foreach (var scale in new[] { 1.0f, 1.5f })
     var peak = Col(blank with { GpuPeak = full.GpuPeak, CpuPeak = full.CpuPeak, RamPeak = full.RamPeak });
     var load = Col(blank with { GpuLoad = full.GpuLoad, CpuLoad = full.CpuLoad });
     var memory = Col(blank with { GpuMemory = full.GpuMemory, RamMemory = full.RamMemory });
+    var free = Col(blank with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree });
     (int L, int R) labels = (labelsOnly.Left, labelsOnly.Right);
 
     void Gap(string a, (int L, int R) x, string c, (int L, int R) y, int minAt96)
@@ -48,13 +51,14 @@ foreach (var scale in new[] { 1.0f, 1.5f })
     Gap("temp", temp, "peak", peak, 3);   // "100°C (100°C top)": one space-like gap by design
     Gap("peak", peak, "load", load, 6);
     Gap("load", load, "memory", memory, 6);
+    Gap("memory", memory, "free", free, 6);
 
     // 1 px tolerance on the left for anti-aliasing fringe; the window adds its own margin around the readout.
-    bool inside = memory.R - margin <= size.Width && labels.L - margin >= -1;
+    bool inside = free.R - margin <= size.Width && labels.L - margin >= -1;
     ok &= inside;
-    Console.WriteLine($"  ink spans {labels.L - margin} .. {memory.R - margin} of {size.Width} px: {(inside ? "inside" : "OUTSIDE")}");
+    Console.WriteLine($"  ink spans {labels.L - margin} .. {free.R - margin} of {size.Width} px: {(inside ? "inside" : "OUTSIDE")}");
 
-    using var bmp = Render(readout, full, palette, margin);
+    using var bmp = Render(readout, full with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree }, palette, margin);
     bmp.Save(Path.Combine(outDir, $"readout-{design}-{scale * 100:0}.png"), ImageFormat.Png);
 }
 
