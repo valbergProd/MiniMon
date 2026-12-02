@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace MiniMon;
 
-/// <summary>Window position, size and "Hover over", stored as key=value lines in %APPDATA%\MiniMon\settings.ini.</summary>
+/// <summary>Window position and size and the Settings choices, stored as key=value lines in %APPDATA%\MiniMon\settings.ini.</summary>
 internal sealed class AppSettings
 {
     public Point? Location { get; set; }
@@ -27,6 +27,16 @@ internal sealed class AppSettings
     public int PeakHours { get; set; } = 24;
 
     public static readonly int[] PeakHourChoices = { 24, 12, 6, 3 };
+
+    /// <summary>The process list feature (its button below the readout). On by default. Stored as "Processes".</summary>
+    public bool ProcessesEnabled { get; set; } = true;
+
+    /// <summary>Whether the process list was open. Closed by default. Stored as "ProcessesOpen".</summary>
+    public bool ProcessesOpen { get; set; }
+
+    /// <summary>Process list sort column and direction; memory, biggest first, by default.</summary>
+    public ProcessSort ProcessSort { get; set; } = ProcessSort.Memory;
+    public bool ProcessSortDescending { get; set; } = true;
 
     private static string FilePath => PathFor("MiniMon");
 
@@ -62,6 +72,10 @@ internal sealed class AppSettings
                     case "Design": settings.Minimal = parts[1].Equals("Minimal", StringComparison.OrdinalIgnoreCase); break;
                     case "PeakHours" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ph)
                                           && PeakHourChoices.Contains(ph): settings.PeakHours = ph; break;
+                    case "Processes" when bool.TryParse(parts[1], out var pe): settings.ProcessesEnabled = pe; break;
+                    case "ProcessesOpen" when bool.TryParse(parts[1], out var po): settings.ProcessesOpen = po; break;
+                    case "ProcessSort" when Enum.TryParse<ProcessSort>(parts[1], ignoreCase: true, out var ps): settings.ProcessSort = ps; break;
+                    case "ProcessSortDescending" when bool.TryParse(parts[1], out var pd): settings.ProcessSortDescending = pd; break;
                 }
             }
             if (x is not null && y is not null)
@@ -96,6 +110,10 @@ internal sealed class AppSettings
             lines.Add($"HoverOver={HoverOver}");
             lines.Add($"Design={(Minimal ? "Minimal" : "Classic")}");
             lines.Add(FormattableString.Invariant($"PeakHours={PeakHours}"));
+            lines.Add($"Processes={ProcessesEnabled}");
+            lines.Add($"ProcessesOpen={ProcessesOpen}");
+            lines.Add($"ProcessSort={ProcessSort}");
+            lines.Add($"ProcessSortDescending={ProcessSortDescending}");
             File.WriteAllLines(FilePath, lines);
         }
         catch

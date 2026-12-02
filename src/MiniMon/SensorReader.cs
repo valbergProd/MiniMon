@@ -36,6 +36,13 @@ internal sealed class SensorReader : IDisposable
     private GpuSensors _gpuSensors;
     private ISensor? _cpuTemp;
     private NvmlGpu? _nvml;
+
+    // GPU load as Task Manager shows it (busiest engine). Opened by OpenGpuEngines; until it has been
+    // tried, GPU load shows "—" rather than briefly showing a different metric.
+    private GpuEngineLoad? _engineLoad;
+    private bool _engineLoadTried;
+    private string? _gpuName;
+
     private readonly List<IHardware> _dimmHardware = new();
     private readonly List<ISensor> _dimmTemps = new();
     private long _nextDimmUpdate; // Environment.TickCount64 deadline; 0 = update on the first read
@@ -62,6 +69,7 @@ internal sealed class SensorReader : IDisposable
             TryUpdate(hw);
 
         _gpu = SelectGpu(all);
+        _gpuName = _gpu?.Name;
         _gpuSensors = _gpu is null ? default : SelectGpuSensors(_gpu);
         GpuDescription = _gpu is null ? "none" : $"{_gpu.Name} [{_gpu.HardwareType}] / {_gpuSensors}";
         if (_gpu?.HardwareType == HardwareType.GpuNvidia)
@@ -96,6 +104,18 @@ internal sealed class SensorReader : IDisposable
             _cpu = null;
             Close(ref _computer);
         }
+    }
+
+    /// <summary>
+    /// Opens Windows' GPU engine counters for the selected GPU, so GPU load matches Task Manager.
+    /// Takes most of a second the first time, so it runs after the first values are on screen.
+    /// Without them, GPU load falls back to the driver's own utilization (NVML or the sensor library).
+    /// </summary>
+    public void OpenGpuEngines()
+    {
+        if (_gpuName is not null)
+            _engineLoad = GpuEngineLoad.TryOpen(_gpuName);
+        _engineLoadTried = true;
     }
 
     /// <summary>
@@ -149,6 +169,13 @@ internal sealed class SensorReader : IDisposable
         if (vramUsed is null || vramTotal is null || vramTotal <= 0)
             vramUsed = vramTotal = null;
 
+        // GPU load as Task Manager shows it, once its counters are open; the driver's utilization
+        // (a different, higher-reading metric) only when those counters aren't available.
+        if (_engineLoad is not null)
+            gpuLoad = ValidPercent(_engineLoad.Read());
+        else if (!_engineLoadTried && _gpuName is not null)
+            gpuLoad = null;
+
         float? cpuTemp = null;
         if (_cpu is not null && _cpuTemp is not null)
         {
@@ -181,6 +208,8 @@ internal sealed class SensorReader : IDisposable
     {
         _nvml?.Dispose();
         _nvml = null;
+        _engineLoad?.Dispose();
+        _engineLoad = null;
         Close(ref _computer);
         Close(ref _memoryComputer);
     }

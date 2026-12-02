@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniMon.Probe", "tests\Mini
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniMon.LayoutCheck", "tests\MiniMon.LayoutCheck\MiniMon.LayoutCheck.csproj", "{5670821F-9B84-4BCA-A854-5760A5399AA7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MiniMon.HeatCheck", "tests\MiniMon.HeatCheck\MiniMon.HeatCheck.csproj", "{54E73E17-5F61-41AC-B149-7745C3907C6A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -34,10 +36,15 @@ Global
 		{5670821F-9B84-4BCA-A854-5760A5399AA7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5670821F-9B84-4BCA-A854-5760A5399AA7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5670821F-9B84-4BCA-A854-5760A5399AA7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{54E73E17-5F61-41AC-B149-7745C3907C6A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{54E73E17-5F61-41AC-B149-7745C3907C6A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{54E73E17-5F61-41AC-B149-7745C3907C6A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{54E73E17-5F61-41AC-B149-7745C3907C6A}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{BB5CB962-0747-41DC-AA38-CD7EE7B2A058} = {C3A59501-33B0-4425-A108-4BAD970621D1}
 		{2027E8E6-B80C-40D9-9AB7-51AED7D48928} = {F16F49E0-749B-4324-B7C1-6A3C79EC2891}
 		{5670821F-9B84-4BCA-A854-5760A5399AA7} = {F16F49E0-749B-4324-B7C1-6A3C79EC2891}
+		{54E73E17-5F61-41AC-B149-7745C3907C6A} = {F16F49E0-749B-4324-B7C1-6A3C79EC2891}
 	EndGlobalSection
 EndGlobal

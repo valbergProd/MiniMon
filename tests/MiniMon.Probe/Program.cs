@@ -31,6 +31,61 @@ if (args.Contains("--groups"))
     }
     return 0;
 }
+
+// --gpuload: compare NVML's GPU utilization with Task Manager's method (busiest "GPU Engine"
+// counter), and measure what the counter read costs per poll.
+if (args.Contains("--gpuload"))
+{
+    using var sensors = new SensorReader();
+    sensors.Open();
+    sensors.OpenGpuEngines();
+    var name = sensors.GpuDescription.Split(" [")[0];
+    using var rawNvml = NvmlGpu.TryOpen(name);
+    var t = Stopwatch.StartNew();
+    using var engine = GpuEngineLoad.TryOpen(name);
+    Console.WriteLine($"GPU: {name}; engine counters: {(engine is null ? "unavailable" : "open")} ({t.ElapsedMilliseconds} ms)");
+    if (engine is null)
+        return 1;
+    var self = Process.GetCurrentProcess();
+    long ws0 = self.WorkingSet64;
+    double worstMs = 0, totalCpuMs = 0;
+    const int samples = 15;
+    for (int i = 0; i < samples; i++)
+    {
+        Thread.Sleep(2000);
+        var shown = sensors.Read().GpuLoad;
+        var nvml = rawNvml?.Read().Load;
+        self.Refresh();
+        var cpu0 = self.TotalProcessorTime;
+        t.Restart();
+        var taskManager = engine.Read();
+        double ms = t.Elapsed.TotalMilliseconds;
+        self.Refresh();
+        double cpuMs = (self.TotalProcessorTime - cpu0).TotalMilliseconds;
+        worstMs = Math.Max(worstMs, ms);
+        totalCpuMs += cpuMs;
+        Console.WriteLine($"  NVML {Fmt(nvml, "%"),7}   MiniMon shows {Fmt(shown, "%"),7}   Task Manager method {Fmt(taskManager, "%"),7}   read {ms,5:0.0} ms, {engine.EngineCount} engines");
+    }
+    self.Refresh();
+    Console.WriteLine($"worst read {worstMs:0.0} ms; CPU time {totalCpuMs / samples:0.0} ms per read (timer resolution ~15.6 ms); working set {ws0 / 1048576.0:0.0} -> {self.WorkingSet64 / 1048576.0:0.0} MB");
+    return 0;
+}
+
+// --processes: the process list as MiniMon groups it (largest memory first), and what a sample costs.
+if (args.Contains("--processes"))
+{
+    var sampler = new ProcessSampler();
+    sampler.Sample();
+    Thread.Sleep(1000);
+    var t = Stopwatch.StartNew();
+    var rows = sampler.Sample();
+    double ms = t.Elapsed.TotalMilliseconds;
+    foreach (var row in rows.OrderByDescending(r => r.MemoryBytes).Take(30))
+        Console.WriteLine($"  {row.Name,-40} {row.Count,3} procs  {row.MemoryBytes / 1048576.0,8:0.0} MB  {Fmt(row.Cpu, "%"),6}   {string.Join(", ", row.Members.Select(m => m.Name).Distinct().Take(5))}");
+    Console.WriteLine($"{rows.Count} rows from {rows.Sum(r => r.Count)} processes; sample took {ms:0.0} ms");
+    return 0;
+}
+
 var isAdmin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
     .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
 Console.WriteLine($"Administrator: {isAdmin}");

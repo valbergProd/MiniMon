@@ -14,6 +14,8 @@
   <ItemGroup>
     <Compile Include="..\..\src\MiniMon\SensorReader.cs" Link="SensorReader.cs" />
     <Compile Include="..\..\src\MiniMon\NvmlGpu.cs" Link="NvmlGpu.cs" />
+    <Compile Include="..\..\src\MiniMon\GpuEngineLoad.cs" Link="GpuEngineLoad.cs" />
+    <Compile Include="..\..\src\MiniMon\ProcessSampler.cs" Link="ProcessSampler.cs" />
   </ItemGroup>
 
   <ItemGroup>

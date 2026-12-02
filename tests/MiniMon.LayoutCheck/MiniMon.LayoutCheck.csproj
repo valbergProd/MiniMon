@@ -18,6 +18,7 @@
     <Compile Include="..\..\src\MiniMon\SensorReader.cs" Link="SensorReader.cs" />
     <Compile Include="..\..\src\MiniMon\NvmlGpu.cs" Link="NvmlGpu.cs" />
     <Compile Include="..\..\src\MiniMon\PeakTracker.cs" Link="PeakTracker.cs" />
+    <Compile Include="..\..\src\MiniMon\GpuEngineLoad.cs" Link="GpuEngineLoad.cs" />
   </ItemGroup>
 
   <ItemGroup>

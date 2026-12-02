@@ -18,9 +18,12 @@ internal sealed class MainForm : Form
     private const int PollIntervalMs = 2000;
     private const float MinZoom = 0.75f; // smallest text relative to the default size
 
-    // Bump when the table's columns change, so a window size saved for the old table isn't reused
-    // (see AppSettings.LayoutVersion). 2 = free-memory column added.
-    private const int LayoutVersion = 2;
+    // Bump when the window's layout changes, so a window size saved for the old layout isn't reused
+    // (see AppSettings.LayoutVersion). 2 = free-memory column added, 3 = process list button added.
+    private const int LayoutVersion = 3;
+
+    // Overheat warning panels: each is this share of the window's normal width.
+    private const float HeatPanelShare = 0.2f;
 
     // Title line colors (classic design), matching the standard Windows 11 light title bar.
     private static readonly Color TitleBack = Color.FromArgb(0xF3, 0xF3, 0xF3);
@@ -36,14 +39,38 @@ internal sealed class MainForm : Form
     private bool _active = true;
     private bool _closeHot;
     private bool _gearHot;
+    private bool _toggleHot;
     private bool _minimal;
+
+    // Process list: the thin button below the readout opens it; the sensor thread samples processes
+    // only while it is open (_processesOpen) and is woken early (_wake) when it opens or a process ends.
+    private readonly ProcessPanel _processPanel;
+    private readonly List<ToolStripMenuItem> _processItems = new();
+    private volatile bool _processesOpen;
+    private readonly AutoResetEvent _wake = new(false);
+
+    // Overheat warning panels beside the readout, and how much width they add on each side.
+    private sealed class HeatPanel
+    {
+        public required string Label;
+        public int Temp;
+        public required int Width;
+        public required bool OnLeft;
+    }
+    private readonly List<HeatPanel> _heat = new();
+    private int _heatLeft, _heatRight;
+    private Font? _heatFont;
+    private int _heatFontKey;
 
     private readonly float _scale;
     private readonly Font _menuFont;
     private readonly Font _gearFont;
+    private readonly Font _smallFont; // labels on the overheat panels
     private readonly MenuStrip _menu;
     private readonly ContextMenuStrip _gearMenu;
+    private long _gearMenuClosedByClick = long.MinValue / 2;
     private readonly Size _baseReadoutSize; // readout size at the default text size
+    private readonly Size _smallestReadoutSize; // readout size at the smallest text size
     private readonly AppSettings _settings;
     private readonly List<ToolStripMenuItem> _hoverItems = new();
     private readonly List<ToolStripMenuItem> _classicItems = new();
@@ -82,6 +109,7 @@ internal sealed class MainForm : Form
         // (minimal), and on right-click (both). All copies always show the same state.
         _menuFont = new Font("Segoe UI", 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
         _gearFont = new Font("Segoe UI Symbol", 14f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        _smallFont = new Font("Tahoma", 11f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
 
         var settingsMenu = new ToolStripMenuItem("Settings");
         settingsMenu.DropDownItems.AddRange(BuildSettingsItems());
@@ -102,18 +130,42 @@ internal sealed class MainForm : Form
 
         _gearMenu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, Font = _menuFont };
         _gearMenu.Items.AddRange(BuildSettingsItems());
+        // Clicking the gear while the menu is open closes it: the press closes the menu, so the
+        // release that follows mustn't open it again.
+        _gearMenu.Closed += (_, e) =>
+        {
+            if (e.CloseReason == ToolStripDropDownCloseReason.AppClicked && GearButton.Contains(PointToClient(Cursor.Position)))
+                _gearMenuClosedByClick = Environment.TickCount64;
+        };
         var context = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true, Font = _menuFont };
         context.Items.AddRange(BuildSettingsItems());
         ContextMenuStrip = context;
+
+        _processPanel = new ProcessPanel(_scale, _settings.ProcessSort, _settings.ProcessSortDescending) { Visible = false };
+        _processPanel.SortChanged += () =>
+        {
+            _settings.ProcessSort = _processPanel.Sort;
+            _settings.ProcessSortDescending = _processPanel.Descending;
+            _settings.Save();
+        };
+        _processPanel.RefreshRequested += () => _wake.Set();
+        Controls.Add(_processPanel);
+        _processesOpen = _settings.ProcessesEnabled && _settings.ProcessesOpen;
 
         // Default size fits the readout at its normal text size; the window can be resized from
         // there and the text follows (see LayoutReadout).
         _readout = new Readout(_scale);
         _readoutScale = _scale;
         _baseReadoutSize = _readout.Size;
+        using (var smallest = new Readout(_scale * MinZoom)) // text doesn't shrink exactly proportionally (hinting)
+            _smallestReadoutSize = smallest.Size;
         ApplyDesign(_settings.Minimal, fitWindow: true);
         if (_settings.Size is Size savedSize && _settings.LayoutVersion == LayoutVersion)
-            Size = new Size(Math.Max(savedSize.Width, MinimumSize.Width), Math.Max(savedSize.Height, MinimumSize.Height));
+        {
+            // The saved size is without the process list; add it back if the list was open.
+            int listHeight = _processesOpen ? ProcessPanelHeight : 0;
+            Size = new Size(Math.Max(savedSize.Width, MinimumSize.Width), Math.Max(savedSize.Height + listHeight, MinimumSize.Height));
+        }
 
         ApplyHoverOver();
         if (_settings.Location is Point saved && IsOnScreen(saved))
@@ -135,23 +187,53 @@ internal sealed class MainForm : Form
     private int TitleTextX => S(34);
     private Rectangle CloseButton => new(ClientSize.Width - S(46), 0, S(46), TitleHeight);
 
+    // The window's normal content sits between the overheat panels, if any are showing.
+    private int ContentLeft => _heatLeft;
+    private int ContentRight => ClientSize.Width - _heatRight;
+
     // Gear (minimal): a small square in the top-right corner, with its own column so it never
     // overlaps the table.
     private int GearBox => S(18);
     private int GearColumn => _minimal ? GearBox + S(14) : 0;
-    private Rectangle GearButton => new(ClientSize.Width - S(6) - GearBox, S(6), GearBox, GearBox);
+    private Rectangle GearButton => new(ContentRight - S(6) - GearBox, S(6), GearBox, GearBox);
 
     // Space around the readout: side margins, gap below the title line, bottom margin.
     private int PadX => S(12);
     private int PadTop => S(10);
     private int PadBottom => S(11);
 
+    // Process list: a thin strip under the readout holds its button; the list itself opens below.
+    private bool ProcessesEnabled => _settings.ProcessesEnabled;
+    private int ToggleHeight => S(12);
+    private int ProcessPanelHeight => S(214);
+    private int ListHeight => _processesOpen ? ProcessPanelHeight : 0;
+
+    /// <summary>Space below the readout: the button strip with the feature on, the normal margin with it off.</summary>
+    private int BottomBand => ProcessesEnabled ? S(4) + ToggleHeight : PadBottom;
+
     private Size ClientSizeFor(Size readout) => new(
-        PadX * 2 + readout.Width + GearColumn,
-        TitleHeight + PadTop + readout.Height + PadBottom);
+        _heatLeft + PadX * 2 + readout.Width + GearColumn + _heatRight,
+        TitleHeight + PadTop + readout.Height + BottomBand + ListHeight);
 
     private Rectangle ReadoutArea =>
-        Rectangle.FromLTRB(PadX, TitleHeight + PadTop, ClientSize.Width - PadX - GearColumn, ClientSize.Height - PadBottom);
+        Rectangle.FromLTRB(ContentLeft + PadX, TitleHeight + PadTop, ContentRight - PadX - GearColumn,
+                           ClientSize.Height - ListHeight - BottomBand);
+
+    /// <summary>The strip holding the process list button (empty with the feature off).</summary>
+    private Rectangle ToggleArea => ProcessesEnabled
+        ? new Rectangle(ContentLeft, ClientSize.Height - ListHeight - ToggleHeight, ContentRight - ContentLeft, ToggleHeight)
+        : Rectangle.Empty;
+
+    /// <summary>The button itself: a long, flat triangle centered in its strip.</summary>
+    private Rectangle TogglePill
+    {
+        get
+        {
+            var strip = ToggleArea;
+            int w = Math.Min(S(64), strip.Width / 4), h = Math.Max(3, S(5));
+            return new Rectangle(strip.Left + (strip.Width - w) / 2, strip.Top + (strip.Height - h) / 2, w, h);
+        }
+    }
 
     private Palette Palette => _minimal ? Palette.Dark : Palette.Classic;
 
@@ -199,15 +281,20 @@ internal sealed class MainForm : Form
             designMenu.ShowCheckMargin = true;
         }
 
+        var processes = new ToolStripMenuItem("Process list");
+        processes.Click += (_, _) => SetProcessesEnabled(!_settings.ProcessesEnabled);
+        _processItems.Add(processes);
+
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) => Close();
 
-        return new ToolStripItem[] { hover, topTemp, design, new ToolStripSeparator(), exit };
+        return new ToolStripItem[] { hover, topTemp, processes, design, new ToolStripSeparator(), exit };
     }
 
     private void SyncMenuChecks()
     {
         foreach (var item in _hoverItems) item.Checked = _settings.HoverOver;
+        foreach (var item in _processItems) item.Checked = _settings.ProcessesEnabled;
         foreach (var (item, hours) in _peakItems) item.Checked = hours == _settings.PeakHours;
         foreach (var item in _classicItems) item.Checked = !_minimal;
         foreach (var item in _minimalItems) item.Checked = _minimal;
@@ -220,6 +307,186 @@ internal sealed class MainForm : Form
         _settings.Save();
         _peakHours = hours;
         SyncMenuChecks();
+    }
+
+    // ---- process list ----------------------------------------------------------------------
+
+    /// <summary>Settings → Process list: with it off there's no button, no list and no sampling.</summary>
+    private void SetProcessesEnabled(bool on)
+    {
+        if (on == _settings.ProcessesEnabled)
+            return;
+        int before = BottomBand + ListHeight;
+        if (!on)
+        {
+            _processesOpen = false;
+            _settings.ProcessesOpen = false;
+            _processPanel.Clear();
+        }
+        _settings.ProcessesEnabled = on;
+        _settings.Save();
+        SyncMenuChecks();
+        ResizeHeightBy(BottomBand + ListHeight - before);
+    }
+
+    /// <summary>Opens or closes the list; the window grows or shrinks downward by exactly its height.</summary>
+    private void SetProcessListOpen(bool open)
+    {
+        if (open == _processesOpen || !ProcessesEnabled)
+            return;
+        _processesOpen = open;
+        _settings.ProcessesOpen = open;
+        _settings.Save();
+        if (open)
+            _wake.Set(); // sample right away instead of at the next 2-second tick
+        else
+            _processPanel.Clear();
+        ResizeHeightBy(open ? ProcessPanelHeight : -ProcessPanelHeight);
+    }
+
+    private void ResizeHeightBy(int delta)
+    {
+        MinimumSize = Size.Empty;
+        var bounds = Bounds;
+        bounds.Height += delta;
+        // Growing past the bottom of the screen: move up so the whole window stays visible.
+        var screen = Screen.FromControl(this).WorkingArea;
+        if (delta > 0 && bounds.Bottom > screen.Bottom)
+            bounds.Y = Math.Max(screen.Top, screen.Bottom - bounds.Height);
+        Bounds = bounds;
+        UpdateMinimumSize();
+        LayoutReadout();
+    }
+
+    private void UpdateMinimumSize() =>
+        MinimumSize = SizeFromClientSize(ClientSizeFor(_smallestReadoutSize));
+
+    private void LayoutProcessPanel()
+    {
+        bool show = _processesOpen && ProcessesEnabled;
+        if (show)
+            _processPanel.Bounds = new Rectangle(ContentLeft, ClientSize.Height - ProcessPanelHeight, ContentRight - ContentLeft, ProcessPanelHeight);
+        _processPanel.Visible = show;
+    }
+
+    private void SetToggleHot(bool hot)
+    {
+        if (hot == _toggleHot)
+            return;
+        _toggleHot = hot;
+        Invalidate(ToggleArea);
+    }
+
+    // ---- overheat panels -------------------------------------------------------------------
+
+    /// <summary>
+    /// Shows a panel per overheating component beside the readout: the window grows by about 20% of
+    /// its width to the left for each (to the right when the screen has no room on the left) and
+    /// shrinks back when the component cools down. <see cref="OverheatTracker"/> decides which are hot.
+    /// </summary>
+    private void ApplyOverheat(List<HotSpot> hot)
+    {
+        bool changed = false;
+        foreach (var panel in _heat.Where(p => !hot.Exists(h => h.Label == p.Label)).ToList())
+        {
+            _heat.Remove(panel);
+            MinimumSize = Size.Empty;
+            var b = Bounds;
+            if (panel.OnLeft)
+            {
+                _heatLeft -= panel.Width;
+                b.X += panel.Width;
+            }
+            else
+            {
+                _heatRight -= panel.Width;
+            }
+            b.Width -= panel.Width;
+            Bounds = b;
+            changed = true;
+        }
+
+        foreach (var spot in hot)
+        {
+            if (_heat.Find(p => p.Label == spot.Label) is HeatPanel shown)
+            {
+                changed |= shown.Temp != spot.Temp;
+                shown.Temp = spot.Temp;
+                continue;
+            }
+            int width = Math.Max(S(64), (int)Math.Round((ContentRight - ContentLeft) * HeatPanelShare));
+            bool onLeft = Bounds.Left - width >= Screen.FromControl(this).WorkingArea.Left;
+            MinimumSize = Size.Empty;
+            var b = Bounds;
+            if (onLeft)
+            {
+                _heatLeft += width;
+                b.X -= width;
+            }
+            else
+            {
+                _heatRight += width;
+            }
+            b.Width += width;
+            _heat.Add(new HeatPanel { Label = spot.Label, Temp = spot.Temp, Width = width, OnLeft = onLeft });
+            Bounds = b;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            UpdateMinimumSize();
+            LayoutReadout();
+        }
+    }
+
+    private void PaintHeat(Graphics g)
+    {
+        if (_heat.Count == 0)
+            return;
+        int top = TitleHeight, bottom = ClientSize.Height - ListHeight;
+        int left = ContentLeft, right = ContentRight;
+        using var line = new Pen(_minimal ? Color.FromArgb(0x33, 0x33, 0x38) : Color.Gray);
+        foreach (var panel in _heat) // in the order they appeared: each further out than the last
+        {
+            Rectangle r;
+            if (panel.OnLeft)
+            {
+                left -= panel.Width;
+                r = new Rectangle(left, top, panel.Width, bottom - top);
+            }
+            else
+            {
+                r = new Rectangle(right, top, panel.Width, bottom - top);
+                right += panel.Width;
+            }
+
+            int divider = panel.OnLeft ? r.Right - 1 : r.Left;
+            g.DrawLine(line, divider, r.Top + S(6), divider, r.Bottom - S(6));
+            TextRenderer.DrawText(g, panel.Label, _smallFont, new Point(r.Left + S(8), r.Top + S(6)), Palette.Peak, TextFormatFlags.NoPadding);
+            var number = Rectangle.FromLTRB(r.Left + S(6), r.Top + S(18), r.Right - S(6), r.Bottom - S(4));
+            TextRenderer.DrawText(g, $"{panel.Temp}°C", HeatFont(number), number, Palette.Hot,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+    }
+
+    /// <summary>The largest bold font whose widest temperature ("100°C") fits the panel's number area.</summary>
+    private Font HeatFont(Rectangle area)
+    {
+        int key = area.Width * 10000 + area.Height;
+        if (_heatFont is not null && key == _heatFontKey)
+            return _heatFont;
+        float px = Math.Max(8f, area.Height * 0.85f);
+        using (var probe = new Font("Tahoma", px, FontStyle.Bold, GraphicsUnit.Pixel))
+        {
+            int w = TextRenderer.MeasureText("100°C", probe, Size.Empty, TextFormatFlags.NoPadding).Width;
+            if (w > area.Width)
+                px = Math.Max(8f, px * area.Width / w);
+        }
+        _heatFont?.Dispose();
+        _heatFont = new Font("Tahoma", px, FontStyle.Bold, GraphicsUnit.Pixel);
+        _heatFontKey = key;
+        return _heatFont;
     }
 
     // ---- hover over ------------------------------------------------------------------------
@@ -299,8 +566,9 @@ internal sealed class MainForm : Form
         BackColor = Palette.Background;
 
         ToolStripRenderer renderer = minimal ? new DarkMenuRenderer() : new ToolStripSystemRenderer();
-        foreach (var strip in new ToolStrip[] { _gearMenu, ContextMenuStrip! }.Concat(_menu.Items.OfType<ToolStripMenuItem>().Select(i => i.DropDown)))
+        foreach (var strip in new ToolStrip[] { _gearMenu, ContextMenuStrip!, _processPanel.Menu }.Concat(_menu.Items.OfType<ToolStripMenuItem>().Select(i => i.DropDown)))
             StyleMenu(strip, renderer, minimal ? Palette.Dark.Normal : Color.Black);
+        _processPanel.SetTheme(Palette, minimal);
         SyncMenuChecks();
 
         if (IsHandleCreated)
@@ -309,14 +577,12 @@ internal sealed class MainForm : Form
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
-        // Text doesn't shrink exactly proportionally (hinting), so measure the smallest table for real.
         MinimumSize = Size.Empty;
         // Set the window size, not ClientSize: before the handle exists WinForms would add a standard
         // frame to a client size, which the minimal design doesn't have.
         if (fitWindow)
             Size = SizeFromClientSize(ClientSizeFor(_readout.Size));
-        using (var smallest = new Readout(_scale * MinZoom))
-            MinimumSize = SizeFromClientSize(ClientSizeFor(smallest.Size));
+        UpdateMinimumSize();
 
         // The frame change can leave WinForms' cached client size from before it; re-read the real one.
         if (IsHandleCreated)
@@ -427,7 +693,8 @@ internal sealed class MainForm : Form
         if (bottom) return left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
         if (left) return HTLEFT;
         if (right) return HTRIGHT;
-        return GearButton.Contains(p) ? HTCLIENT : HTCAPTION; // drag anywhere but the gear
+        // Drag anywhere but the gear and the process list button (the list itself is its own control).
+        return GearButton.Contains(p) || ToggleArea.Contains(p) ? HTCLIENT : HTCAPTION;
     }
 
     /// <summary>Window size for a client size: the client area includes the title line (classic) or is the whole window (minimal).</summary>
@@ -447,6 +714,7 @@ internal sealed class MainForm : Form
             SetGearHot(GearButton.Contains(e.Location));
         else
             SetCloseHot(CloseButton.Contains(e.Location));
+        SetToggleHot(ToggleArea.Contains(e.Location));
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -454,6 +722,7 @@ internal sealed class MainForm : Form
         base.OnMouseLeave(e);
         SetCloseHot(false);
         SetGearHot(false);
+        SetToggleHot(false);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -464,7 +733,13 @@ internal sealed class MainForm : Form
         if (!_minimal && CloseButton.Contains(e.Location))
             Close();
         else if (_minimal && GearButton.Contains(e.Location))
-            _gearMenu.Show(this, new Point(GearButton.Right, GearButton.Bottom), ToolStripDropDownDirection.BelowLeft);
+        {
+            if (Environment.TickCount64 - _gearMenuClosedByClick > 1000)
+                _gearMenu.Show(this, new Point(GearButton.Right, GearButton.Bottom), ToolStripDropDownDirection.BelowLeft);
+            _gearMenuClosedByClick = long.MinValue / 2;
+        }
+        else if (ToggleArea.Contains(e.Location))
+            SetProcessListOpen(!_processesOpen);
     }
 
     private void SetCloseHot(bool hot)
@@ -544,8 +819,9 @@ internal sealed class MainForm : Form
         _stop.Set();
         if (WindowState == FormWindowState.Normal)
         {
-            _settings.Location = Location;
-            _settings.Size = Size;
+            // Save the window's own size and place: without overheat panels or the open process list.
+            _settings.Location = new Point(Left + _heatLeft, Top);
+            _settings.Size = new Size(Width - _heatLeft - _heatRight, Height - ListHeight);
             _settings.LayoutVersion = LayoutVersion;
         }
         _settings.Save();
@@ -569,7 +845,9 @@ internal sealed class MainForm : Form
             _readout.Dispose();
             _menuFont.Dispose();
             _gearFont.Dispose();
-            // _stop is deliberately not disposed: a worker that outlived the Join may still wait on it.
+            _smallFont.Dispose();
+            _heatFont?.Dispose();
+            // _stop and _wake are deliberately not disposed: a worker that outlived the Join may still wait on them.
         }
     }
 
@@ -579,16 +857,24 @@ internal sealed class MainForm : Form
     {
         using var reader = new SensorReader();
         var peaks = PeakTracker.Load();
+        var overheat = new OverheatTracker();
+        var processes = new ProcessSampler();
+        bool sampling = false; // whether the process sampler has a baseline for CPU %
         try
         {
             // Staged start so values appear as soon as each source is ready:
             // RAM at once, GPU/CPU after ~0.5 s, DIMM temperature after its SMBus scan (seconds).
-            ReadAndPublish(reader, peaks);
+            ReadAndPublish(reader, peaks, overheat, rows: null);
             try { reader.Open(); }
             catch { /* hardware library unavailable: RAM still works, the rest shows "—" */ }
             if (_stop.WaitOne(0))
                 return;
-            ReadAndPublish(reader, peaks);
+            ReadAndPublish(reader, peaks, overheat, rows: null);
+
+            try { reader.OpenGpuEngines(); }
+            catch { /* GPU load falls back to the driver's utilization */ }
+            if (_stop.WaitOne(0))
+                return;
 
             try { reader.OpenDimms(); }
             catch { /* no DIMM temperature */ }
@@ -601,11 +887,32 @@ internal sealed class MainForm : Form
             using (var self = Process.GetCurrentProcess())
                 SetProcessWorkingSetSize(self.Handle, -1, -1);
 
+            var waitFor = new WaitHandle[] { _stop, _wake };
             do
             {
-                ReadAndPublish(reader, peaks);
+                // Processes are only sampled while the list is open. CPU % needs two samples, so a
+                // freshly opened list takes a baseline first and a second sample 0.3 s later.
+                List<ProcessRow>? rows = null;
+                if (_processesOpen)
+                {
+                    if (!sampling)
+                    {
+                        processes.Reset();
+                        processes.Sample();
+                        sampling = true;
+                        if (_stop.WaitOne(300))
+                            break;
+                    }
+                    rows = processes.Sample();
+                }
+                else if (sampling)
+                {
+                    processes.Reset();
+                    sampling = false;
+                }
+                ReadAndPublish(reader, peaks, overheat, rows);
             }
-            while (!_stop.WaitOne(PollIntervalMs));
+            while (WaitHandle.WaitAny(waitFor, PollIntervalMs) != 0); // 0 = stop; 1 = woken early
         }
         finally
         {
@@ -613,15 +920,18 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void ReadAndPublish(SensorReader reader, PeakTracker peaks)
+    private void ReadAndPublish(SensorReader reader, PeakTracker peaks, OverheatTracker overheat, List<ProcessRow>? rows)
     {
         Readings r;
         try { r = reader.Read(); }
         catch { r = default; }
-        Publish(View.From(r, peaks.Record(r, _peakHours)));
+#if HEAT_TEST
+        r = HeatTest.Apply(r); // tests\MiniMon.HeatCheck only: temperatures from a file
+#endif
+        Publish(View.From(r, peaks.Record(r, _peakHours)), overheat.Update(r), rows);
     }
 
-    private void Publish(View view)
+    private void Publish(View view, List<HotSpot> hot, List<ProcessRow>? rows)
     {
         try
         {
@@ -629,6 +939,9 @@ internal sealed class MainForm : Form
                 BeginInvoke(() =>
                 {
                     Apply(view);
+                    ApplyOverheat(hot);
+                    if (rows is not null && _processesOpen)
+                        _processPanel.SetRows(rows);
                     KeepOnTop();
                 });
         }
@@ -657,9 +970,10 @@ internal sealed class MainForm : Form
     /// </summary>
     private void LayoutReadout()
     {
-        if (_menu is null || _readout is null || _closing)
+        if (_menu is null || _readout is null || _processPanel is null || _closing)
             return; // during construction or teardown
 
+        LayoutProcessPanel();
         var area = ReadoutArea;
         if (area.Width <= 0 || area.Height <= 0)
             return;
@@ -693,6 +1007,8 @@ internal sealed class MainForm : Form
         var g = e.Graphics;
         g.Clear(Palette.Background);
         _readout.Paint(g, _readoutOrigin, _view, Palette);
+        PaintHeat(g);
+        PaintToggle(g);
 
         if (_minimal)
         {
@@ -701,14 +1017,37 @@ internal sealed class MainForm : Form
         }
 
         PaintTitleLine(g);
-        // Classic 1px sunken bevel below the title line, with the Windows 9x shadow gray
-        // (modern SystemColors.ControlDark is too pale).
-        int w = ClientSize.Width, h = ClientSize.Height;
-        int l = S(4), t = TitleHeight + S(4), r = w - S(4) - 1, b = h - S(4) - 1;
+        // Classic 1px sunken bevel around the readout (the process list button sits below it), with
+        // the Windows 9x shadow gray (modern SystemColors.ControlDark is too pale).
+        int bottom = ProcessesEnabled ? ToggleArea.Top : ClientSize.Height - ListHeight - S(4);
+        int l = ContentLeft + S(4), t = TitleHeight + S(4), r = ContentRight - S(4) - 1, b = bottom - 1;
         g.DrawLine(Pens.Gray, l, t, r, t);
         g.DrawLine(Pens.Gray, l, t, l, b);
         g.DrawLine(Pens.White, l, b, r, b);
         g.DrawLine(Pens.White, r, t, r, b);
+    }
+
+    /// <summary>
+    /// The process list button: a long, flat triangle that points down to open the list and up to
+    /// close it, and brightens under the mouse.
+    /// </summary>
+    private void PaintToggle(Graphics g)
+    {
+        if (!ProcessesEnabled)
+            return;
+        Color color = _minimal
+            ? (_toggleHot ? Color.FromArgb(0x78, 0x78, 0x80) : Color.FromArgb(0x3C, 0x3C, 0x42))
+            : (_toggleHot ? Color.FromArgb(0x40, 0x40, 0x40) : Color.Gray);
+        var r = TogglePill;
+        float mid = r.Left + r.Width / 2f;
+        PointF[] triangle = _processesOpen
+            ? new[] { new PointF(r.Left, r.Bottom), new PointF(r.Right, r.Bottom), new PointF(mid, r.Top) }
+            : new[] { new PointF(r.Left, r.Top), new PointF(r.Right, r.Top), new PointF(mid, r.Bottom) };
+        var smoothing = g.SmoothingMode;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var brush = new SolidBrush(color))
+            g.FillPolygon(brush, triangle);
+        g.SmoothingMode = smoothing;
     }
 
     /// <summary>The system menu look, without the separator line it draws under a menu bar (it sits in the title line).</summary>
