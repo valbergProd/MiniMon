@@ -2,7 +2,10 @@
 
 # MiniMon
 
-MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that stays on top of your games, with the highest temperatures from the last 24, 12, 6 or 3 hours. It's built to run next to demanding games with almost no overhead. [Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.2.0/MiniMon.exe).
+MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that hovers on top of your windows. It has a dropdown menu that shows running processes with CPU and RAM usage per process and "End task" available by right-clicking.
+It's built to run with almost no overhead. 
+
+[Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.2.0/MiniMon.exe).
 
 ![MiniMon](docs/screenshot.png)
 
