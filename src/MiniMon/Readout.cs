@@ -13,14 +13,15 @@ internal readonly record struct Display(string Text, Tone Tone)
 internal readonly record struct View(
     Display GpuTemp, Display GpuPeak, Display GpuLoad, Display GpuMemory, Display GpuFree,
     Display CpuTemp, Display CpuPeak, Display CpuLoad,
-    Display RamTemp, Display RamPeak, Display RamMemory, Display RamFree)
+    Display RamTemp, Display RamPeak, Display RamMemory, Display RamFree,
+    Display Fps)
 {
     /// <summary>Shown for a supported reading that is unavailable; never a made-up zero.</summary>
     public const string Missing = "—";
 
     private static readonly Display M = new(Missing, Tone.Missing);
     private static readonly Display B = Display.Blank;
-    public static readonly View Empty = new(M, B, M, M, M, M, B, M, M, B, M, M);
+    public static readonly View Empty = new(M, B, M, M, M, M, B, M, M, B, M, M, B);
 
     public static View From(Readings r, Peaks p) => new(
         GpuTemp: Value(r.GpuTemp, "°C"),
@@ -34,7 +35,12 @@ internal readonly record struct View(
         RamTemp: Value(r.RamTemp, "°C"),
         RamPeak: Peak(p.Ram),
         RamMemory: Memory(r.RamUsedMB, r.RamTotalMB, r.RamLoad),
-        RamFree: Free(r.RamUsedMB, r.RamTotalMB, r.RamLoad));
+        RamFree: Free(r.RamUsedMB, r.RamTotalMB, r.RamLoad),
+        Fps: B); // filled in by the window, which tracks the app in front
+
+    /// <summary>"144 FPS" for the app in front, or "— FPS" when it isn't drawing frames or FPS can't be read.</summary>
+    public static Display FpsOf(float? fps) =>
+        fps is float f ? new Display($"{(int)MathF.Round(f)} FPS", Tone.Normal) : new Display($"{Missing} FPS", Tone.Missing);
 
     /// <summary>Same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red.</summary>
     private static Display Value(float? value, string unit)
@@ -116,7 +122,8 @@ internal sealed record Palette(
 }
 
 /// <summary>
-/// The three-row table (GPU, CPU, RAM; columns temperature, peak, load, memory, free memory) with fixed,
+/// The three-row table (GPU, RAM, CPU; columns temperature, peak, load, memory, free memory; FPS in
+/// the CPU row's memory column when shown) with fixed,
 /// right-aligned columns. Column widths are measured from the widest text each column can hold, in
 /// the actual font at the actual scale, so values never shift as they change and always fit at any
 /// display scaling.
@@ -130,7 +137,7 @@ internal sealed class Readout : IDisposable
     private const string WidestMemory = "999.9 / 999.9 GB (100%)";
     private const string WidestFree = "999.9 GB free";
 
-    private static readonly string[] Labels = { "GPU", "CPU", "RAM" };
+    private static readonly string[] Labels = { "GPU", "RAM", "CPU" };
 
     private const TextFormatFlags Left = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
     private const TextFormatFlags Right = TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
@@ -171,8 +178,8 @@ internal sealed class Readout : IDisposable
         var rows = new[]
         {
             (palette.Gpu, v.GpuTemp, v.GpuPeak, v.GpuLoad, v.GpuMemory, v.GpuFree),
-            (palette.Cpu, v.CpuTemp, v.CpuPeak, v.CpuLoad, Display.Blank, Display.Blank),
             (palette.Ram, v.RamTemp, v.RamPeak, Display.Blank, v.RamMemory, v.RamFree),
+            (palette.Cpu, v.CpuTemp, v.CpuPeak, v.CpuLoad, v.Fps, Display.Blank),
         };
         for (int i = 0; i < rows.Length; i++)
         {

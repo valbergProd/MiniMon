@@ -5,9 +5,9 @@ namespace MiniMon;
 internal enum ProcessSort { Memory, Cpu, Name }
 
 /// <summary>
-/// The process list that opens below the readout: a small search field, column headers that sort
-/// when clicked (Name, CPU, Memory), and rows that scroll with the mouse wheel or the thin scroll
-/// bar. Each row is an app with its helper processes, as in Task Manager. Right-click a row to end it;
+/// The process list that opens below the readout: column headers that sort when clicked (Name,
+/// CPU, Memory) and rows that scroll with the mouse wheel or the thin scroll bar. Its search field
+/// is a tab of its own below the window (<see cref="SearchTab"/>), which sets <see cref="Filter"/>. Each row is an app with its helper processes, as in Task Manager. Right-click a row to end it;
 /// critical Windows processes and MiniMon itself are protected. Painted by hand in the active design's palette, like the rest of MiniMon. The rows come
 /// from <see cref="ProcessSampler"/> on the sensor thread through <see cref="SetRows"/>.
 /// </summary>
@@ -25,7 +25,6 @@ internal sealed class ProcessPanel : Control
 
     private readonly float _scale;
     private readonly Font _font;
-    private readonly TextBox _search;
     private readonly ContextMenuStrip _menu;
     private readonly int _cpuWidth, _memoryWidth;
 
@@ -37,6 +36,7 @@ internal sealed class ProcessPanel : Control
     private bool _dragging;
     private int _dragOffset;
 
+    private string _filter = "";
     private Palette _palette = Palette.Dark;
     private bool _minimal = true;
     private string? _status;
@@ -65,14 +65,6 @@ internal sealed class ProcessPanel : Control
         _cpuWidth = Math.Max(Measure("100.0%"), Measure("CPU ↓"));
         _memoryWidth = Math.Max(Measure("1023 MB"), Measure("Memory ↓"));
 
-        _search = new TextBox { BorderStyle = BorderStyle.None, Font = _font, PlaceholderText = "Search" };
-        _search.TextChanged += (_, _) =>
-        {
-            _top = 0;
-            ApplyFilterAndSort();
-        };
-        Controls.Add(_search);
-
         _menu = new ContextMenuStrip { ShowImageMargin = false, Font = _font };
     }
 
@@ -83,8 +75,7 @@ internal sealed class ProcessPanel : Control
     // ---- geometry --------------------------------------------------------------------------
 
     private int Pad => S(12);
-    private Rectangle SearchBox => new(Pad, S(8), Math.Min(S(170), Width / 2), S(20));
-    private int HeaderTop => S(34);
+    private int HeaderTop => S(8);
     private int HeaderHeight => S(16);
     private int ListTop => HeaderTop + HeaderHeight + S(2);
     private int RowHeight => S(17);
@@ -110,14 +101,6 @@ internal sealed class ProcessPanel : Control
         }
     }
 
-    protected override void OnLayout(LayoutEventArgs e)
-    {
-        base.OnLayout(e);
-        var box = SearchBox;
-        int h = _search.PreferredHeight;
-        _search.Bounds = new Rectangle(box.Left + S(5), box.Top + (box.Height - h) / 2, box.Width - S(10), h);
-    }
-
     // ---- data ------------------------------------------------------------------------------
 
     public void SetTheme(Palette palette, bool minimal)
@@ -125,9 +108,21 @@ internal sealed class ProcessPanel : Control
         _palette = palette;
         _minimal = minimal;
         BackColor = palette.Background;
-        _search.BackColor = minimal ? Color.FromArgb(0x26, 0x26, 0x2A) : Color.White;
-        _search.ForeColor = palette.Normal;
         Invalidate();
+    }
+
+    /// <summary>Shows only rows with a process whose name contains this text (from the search tab).</summary>
+    public string Filter
+    {
+        get => _filter;
+        set
+        {
+            if (value == _filter)
+                return;
+            _filter = value;
+            _top = 0;
+            ApplyFilterAndSort();
+        }
     }
 
     public void SetRows(List<ProcessRow> rows)
@@ -156,7 +151,7 @@ internal sealed class ProcessPanel : Control
 
     private void ApplyFilterAndSort()
     {
-        string filter = _search.Text.Trim();
+        string filter = _filter.Trim();
         var list = filter.Length == 0
             ? new List<ProcessRow>(_all)
             : _all.Where(r => r.Members.Any(m => m.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))).ToList();
@@ -371,19 +366,14 @@ internal sealed class ProcessPanel : Control
         var p = _palette;
         g.Clear(p.Background);
 
-        // Divider from the readout above, and the search field's thin frame.
+        // Divider from the readout above.
         using (var line = new Pen(_minimal ? Color.FromArgb(0x33, 0x33, 0x38) : Color.Gray))
-        {
             g.DrawLine(line, Pad, 0, Width - Pad, 0);
-            var box = SearchBox;
-            using (var field = new SolidBrush(_search.BackColor))
-                g.FillRectangle(field, box);
-            g.DrawRectangle(line, box.Left, box.Top, box.Width - 1, box.Height - 1);
-        }
 
+        // "Ended …" and errors: on the header line, between Name and CPU, for a few seconds.
         if (_status is not null && Environment.TickCount64 < _statusUntil)
         {
-            var area = Rectangle.FromLTRB(SearchBox.Right + S(10), SearchBox.Top, MemoryRight, SearchBox.Bottom);
+            var area = Rectangle.FromLTRB(Pad + Measure("Name ↓") + S(12), HeaderTop, CpuLeft - S(14), HeaderTop + HeaderHeight);
             TextRenderer.DrawText(g, _status, _font, area, _statusIsError ? p.Hot : p.Peak, AlignRight | TextFormatFlags.EndEllipsis);
         }
 
@@ -397,7 +387,7 @@ internal sealed class ProcessPanel : Control
 
         if (_shown.Count == 0)
         {
-            string text = !_hasData ? "…" : _search.Text.Length > 0 ? "No matches" : "No processes";
+            string text = !_hasData ? "…" : _filter.Trim().Length > 0 ? "No matches" : "No processes";
             TextRenderer.DrawText(g, text, _font, new Rectangle(0, ListTop, Width, RowHeight * 2), p.Peak,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             return;

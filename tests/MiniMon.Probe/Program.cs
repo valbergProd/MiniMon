@@ -86,6 +86,56 @@ if (args.Contains("--processes"))
     return 0;
 }
 
+// --fps [seconds] [log file]: what the frame counter sees each second: the busiest presenting processes
+// with their FPS, the events per provider and ID, and what the counter itself costs. Needs admin.
+if (args.Contains("--fps"))
+{
+    var rest = args.SkipWhile(a => a != "--fps").Skip(1).ToArray();
+    int seconds = rest.Length > 0 && int.TryParse(rest[0], out var s) ? s : 15;
+    using var log = rest.Length > 1 ? new StreamWriter(rest[1]) { AutoFlush = true } : null;
+    void Say(string line) { Console.WriteLine(line); log?.WriteLine(line); }
+
+    var self = Process.GetCurrentProcess();
+    var t = Stopwatch.StartNew();
+    using var meter = FpsMeter.TryStart(out var error);
+    Say($"start: {(meter is null ? "FAILED: " + error : "ok")} ({t.ElapsedMilliseconds} ms)");
+    if (meter is null)
+        return 1;
+
+    var events = new Dictionary<string, int>();
+    var byPid = new Dictionary<int, int>();
+    meter.Diagnostic = (provider, id, pid) =>
+    {
+        string p = provider == new Guid("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9") ? "DXGI" : provider == new Guid("802EC45A-1E99-4B83-9920-87C98277BA9D") ? "Kernel" : "D3D9";
+        lock (events)
+        {
+            events[$"{p}:{id}"] = events.GetValueOrDefault($"{p}:{id}") + 1;
+            byPid[pid] = byPid.GetValueOrDefault(pid) + 1;
+        }
+    };
+    self.Refresh();
+    var cpu0 = self.TotalProcessorTime;
+    for (int i = 0; i < seconds; i++)
+    {
+        Thread.Sleep(1000);
+        string Name(int pid) { try { return Process.GetProcessById(pid).ProcessName; } catch { return "?"; } }
+        lock (events)
+        {
+            int fg = ForegroundPid();
+            string F(float? v) => v is float f ? f.ToString("0.0") : "--";
+            var top = byPid.OrderByDescending(p => p.Value).Take(4)
+                .Select(p => meter.RatesOf(p.Key) is var r ? $"{Name(p.Key)}({p.Key}) shown {F(meter.FpsOf(p.Key))} = api {F(r.Api)} / kernel {F(r.Kernel)}" : "");
+            Say($"[{i + 1,2}] foreground {Name(fg)}: {F(meter.FpsOfApp(fg))} fps | {string.Join(" | ", top)}");
+            Say($"     events: {string.Join(", ", events.OrderBy(e => e.Key).Select(e => $"{e.Key}={e.Value}"))}");
+            events.Clear();
+            byPid.Clear();
+        }
+    }
+    self.Refresh();
+    Say($"frame counter cost: {(self.TotalProcessorTime - cpu0).TotalMilliseconds / seconds:0.0} ms CPU per second, working set {self.WorkingSet64 / 1048576.0:0.0} MB");
+    return 0;
+}
+
 var isAdmin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
     .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
 Console.WriteLine($"Administrator: {isAdmin}");
@@ -143,6 +193,18 @@ for (int i = 0; i < reads; i++)
 proc.Refresh();
 Console.WriteLine($"CPU time for {reads} reads: {(proc.TotalProcessorTime - cpuBefore).TotalMilliseconds:0} ms");
 return 0;
+
+static int ForegroundPid()
+{
+    GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);
+    return (int)pid;
+}
+
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern IntPtr GetForegroundWindow();
+
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
 
 static string Fmt(float? v, string unit) => v is float f ? $"{f:0.0}{unit}" : "--";
 static string Gb(double? mb) => mb is double m ? $"{m / 1024:0.0}" : "--";

@@ -38,6 +38,12 @@ internal sealed class AppSettings
     public ProcessSort ProcessSort { get; set; } = ProcessSort.Memory;
     public bool ProcessSortDescending { get; set; } = true;
 
+    /// <summary>Frames per second of the app in front, next to CPU. Off by default (it starts a trace session). Stored as "ShowFps".</summary>
+    public bool ShowFps { get; set; }
+
+    /// <summary>Corner for the small FPS overlay over full-screen games; off by default. Stored as "FpsOverlay".</summary>
+    public FpsCorner FpsOverlay { get; set; } = FpsCorner.Off;
+
     private static string FilePath => PathFor("MiniMon");
 
     /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
@@ -76,6 +82,8 @@ internal sealed class AppSettings
                     case "ProcessesOpen" when bool.TryParse(parts[1], out var po): settings.ProcessesOpen = po; break;
                     case "ProcessSort" when Enum.TryParse<ProcessSort>(parts[1], ignoreCase: true, out var ps): settings.ProcessSort = ps; break;
                     case "ProcessSortDescending" when bool.TryParse(parts[1], out var pd): settings.ProcessSortDescending = pd; break;
+                    case "ShowFps" when bool.TryParse(parts[1], out var sf): settings.ShowFps = sf; break;
+                    case "FpsOverlay" when Enum.TryParse<FpsCorner>(parts[1], ignoreCase: true, out var fo): settings.FpsOverlay = fo; break;
                 }
             }
             if (x is not null && y is not null)
@@ -114,6 +122,8 @@ internal sealed class AppSettings
             lines.Add($"ProcessesOpen={ProcessesOpen}");
             lines.Add($"ProcessSort={ProcessSort}");
             lines.Add($"ProcessSortDescending={ProcessSortDescending}");
+            lines.Add($"ShowFps={ShowFps}");
+            lines.Add($"FpsOverlay={FpsOverlay}");
             File.WriteAllLines(FilePath, lines);
         }
         catch

@@ -16,6 +16,7 @@
     <Compile Include="..\..\src\MiniMon\NvmlGpu.cs" Link="NvmlGpu.cs" />
     <Compile Include="..\..\src\MiniMon\GpuEngineLoad.cs" Link="GpuEngineLoad.cs" />
     <Compile Include="..\..\src\MiniMon\ProcessSampler.cs" Link="ProcessSampler.cs" />
+    <Compile Include="..\..\src\MiniMon\FpsMeter.cs" Link="FpsMeter.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -19,8 +19,10 @@ internal sealed class MainForm : Form
     private const float MinZoom = 0.75f; // smallest text relative to the default size
 
     // Bump when the window's layout changes, so a window size saved for the old layout isn't reused
-    // (see AppSettings.LayoutVersion). 2 = free-memory column added, 3 = process list button added.
-    private const int LayoutVersion = 3;
+    // (see AppSettings.LayoutVersion). 2 = free-memory column added, 3 = process list button added,
+    // 4 = that button moved out below the window and the gear column narrowed, 5 = tighter margins.
+    // Sizes saved for 3 and later are converted (see ChromeFor).
+    private const int LayoutVersion = 5;
 
     // Overheat warning panels: each is this share of the window's normal width.
     private const float HeatPanelShare = 0.2f;
@@ -39,7 +41,8 @@ internal sealed class MainForm : Form
     private bool _active = true;
     private bool _closeHot;
     private bool _gearHot;
-    private bool _toggleHot;
+    private readonly ProcessTab _tab;
+    private readonly SearchTab _search;
     private bool _minimal;
 
     // Process list: the thin button below the readout opens it; the sensor thread samples processes
@@ -76,6 +79,14 @@ internal sealed class MainForm : Form
     private readonly List<ToolStripMenuItem> _classicItems = new();
     private readonly List<ToolStripMenuItem> _minimalItems = new();
     private readonly List<(ToolStripMenuItem Item, int Hours)> _peakItems = new();
+    private readonly List<ToolStripMenuItem> _showFpsItems = new();
+    private readonly List<(ToolStripMenuItem Item, FpsCorner Corner)> _overlayItems = new();
+    private readonly System.Windows.Forms.Timer _fpsTimer = new() { Interval = 500 };
+    private FpsMeter? _fpsMeter;
+    private bool _fpsFailed;
+    private FpsOverlay? _overlay;
+    private IntPtr _fpsWindow; // the last window in front that isn't MiniMon's
+    private Display _fpsDisplay = Display.Blank;
     private volatile int _peakHours; // read by the sensor thread on each poll
     private readonly ManualResetEvent _stop = new(false);
     private Thread? _worker;
@@ -151,6 +162,10 @@ internal sealed class MainForm : Form
         _processPanel.RefreshRequested += () => _wake.Set();
         Controls.Add(_processPanel);
         _processesOpen = _settings.ProcessesEnabled && _settings.ProcessesOpen;
+        _tab = new ProcessTab(_scale);
+        _tab.Toggle += () => SetProcessListOpen(!_processesOpen);
+        _search = new SearchTab(_scale);
+        _search.SearchChanged += text => _processPanel.Filter = text;
 
         // Default size fits the readout at its normal text size; the window can be resized from
         // there and the text follows (see LayoutReadout).
@@ -160,8 +175,11 @@ internal sealed class MainForm : Form
         using (var smallest = new Readout(_scale * MinZoom)) // text doesn't shrink exactly proportionally (hinting)
             _smallestReadoutSize = smallest.Size;
         ApplyDesign(_settings.Minimal, fitWindow: true);
-        if (_settings.Size is Size savedSize && _settings.LayoutVersion == LayoutVersion)
+        if (_settings.Size is Size savedSize && _settings.LayoutVersion is >= 3 and <= LayoutVersion)
         {
+            // From an older layout: swap its margins for the current ones, so the text stays the same size.
+            Size before = ChromeFor(_settings.LayoutVersion), now = ChromeFor(LayoutVersion);
+            savedSize = new Size(savedSize.Width - S(before.Width - now.Width), savedSize.Height - S(before.Height - now.Height));
             // The saved size is without the process list; add it back if the list was open.
             int listHeight = _processesOpen ? ProcessPanelHeight : 0;
             Size = new Size(Math.Max(savedSize.Width, MinimumSize.Width), Math.Max(savedSize.Height + listHeight, MinimumSize.Height));
@@ -178,6 +196,9 @@ internal sealed class MainForm : Form
             StartPosition = FormStartPosition.WindowsDefaultLocation;
         }
         LayoutReadout();
+
+        _fpsTimer.Tick += (_, _) => TickFps();
+        UpdateFps();
     }
 
     private int S(int px) => (int)Math.Round(px * _scale);
@@ -194,46 +215,37 @@ internal sealed class MainForm : Form
     // Gear (minimal): a small square in the top-right corner, with its own column so it never
     // overlaps the table.
     private int GearBox => S(18);
-    private int GearColumn => _minimal ? GearBox + S(14) : 0;
-    private Rectangle GearButton => new(ContentRight - S(6) - GearBox, S(6), GearBox, GearBox);
+    private int GearColumn => _minimal ? GearBox + S(2) : 0;
+    private Rectangle GearButton => new(ContentRight - S(4) - GearBox, S(4), GearBox, GearBox);
 
     // Space around the readout: side margins, gap below the title line, bottom margin.
-    private int PadX => S(12);
-    private int PadTop => S(10);
-    private int PadBottom => S(11);
+    private int PadX => S(8);
+    private int PadTop => S(7);
+    private int PadBottom => S(7);
 
-    // Process list: a thin strip under the readout holds its button; the list itself opens below.
+    /// <summary>
+    /// The space a window of the given layout version adds around the readout (unscaled), so a size
+    /// saved for an older layout can be converted and the text keeps its size.
+    /// </summary>
+    private Size ChromeFor(int layout) => layout switch
+    {
+        3 => new(24 + (_minimal ? 32 : 0), 10 + (ProcessesEnabled ? 16 : 11)), // button strip in the window
+        4 => new(24 + (_minimal ? 20 : 0), 10 + 11),                            // button moved out, gear column narrowed
+        _ => new(16 + (_minimal ? 20 : 0), 7 + 7),                              // 5: tighter margins
+    };
+
+    // Process list: it opens at the bottom of the window; its button is a tab just below the window.
     private bool ProcessesEnabled => _settings.ProcessesEnabled;
-    private int ToggleHeight => S(12);
-    private int ProcessPanelHeight => S(214);
+    private int ProcessPanelHeight => S(188);
     private int ListHeight => _processesOpen ? ProcessPanelHeight : 0;
-
-    /// <summary>Space below the readout: the button strip with the feature on, the normal margin with it off.</summary>
-    private int BottomBand => ProcessesEnabled ? S(4) + ToggleHeight : PadBottom;
 
     private Size ClientSizeFor(Size readout) => new(
         _heatLeft + PadX * 2 + readout.Width + GearColumn + _heatRight,
-        TitleHeight + PadTop + readout.Height + BottomBand + ListHeight);
+        TitleHeight + PadTop + readout.Height + PadBottom + ListHeight);
 
     private Rectangle ReadoutArea =>
         Rectangle.FromLTRB(ContentLeft + PadX, TitleHeight + PadTop, ContentRight - PadX - GearColumn,
-                           ClientSize.Height - ListHeight - BottomBand);
-
-    /// <summary>The strip holding the process list button (empty with the feature off).</summary>
-    private Rectangle ToggleArea => ProcessesEnabled
-        ? new Rectangle(ContentLeft, ClientSize.Height - ListHeight - ToggleHeight, ContentRight - ContentLeft, ToggleHeight)
-        : Rectangle.Empty;
-
-    /// <summary>The button itself: a long, flat triangle centered in its strip.</summary>
-    private Rectangle TogglePill
-    {
-        get
-        {
-            var strip = ToggleArea;
-            int w = Math.Min(S(64), strip.Width / 4), h = Math.Max(3, S(5));
-            return new Rectangle(strip.Left + (strip.Width - w) / 2, strip.Top + (strip.Height - h) / 2, w, h);
-        }
-    }
+                           ClientSize.Height - ListHeight - PadBottom);
 
     private Palette Palette => _minimal ? Palette.Dark : Palette.Classic;
 
@@ -285,16 +297,40 @@ internal sealed class MainForm : Form
         processes.Click += (_, _) => SetProcessesEnabled(!_settings.ProcessesEnabled);
         _processItems.Add(processes);
 
+        var showFps = new ToolStripMenuItem("Show FPS");
+        showFps.Click += (_, _) => SetShowFps(!_settings.ShowFps);
+        _showFpsItems.Add(showFps);
+
+        var overlay = new ToolStripMenuItem("FPS overlay");
+        foreach (var (corner, label) in new[]
+        {
+            (FpsCorner.Off, "Off"), (FpsCorner.TopLeft, "Top left"), (FpsCorner.TopRight, "Top right"),
+            (FpsCorner.BottomLeft, "Bottom left"), (FpsCorner.BottomRight, "Bottom right"),
+        })
+        {
+            var choice = new ToolStripMenuItem(label);
+            choice.Click += (_, _) => SetFpsOverlay(corner);
+            _overlayItems.Add((choice, corner));
+            overlay.DropDownItems.Add(choice);
+        }
+        if (overlay.DropDown is ToolStripDropDownMenu overlayMenu)
+        {
+            overlayMenu.ShowImageMargin = false;
+            overlayMenu.ShowCheckMargin = true;
+        }
+
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) => Close();
 
-        return new ToolStripItem[] { hover, topTemp, processes, design, new ToolStripSeparator(), exit };
+        return new ToolStripItem[] { hover, topTemp, processes, showFps, overlay, design, new ToolStripSeparator(), exit };
     }
 
     private void SyncMenuChecks()
     {
         foreach (var item in _hoverItems) item.Checked = _settings.HoverOver;
         foreach (var item in _processItems) item.Checked = _settings.ProcessesEnabled;
+        foreach (var item in _showFpsItems) item.Checked = _settings.ShowFps;
+        foreach (var (item, corner) in _overlayItems) item.Checked = corner == _settings.FpsOverlay;
         foreach (var (item, hours) in _peakItems) item.Checked = hours == _settings.PeakHours;
         foreach (var item in _classicItems) item.Checked = !_minimal;
         foreach (var item in _minimalItems) item.Checked = _minimal;
@@ -309,6 +345,114 @@ internal sealed class MainForm : Form
         SyncMenuChecks();
     }
 
+    // ---- FPS -------------------------------------------------------------------------------
+
+    /// <summary>Settings → Show FPS: the app in front's frame rate, next to CPU.</summary>
+    private void SetShowFps(bool on)
+    {
+        _settings.ShowFps = on;
+        _settings.Save();
+        _fpsFailed = false; // turning it on again retries a frame counter that couldn't start
+        UpdateFps();
+        SyncMenuChecks();
+    }
+
+    /// <summary>Settings → FPS overlay: off, or the corner of the game's screen it sits in.</summary>
+    private void SetFpsOverlay(FpsCorner corner)
+    {
+        _settings.FpsOverlay = corner;
+        _settings.Save();
+        _fpsFailed = false;
+        UpdateFps();
+        SyncMenuChecks();
+    }
+
+    /// <summary>
+    /// Starts the frame counter and its twice-a-second update while the readout or the overlay
+    /// shows FPS, and stops both (ending the trace session) when neither does, so FPS costs
+    /// nothing while it's off.
+    /// </summary>
+    private void UpdateFps()
+    {
+        bool wanted = _settings.ShowFps || _settings.FpsOverlay != FpsCorner.Off;
+        if (wanted && _fpsMeter is null && !_fpsFailed)
+        {
+            _fpsMeter = FpsMeter.TryStart(out _);
+            _fpsFailed = _fpsMeter is null; // usually: not running as administrator; shows "— FPS"
+        }
+        if (wanted)
+        {
+            _fpsTimer.Start();
+            TickFps();
+        }
+        else
+        {
+            _fpsTimer.Stop();
+            _fpsMeter?.Dispose();
+            _fpsMeter = null;
+            _overlay?.Hide();
+            SetFpsDisplay(Display.Blank);
+        }
+    }
+
+    private void TickFps()
+    {
+        // The app in front, or the one that was before MiniMon itself was clicked.
+        var window = GetForegroundWindow();
+        GetWindowThreadProcessId(window, out uint pid);
+        if (pid != 0 && pid != Environment.ProcessId)
+            _fpsWindow = window;
+        else
+            window = _fpsWindow;
+        GetWindowThreadProcessId(window, out pid);
+        float? fps = pid != 0 ? _fpsMeter?.FpsOfApp((int)pid) : null;
+
+        SetFpsDisplay(_settings.ShowFps ? View.FpsOf(fps) : Display.Blank);
+
+        // The overlay is for games: only over a window that fills its screen.
+        if (_settings.FpsOverlay != FpsCorner.Off && fps is float f && FillsScreen(window, out var screen))
+        {
+            _overlay ??= new FpsOverlay(_scale);
+            _overlay.ShowText($"{(int)MathF.Round(f)} FPS", screen, _settings.FpsOverlay);
+        }
+        else
+        {
+            _overlay?.Hide();
+        }
+    }
+
+    private void SetFpsDisplay(Display fps)
+    {
+        if (fps == _fpsDisplay)
+            return;
+        _fpsDisplay = fps;
+        Apply(_view);
+    }
+
+    /// <summary>Whether a window covers its whole screen (a full-screen or borderless game), and that screen.</summary>
+    private static bool FillsScreen(IntPtr window, out Rectangle screen)
+    {
+        screen = Rectangle.Empty;
+        if (window == IntPtr.Zero || IsIconic(window) || !GetWindowRect(window, out var r))
+            return false;
+        // The desktop also fills the screen; it isn't a game.
+        var className = new System.Text.StringBuilder(32);
+        GetClassName(window, className, className.Capacity);
+        if (className.ToString() is "Progman" or "WorkerW")
+            return false;
+        screen = Screen.FromHandle(window).Bounds;
+        return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int capacity);
+
     // ---- process list ----------------------------------------------------------------------
 
     /// <summary>Settings → Process list: with it off there's no button, no list and no sampling.</summary>
@@ -316,7 +460,7 @@ internal sealed class MainForm : Form
     {
         if (on == _settings.ProcessesEnabled)
             return;
-        int before = BottomBand + ListHeight;
+        int before = ListHeight;
         if (!on)
         {
             _processesOpen = false;
@@ -326,7 +470,9 @@ internal sealed class MainForm : Form
         _settings.ProcessesEnabled = on;
         _settings.Save();
         SyncMenuChecks();
-        ResizeHeightBy(BottomBand + ListHeight - before);
+        if (ListHeight != before)
+            ResizeHeightBy(ListHeight - before);
+        UpdateTab();
     }
 
     /// <summary>Opens or closes the list; the window grows or shrinks downward by exactly its height.</summary>
@@ -342,6 +488,83 @@ internal sealed class MainForm : Form
         else
             _processPanel.Clear();
         ResizeHeightBy(open ? ProcessPanelHeight : -ProcessPanelHeight);
+        UpdateTab();
+    }
+
+    /// <summary>
+    /// Keeps the process list's arrow centered just below the readout: below the window when the list
+    /// is closed, and in the same spot, on the list's top edge, when it's open. While the list is open,
+    /// its search field hangs below the window's bottom-left corner. Both are hidden when the feature
+    /// is off or the window is minimized. At the bottom of the screen they tuck up over the window's
+    /// edge so they stay reachable.
+    /// </summary>
+    private void UpdateTab()
+    {
+        if (_closing || !IsHandleCreated)
+            return;
+        if (!ProcessesEnabled || !Visible || WindowState == FormWindowState.Minimized)
+        {
+            _tab.Hide();
+            _search.Hide();
+            return;
+        }
+        _tab.SetState(_processesOpen, _minimal);
+        // The visible frame: a sizable window's bounds include an invisible resize border.
+        if (DwmGetWindowAttribute(Handle, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT frame, Marshal.SizeOf<RECT>()) != 0)
+            GetWindowRect(Handle, out frame);
+        var content = RectangleToScreen(new Rectangle(ContentLeft, 0, ContentRight - ContentLeft, 1));
+        var size = _tab.TabSize;
+        int x = content.Left + (content.Width - size.Width) / 2;
+        // On the readout's bottom edge, its tip just overlapping the window, open or closed: an open
+        // list grows the window down past it.
+        int y = Math.Min(frame.Bottom - ListHeight - S(4), Screen.FromHandle(Handle).WorkingArea.Bottom - size.Height);
+        _tab.Bounds = new Rectangle(new Point(x, y), size);
+        if (_tab.Owner is null)
+            _tab.Owner = this;
+        if (!_tab.Visible)
+            _tab.Show();
+
+        if (_processesOpen)
+        {
+            var searchSize = _search.TabSize;
+            int searchY = Math.Min(frame.Bottom, Screen.FromHandle(Handle).WorkingArea.Bottom - searchSize.Height);
+            _search.Bounds = new Rectangle(new Point(content.Left, searchY), searchSize);
+            if (_search.Owner is null)
+                _search.Owner = this;
+            if (!_search.Visible)
+                _search.Show();
+        }
+        else
+        {
+            _search.Hide();
+        }
+        RaiseTab();
+    }
+
+    /// <summary>
+    /// Puts the arrow and the search field above the window: with the list open the arrow sits on top
+    /// of the window, and raising the window to the top (see <see cref="RaiseToTopmost"/>) would
+    /// otherwise cover them.
+    /// </summary>
+    private void RaiseTab()
+    {
+        foreach (var tab in new Form[] { _search, _tab })
+        {
+            if (tab.Visible)
+                SetWindowPos(tab.Handle, _settings.HoverOver ? HWND_TOPMOST : IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        UpdateTab();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        UpdateTab();
     }
 
     private void ResizeHeightBy(int delta)
@@ -349,10 +572,12 @@ internal sealed class MainForm : Form
         MinimumSize = Size.Empty;
         var bounds = Bounds;
         bounds.Height += delta;
-        // Growing past the bottom of the screen: move up so the whole window stays visible.
+        // Growing past the bottom of the screen: move up so the whole window, and the search field
+        // below an open list, stay visible.
         var screen = Screen.FromControl(this).WorkingArea;
-        if (delta > 0 && bounds.Bottom > screen.Bottom)
-            bounds.Y = Math.Max(screen.Top, screen.Bottom - bounds.Height);
+        int below = _processesOpen ? _search.TabSize.Height : 0;
+        if (delta > 0 && bounds.Bottom + below > screen.Bottom)
+            bounds.Y = Math.Max(screen.Top, screen.Bottom - below - bounds.Height);
         Bounds = bounds;
         UpdateMinimumSize();
         LayoutReadout();
@@ -367,14 +592,6 @@ internal sealed class MainForm : Form
         if (show)
             _processPanel.Bounds = new Rectangle(ContentLeft, ClientSize.Height - ProcessPanelHeight, ContentRight - ContentLeft, ProcessPanelHeight);
         _processPanel.Visible = show;
-    }
-
-    private void SetToggleHot(bool hot)
-    {
-        if (hot == _toggleHot)
-            return;
-        _toggleHot = hot;
-        Invalidate(ToggleArea);
     }
 
     // ---- overheat panels -------------------------------------------------------------------
@@ -502,6 +719,8 @@ internal sealed class MainForm : Form
     {
         SyncMenuChecks();
         TopMost = _settings.HoverOver;
+        if (IsHandleCreated)
+            RaiseTab();
     }
 
     /// <summary>
@@ -520,8 +739,11 @@ internal sealed class MainForm : Form
             RaiseToTopmost();
     }
 
-    private void RaiseToTopmost() =>
+    private void RaiseToTopmost()
+    {
         SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        RaiseTab();
+    }
 
     private bool IsCovered()
     {
@@ -569,6 +791,7 @@ internal sealed class MainForm : Form
         foreach (var strip in new ToolStrip[] { _gearMenu, ContextMenuStrip!, _processPanel.Menu }.Concat(_menu.Items.OfType<ToolStripMenuItem>().Select(i => i.DropDown)))
             StyleMenu(strip, renderer, minimal ? Palette.Dark.Normal : Color.Black);
         _processPanel.SetTheme(Palette, minimal);
+        _search.SetTheme(minimal);
         SyncMenuChecks();
 
         if (IsHandleCreated)
@@ -589,6 +812,7 @@ internal sealed class MainForm : Form
             UpdateBounds();
         LayoutReadout();
         Invalidate();
+        UpdateTab();
     }
 
     private static void StyleMenu(ToolStrip strip, ToolStripRenderer renderer, Color text)
@@ -693,8 +917,8 @@ internal sealed class MainForm : Form
         if (bottom) return left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
         if (left) return HTLEFT;
         if (right) return HTRIGHT;
-        // Drag anywhere but the gear and the process list button (the list itself is its own control).
-        return GearButton.Contains(p) || ToggleArea.Contains(p) ? HTCLIENT : HTCAPTION;
+        // Drag anywhere but the gear (the process list is its own control).
+        return GearButton.Contains(p) ? HTCLIENT : HTCAPTION;
     }
 
     /// <summary>Window size for a client size: the client area includes the title line (classic) or is the whole window (minimal).</summary>
@@ -714,7 +938,6 @@ internal sealed class MainForm : Form
             SetGearHot(GearButton.Contains(e.Location));
         else
             SetCloseHot(CloseButton.Contains(e.Location));
-        SetToggleHot(ToggleArea.Contains(e.Location));
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -722,7 +945,6 @@ internal sealed class MainForm : Form
         base.OnMouseLeave(e);
         SetCloseHot(false);
         SetGearHot(false);
-        SetToggleHot(false);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -738,8 +960,6 @@ internal sealed class MainForm : Form
                 _gearMenu.Show(this, new Point(GearButton.Right, GearButton.Bottom), ToolStripDropDownDirection.BelowLeft);
             _gearMenuClosedByClick = long.MinValue / 2;
         }
-        else if (ToggleArea.Contains(e.Location))
-            SetProcessListOpen(!_processesOpen);
     }
 
     private void SetCloseHot(bool hot)
@@ -804,6 +1024,7 @@ internal sealed class MainForm : Form
             TopMost = true;
             TopMost = false;
         }
+        UpdateTab();
 
         _worker = new Thread(PollLoop)
         {
@@ -817,6 +1038,10 @@ internal sealed class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _stop.Set();
+        // End the trace session now: Windows would otherwise keep it running after MiniMon exits.
+        _fpsTimer.Stop();
+        _fpsMeter?.Dispose();
+        _fpsMeter = null;
         if (WindowState == FormWindowState.Normal)
         {
             // Save the window's own size and place: without overheat panels or the open process list.
@@ -847,6 +1072,11 @@ internal sealed class MainForm : Form
             _gearFont.Dispose();
             _smallFont.Dispose();
             _heatFont?.Dispose();
+            _fpsTimer.Dispose();
+            _tab.Dispose();
+            _search.Dispose();
+            _fpsMeter?.Dispose();
+            _overlay?.Dispose();
             // _stop and _wake are deliberately not disposed: a worker that outlived the Join may still wait on them.
         }
     }
@@ -950,6 +1180,7 @@ internal sealed class MainForm : Form
 
     private void Apply(View view)
     {
+        view = view with { Fps = _fpsDisplay }; // FPS is tracked by the window, not the sensor thread
         if (view == _view)
             return;
         _view = view;
@@ -962,6 +1193,7 @@ internal sealed class MainForm : Form
     {
         base.OnResize(e);
         LayoutReadout();
+        UpdateTab();
     }
 
     /// <summary>
@@ -1008,7 +1240,6 @@ internal sealed class MainForm : Form
         g.Clear(Palette.Background);
         _readout.Paint(g, _readoutOrigin, _view, Palette);
         PaintHeat(g);
-        PaintToggle(g);
 
         if (_minimal)
         {
@@ -1017,37 +1248,14 @@ internal sealed class MainForm : Form
         }
 
         PaintTitleLine(g);
-        // Classic 1px sunken bevel around the readout (the process list button sits below it), with
-        // the Windows 9x shadow gray (modern SystemColors.ControlDark is too pale).
-        int bottom = ProcessesEnabled ? ToggleArea.Top : ClientSize.Height - ListHeight - S(4);
+        // Classic 1px sunken bevel around the readout, with the Windows 9x shadow gray (modern
+        // SystemColors.ControlDark is too pale).
+        int bottom = ClientSize.Height - ListHeight - S(4);
         int l = ContentLeft + S(4), t = TitleHeight + S(4), r = ContentRight - S(4) - 1, b = bottom - 1;
         g.DrawLine(Pens.Gray, l, t, r, t);
         g.DrawLine(Pens.Gray, l, t, l, b);
         g.DrawLine(Pens.White, l, b, r, b);
         g.DrawLine(Pens.White, r, t, r, b);
-    }
-
-    /// <summary>
-    /// The process list button: a long, flat triangle that points down to open the list and up to
-    /// close it, and brightens under the mouse.
-    /// </summary>
-    private void PaintToggle(Graphics g)
-    {
-        if (!ProcessesEnabled)
-            return;
-        Color color = _minimal
-            ? (_toggleHot ? Color.FromArgb(0x78, 0x78, 0x80) : Color.FromArgb(0x3C, 0x3C, 0x42))
-            : (_toggleHot ? Color.FromArgb(0x40, 0x40, 0x40) : Color.Gray);
-        var r = TogglePill;
-        float mid = r.Left + r.Width / 2f;
-        PointF[] triangle = _processesOpen
-            ? new[] { new PointF(r.Left, r.Bottom), new PointF(r.Right, r.Bottom), new PointF(mid, r.Top) }
-            : new[] { new PointF(r.Left, r.Top), new PointF(r.Right, r.Top), new PointF(mid, r.Bottom) };
-        var smoothing = g.SmoothingMode;
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using (var brush = new SolidBrush(color))
-            g.FillPolygon(brush, triangle);
-        g.SmoothingMode = smoothing;
     }
 
     /// <summary>The system menu look, without the separator line it draws under a menu bar (it sits in the title line).</summary>
@@ -1104,7 +1312,7 @@ internal sealed class MainForm : Form
     private const int GWL_EXSTYLE = -20, WS_EX_TOPMOST = 0x8;
     private const uint GW_HWNDPREV = 3;
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20, DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34;
-    private const int DWMWA_CLOAKED = 14;
+    private const int DWMWA_CLOAKED = 14, DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
     private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010,
                        SWP_FRAMECHANGED = 0x0020, SWP_NOOWNERZORDER = 0x0200;
@@ -1153,6 +1361,9 @@ internal sealed class MainForm : Form
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
