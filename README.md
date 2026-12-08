@@ -5,7 +5,7 @@
 MiniMon is a tiny Windows hardware monitor that shows GPU, CPU and RAM temperature, load and memory use in a small window that hovers on top of your windows. It has a dropdown menu that shows running processes with CPU and RAM usage per process and "End task" available by right-clicking.
 It's built to run with almost no overhead. The dropdown menu only does any work while it's open: when it's closed, MiniMon doesn't read the running processes at all and forgets the last list, so it takes no CPU time from your games or other programs.
 
-[Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.2.0/MiniMon.exe).
+[Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/download/v1.3.0/MiniMon.exe).
 
 ![MiniMon](docs/screenshot.png)
 
@@ -13,7 +13,7 @@ It's built to run with almost no overhead. The dropdown menu only does any work 
 
 ## Getting started
 
-1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/download/v1.2.0/MiniMon.exe). It's a single portable file: no installer, nothing to set up.
+1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/download/v1.3.0/MiniMon.exe). It's a single portable file: no installer, nothing to set up.
 2. Run it. If the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) isn't installed, Windows offers to download it.
 3. The file isn't code-signed, so Windows SmartScreen may warn the first time. Choose *More info* → *Run anyway*.
 
@@ -77,7 +77,7 @@ Windows only lets programs read CPU and memory-module temperatures with administ
 1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon never installs drivers itself.
 2. Run MiniMon as administrator (right-click → *Run as administrator*).
 
-To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/download/v1.2.0/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
+To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/download/v1.3.0/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\admin-shortcut.ps1
