@@ -16,6 +16,7 @@ internal sealed class SearchTab : Form
     private readonly Font _font;
     private readonly TextBox _box;
     private bool _minimal = true;
+    private bool _above;
 
     /// <summary>The search text changed.</summary>
     public event Action<string>? SearchChanged;
@@ -42,7 +43,7 @@ internal sealed class SearchTab : Form
         };
         Controls.Add(_box);
         Size = TabSize; // after the field exists: resizing lays it out
-        SetTheme(minimal: true);
+        SetTheme(Palette.Dark.Background);
     }
 
     private int S(int px) => (int)Math.Round(px * _scale);
@@ -50,7 +51,18 @@ internal sealed class SearchTab : Form
     /// <summary>The tab: the field with a small margin around it.</summary>
     public Size TabSize => new(S(186), S(30));
 
-    private Rectangle Field => new(S(8), S(4), Width - S(16), S(20));
+    /// <summary>Whether it sits on top of the window instead of hanging below it.</summary>
+    public void SetAbove(bool above)
+    {
+        if (above == _above)
+            return;
+        _above = above;
+        PerformLayout();
+        UpdateShape();
+        Invalidate();
+    }
+
+    private Rectangle Field => new(S(8), S(_above ? 6 : 4), Width - S(16), S(20));
 
     protected override bool ShowWithoutActivation => true;
 
@@ -64,12 +76,12 @@ internal sealed class SearchTab : Form
         }
     }
 
-    public void SetTheme(bool minimal)
+    public void SetTheme(Color background)
     {
-        _minimal = minimal;
-        BackColor = minimal ? Palette.Dark.Background : Palette.Classic.Background;
-        _box.BackColor = minimal ? Color.FromArgb(0x26, 0x26, 0x2A) : Color.White;
-        _box.ForeColor = minimal ? Palette.Dark.Normal : Color.Black;
+        _minimal = !Look.IsLight(background);
+        BackColor = background;
+        _box.BackColor = _minimal ? Look.Mix(background, Color.White, 0.05) : Look.Mix(background, Color.White, 0.85);
+        _box.ForeColor = _minimal ? Palette.Dark.Normal : Color.Black;
         Invalidate();
     }
 
@@ -93,13 +105,13 @@ internal sealed class SearchTab : Form
         UpdateShape();
     }
 
-    /// <summary>Rounded bottom corners, square top: it reads as part of the window above it.</summary>
+    /// <summary>Rounded away from the window, square towards it: it reads as part of the window.</summary>
     private void UpdateShape()
     {
         if (!IsHandleCreated)
             return;
         int r = S(8);
-        var region = CreateRoundRectRgn(0, -r, Width + 1, Height + 1, r, r);
+        var region = CreateRoundRectRgn(0, _above ? 0 : -r, Width + 1, Height + 1 + (_above ? r : 0), r, r);
         if (SetWindowRgn(Handle, region, true) == 0)
             DeleteObject(region); // on success the window owns the region
     }

@@ -23,7 +23,7 @@ bool ok = true;
 foreach (var (design, palette) in new[] { ("classic", Palette.Classic), ("minimal", Palette.Dark) })
 foreach (var scale in new[] { 1.0f, 1.5f })
 {
-    using var readout = new Readout(scale);
+    using var readout = new Readout(scale, oneLine: false, Contents.Everything);
     var size = readout.Size;
     int margin = 20;
     Console.WriteLine($"{design}, scale {scale:0.0} ({scale * 96:0} DPI): readout {size.Width} x {size.Height} px");
@@ -62,7 +62,83 @@ foreach (var scale in new[] { 1.0f, 1.5f })
 
     using var bmp = Render(readout, full with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree, Fps = View.FpsOf(999) }, palette, margin);
     bmp.Save(Path.Combine(outDir, $"readout-{design}-{scale * 100:0}.png"), ImageFormat.Png);
+
+    // Without the peaks the table is narrower: the load follows the temperature.
+    using (var noPeaks = new Readout(scale, oneLine: false, Contents.Everything with { Peaks = false }))
+    {
+        var mask = Ink(noPeaks, blank, palette, margin).Mask;
+        var t = Ink(noPeaks, blank with { GpuTemp = full.GpuTemp }, palette, margin, exclude: mask);
+        var l = Ink(noPeaks, blank with { GpuLoad = full.GpuLoad }, palette, margin, exclude: mask);
+        Console.WriteLine($"{design}, scale {scale:0.0}, without peaks: readout {noPeaks.Size.Width} x {noPeaks.Size.Height} px");
+        Gap("temp", (t.Left, t.Right), "load", (l.Left, l.Right), 6);
+    }
+
+    // The one-line layout, with and without FPS: each value on its own, left to right.
+    foreach (bool withFps in new[] { false, true })
+    {
+        using var line = new Readout(scale, oneLine: true, Contents.Everything with { Fps = withFps });
+        using var small = new Readout(scale, oneLine: true, Contents.Everything with { Fps = withFps, LargeMemory = false });
+        Console.WriteLine($"{design}, scale {scale:0.0}, one line{(withFps ? " with FPS" : "")}: {line.Size.Width} x {line.Size.Height} px ({small.Size.Width} px under 100 GB)");
+        var lineLabels = Ink(line, blank, palette, margin);
+        var cells = new List<(string Name, View View)>
+        {
+            ("gpu temp", blank with { GpuTemp = full.GpuTemp }), ("gpu peak", blank with { GpuPeak = full.GpuPeak }),
+            ("gpu load", blank with { GpuLoad = full.GpuLoad }), ("vram", blank with { GpuMemory = full.GpuMemory }),
+            ("vram free", blank with { GpuFree = mostFree.GpuFree }),
+            ("ram temp", blank with { RamTemp = full.RamTemp }), ("ram peak", blank with { RamPeak = full.RamPeak }),
+            ("ram", blank with { RamMemory = full.RamMemory }), ("ram free", blank with { RamFree = mostFree.RamFree }),
+            ("cpu temp", blank with { CpuTemp = full.CpuTemp }), ("cpu peak", blank with { CpuPeak = full.CpuPeak }),
+            ("cpu load", blank with { CpuLoad = full.CpuLoad }),
+        };
+        if (withFps)
+            cells.Add(("fps", blank with { Fps = View.FpsOf(999) }));
+        (string Name, int L, int R) previous = ("start", margin, margin);
+        foreach (var (name, view) in cells)
+        {
+            // Ink that isn't the labels' or dividers', and no pixel of theirs covered by it.
+            var ink = Ink(line, view, palette, margin, exclude: lineLabels.Mask);
+            bool pass = ink.Left - previous.R >= (previous.Name == "start" ? 0 : (int)Math.Round(3 * scale));
+            for (int x = ink.Left - 2; x < ink.Right + 2 && pass; x++)
+                for (int y = 0; y < lineLabels.Mask.GetLength(1); y++)
+                    pass &= x < 0 || x >= lineLabels.Mask.GetLength(0) || !lineLabels.Mask[x, y];
+            ok &= pass;
+            if (!pass)
+                Console.WriteLine($"  {name} at {ink.Left - margin}..{ink.Right - margin} is too close to {previous.Name} or a label");
+            previous = (name, ink.Left, ink.Right);
+        }
+        bool fits = previous.R - margin <= line.Size.Width;
+        ok &= fits;
+        Console.WriteLine($"  {cells.Count} values end at {previous.R - margin} of {line.Size.Width} px: {(fits ? "inside" : "OUTSIDE")}");
+        using var lineBmp = Render(line, full with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree, Fps = withFps ? View.FpsOf(999) : b }, palette, margin);
+        lineBmp.Save(Path.Combine(outDir, $"line-{design}-{scale * 100:0}{(withFps ? "-fps" : "")}.png"), ImageFormat.Png);
+        var typical = View.From(new Readings(GpuTemp: 43, GpuLoad: 2, VramUsedMB: 1638, VramTotalMB: 24576, CpuTemp: 56, CpuLoad: 50,
+            RamUsedMB: 19763, RamTotalMB: 81715, RamTemp: 53), new Peaks(78, 65, 58));
+        using var typicalBmp = Render(small, typical with { Fps = withFps ? View.FpsOf(144) : b }, palette, margin);
+        typicalBmp.Save(Path.Combine(outDir, $"line-{design}-{scale * 100:0}{(withFps ? "-fps" : "")}-typical.png"), ImageFormat.Png);
+    }
 }
+
+// With readings hidden: everything left stays inside the measured size, whichever are hidden, and
+// nothing is drawn for the hidden ones (the readout can't be wider or taller than the full one).
+int combinations = 0;
+foreach (bool oneLine in new[] { false, true })
+foreach (bool withFps in new[] { false, true })
+foreach (var reading in Enum.GetValues<Reading>().Where(r => r is not (Reading.None or Reading.All)))
+foreach (var left in new[] { reading, Reading.All & ~reading })
+{
+    using var some = new Readout(1, oneLine, Contents.Everything with { Readings = left, Fps = withFps });
+    using var all = new Readout(1, oneLine, Contents.Everything with { Fps = withFps });
+    var ink = Ink(some, full with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree, Fps = withFps ? View.FpsOf(999) : b }, Palette.Dark, 20);
+    bool pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width && some.Size.Width < all.Size.Width && some.Size.Height <= all.Size.Height;
+    // Leaving a reading that others share a column with doesn't make the table narrower.
+    if (!oneLine && left != reading)
+        pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width && some.Size.Width <= all.Size.Width;
+    ok &= pass;
+    combinations++;
+    if (!pass)
+        Console.WriteLine($"  {(oneLine ? "one line" : "table")} with {left}{(withFps ? " and FPS" : "")}: ink {ink.Left - 20}..{ink.Right - 20} of {some.Size.Width} px (all: {all.Size.Width})");
+}
+Console.WriteLine($"hidden readings: {combinations} combinations checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;

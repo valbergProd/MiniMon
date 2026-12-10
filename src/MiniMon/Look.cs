@@ -1,0 +1,478 @@
+using System.Globalization;
+
+namespace MiniMon;
+
+/// <summary>Everything that can be given a color of its own in Settings → Appearance.</summary>
+internal enum LookColor
+{
+    GpuLabel, GpuTemp, GpuLoad, GpuMemory, GpuFree,
+    RamLabel, RamTemp, RamMemory, RamFree,
+    CpuLabel, CpuTemp, CpuLoad,
+    TopTemp, Fps,
+    Low, Medium, High,
+    Background, Outline, Border, Arrow, Gear,
+    StatusOptimal, StatusMedium, StatusHeavy, StatusWarning,
+    GridLine, GridFill, GraphCool, GraphHot,
+}
+
+/// <summary>
+/// How one text differs from the rest; null (or size 100) is like the rest. Size is in percent of
+/// the size that fits the window.
+/// </summary>
+internal readonly record struct TextLook(string? Font, bool? Bold, int Size, int? OutlineWidth, Color? OutlineColor, bool? Italic = null)
+{
+    public static readonly TextLook Default = new(null, null, 100, null, null);
+    public const int MinSize = 50, MaxSize = 200;
+}
+
+/// <summary>
+/// What's shown as the GPU's, RAM's or CPU's name: just that, the name of the hardware itself (in
+/// full or short), or the user's own words for it.
+/// </summary>
+internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
+{
+    public static readonly NameLook Default = new(false, false, "");
+    public const int MaxLength = 40;
+}
+
+/// <summary>What the process list's arrow looks like.</summary>
+internal enum ArrowType { Triangle, Hollow, Chevron, DoubleChevron, Tab, Line, Dots, Dot }
+
+/// <summary>The process list's arrow: its type, and its size in px at 100% scaling.</summary>
+internal readonly record struct ArrowShape(ArrowType Type, int Width, int Height)
+{
+    public static readonly ArrowShape Default = new(ArrowType.Triangle, 64, 5);
+    public const int MinWidth = 10, MaxWidth = 160, MinHeight = 3, MaxHeight = 20;
+}
+
+/// <summary>The readout's font.</summary>
+internal readonly record struct TextStyle(string Font, bool Bold)
+{
+    /// <summary>Tahoma is the Windows 98/2000 UI font; 12px bold reads well on the gray.</summary>
+    public static readonly TextStyle Default = new("Tahoma", Bold: true);
+}
+
+/// <summary>
+/// The user's own appearance: colors, font, outline and so on, on top of the Minimal or Classic
+/// design. Whatever isn't set keeps the design's look. Stored in settings.ini as "Color.…=#RRGGBB"
+/// and "Look.…" lines.
+/// </summary>
+internal sealed class Look
+{
+    public const int MaxOutline = 3, MaxBorder = 5;
+    public const int DefaultWarmFrom = 50, DefaultHotAbove = 80;
+
+    private readonly Dictionary<LookColor, Color> _colors = new();
+    private readonly Dictionary<LookColor, TextLook> _texts = new();
+    private readonly Dictionary<LookColor, NameLook> _names = new();
+
+    public TextStyle Text { get; set; } = TextStyle.Default;
+
+    public ArrowShape Arrow { get; set; } = ArrowShape.Default;
+
+    public GearShape Gear { get; set; } = GearShape.Default;
+
+    /// <summary>Size of all text, in percent; the window's size follows it. A text's own size comes on top.</summary>
+    public int TextSize { get; set; } = 100;
+
+    /// <summary>Thickness of the outline around the text, px; 0 is none.</summary>
+    public int OutlineWidth { get; set; }
+
+    public bool Shadow { get; set; }
+
+    /// <summary>Thickness of the frame around the window, px; 0 is the design's own.</summary>
+    public int BorderWidth { get; set; }
+
+    public bool Rounded { get; set; }
+
+    /// <summary>Automatic colors (°C and %): below this the low color, from this the medium one.</summary>
+    public int WarmFrom { get; set; } = DefaultWarmFrom;
+
+    /// <summary>Automatic colors: above this the high color.</summary>
+    public int HotAbove { get; set; } = DefaultHotAbove;
+
+    // ---- texts with a look of their own ----------------------------------------------------
+
+    public static bool IsReading(LookColor what) => what is LookColor.GpuTemp or LookColor.GpuLoad or LookColor.GpuMemory or LookColor.GpuFree
+        or LookColor.RamTemp or LookColor.RamMemory or LookColor.RamFree or LookColor.CpuTemp or LookColor.CpuLoad;
+
+    public static bool IsStatus(LookColor what) => what is >= LookColor.StatusOptimal and <= LookColor.StatusWarning;
+
+    public static bool IsText(LookColor what) => IsReading(what) || IsStatus(what)
+        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps;
+
+    public TextLook TextOf(LookColor what) => _texts.TryGetValue(what, out var text) ? text : TextLook.Default;
+
+    public void SetText(LookColor what, TextLook text)
+    {
+        if (text == TextLook.Default)
+            _texts.Remove(what);
+        else
+            _texts[what] = text;
+    }
+
+    /// <summary>The font a text is in, with its own choices and the general ones.</summary>
+    public (string Font, bool Bold, bool Italic, int Size) FontOf(LookColor what)
+    {
+        var own = TextOf(what);
+        return (own.Font ?? Text.Font, own.Bold ?? Text.Bold, own.Italic ?? IsItalic(what), own.Size * TextSize / 100);
+    }
+
+    /// <summary>Whether a text is in italics if the user hasn't said: how busy the GPU and CPU are.</summary>
+    public static bool IsItalic(LookColor what) => what is LookColor.GpuLoad or LookColor.CpuLoad;
+
+    /// <summary>A text's outline: its thickness, 0 for none, and color.</summary>
+    public (int Width, Color Color) OutlineOf(LookColor what, bool minimal)
+    {
+        var own = TextOf(what);
+        return (own.OutlineWidth ?? OutlineWidth, own.OutlineColor ?? InEffect(LookColor.Outline, minimal)!.Value);
+    }
+
+    /// <summary>Changes whenever any font does.</summary>
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize}"));
+
+    public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
+
+    public NameLook NameOf(LookColor label) => _names.TryGetValue(label, out var name) ? name : NameLook.Default;
+
+    public void SetName(LookColor label, NameLook name)
+    {
+        if (name == NameLook.Default)
+            _names.Remove(label);
+        else
+            _names[label] = name;
+    }
+
+    /// <summary>The boxes the text is in, if it is.</summary>
+    public FrameSetup Grid { get; } = new();
+
+    public GraphLook Graphs { get; set; } = GraphLook.Default;
+
+    public const int MaxMessage = 60;
+
+    private static readonly string[] StandardMessages = { "WE GOOD", "FEELSGOODMAN", "WE COOKIN", "WTF IS GOING ON TURN ME OFF" };
+    private readonly string[] _messages = (string[])StandardMessages.Clone();
+
+    /// <summary>The status messages, from <see cref="Status.Optimal"/> on.</summary>
+    public IReadOnlyList<string> Messages => _messages;
+
+    private static string Cut(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max].Trim() : t;
+
+    /// <summary>Changes one of the status messages; an empty one gets its standard text back.</summary>
+    public void SetMessage(LookColor status, string text)
+    {
+        int i = status - LookColor.StatusOptimal;
+        text = Cut(text, MaxMessage);
+        _messages[i] = text.Length > 0 ? text : StandardMessages[i];
+    }
+
+    /// <summary>The user's color for something, or null for the design's.</summary>
+    public Color? this[LookColor what]
+    {
+        get => _colors.TryGetValue(what, out var color) ? color : null;
+        set
+        {
+            if (value is Color color)
+                _colors[what] = Color.FromArgb(color.R, color.G, color.B);
+            else
+                _colors.Remove(what);
+        }
+    }
+
+    public void Reset()
+    {
+        _colors.Clear();
+        _texts.Clear();
+        _names.Clear();
+        Grid.Reset();
+        Graphs = GraphLook.Default;
+        StandardMessages.CopyTo(_messages, 0);
+        Text = TextStyle.Default;
+        TextSize = 100;
+        Arrow = ArrowShape.Default;
+        Gear = GearShape.Default;
+        OutlineWidth = BorderWidth = 0;
+        Shadow = Rounded = false;
+        WarmFrom = DefaultWarmFrom;
+        HotAbove = DefaultHotAbove;
+    }
+
+    // ---- colors in effect ------------------------------------------------------------------
+
+    public static bool IsLight(Color c) => c.R * 0.299 + c.G * 0.587 + c.B * 0.114 > 127;
+
+    /// <summary>How far apart two colors are to the eye: 1 (the same) to 21 (black and white); text needs about 4.</summary>
+    public static double Contrast(Color a, Color b)
+    {
+        static double Luminance(Color c)
+        {
+            static double Part(int v) => v / 255.0 <= 0.04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+            return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
+        }
+        double x = Luminance(a), y = Luminance(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    public static Color Mix(Color a, Color b, double share) => Color.FromArgb(
+        (int)Math.Round(a.R + (b.R - a.R) * share), (int)Math.Round(a.G + (b.G - a.G) * share), (int)Math.Round(a.B + (b.B - a.B) * share));
+
+    /// <summary>
+    /// The design's palette with the user's colors. What the user left alone follows the background:
+    /// on a light one the classic design's dark text, on a dark one the minimal design's light text.
+    /// </summary>
+    public Palette PaletteFor(bool minimal)
+    {
+        var background = this[LookColor.Background] ?? (minimal ? Palette.Dark : Palette.Classic).Background;
+        var design = IsLight(background) ? Palette.Classic : Palette.Dark;
+        return design with
+        {
+            Background = background,
+            Gpu = this[LookColor.GpuLabel] ?? design.Gpu,
+            Ram = this[LookColor.RamLabel] ?? design.Ram,
+            Cpu = this[LookColor.CpuLabel] ?? design.Cpu,
+            Cool = this[LookColor.Low] ?? design.Cool,
+            Warm = this[LookColor.Medium] ?? design.Warm,
+            Hot = this[LookColor.High] ?? design.Hot,
+        };
+    }
+
+    /// <summary>The color in effect, or null for a reading that's colored automatically by its value.</summary>
+    public Color? InEffect(LookColor what, bool minimal)
+    {
+        if (this[what] is Color own)
+            return own;
+        var palette = PaletteFor(minimal);
+        return what switch
+        {
+            LookColor.GpuLabel => palette.Gpu,
+            LookColor.RamLabel => palette.Ram,
+            LookColor.CpuLabel => palette.Cpu,
+            LookColor.TopTemp => palette.Peak,
+            LookColor.Fps => palette.Normal,
+            LookColor.Low => palette.Cool,
+            LookColor.Medium => palette.Warm,
+            LookColor.High => palette.Hot,
+            LookColor.Background => palette.Background,
+            LookColor.Outline => IsLight(palette.Background) ? Color.White : Color.Black,
+            LookColor.Border or LookColor.GridLine => Color.FromArgb(0x70, 0x70, 0x78),
+            LookColor.GridFill => palette.Background,
+            LookColor.GraphCool => IsLight(palette.Background) ? Color.FromArgb(0x00, 0x8C, 0x9C) : Color.FromArgb(0x38, 0xC6, 0xD9),
+            LookColor.GraphHot => IsLight(palette.Background) ? Color.FromArgb(0xD0, 0x20, 0x10) : Color.FromArgb(0xFF, 0x5A, 0x45),
+            LookColor.Arrow => minimal ? Color.FromArgb(0x5E, 0x5E, 0x66) : Color.FromArgb(0x80, 0x80, 0x80),
+            LookColor.Gear => Color.FromArgb(0x80, 0x80, 0x80),
+            LookColor.StatusOptimal => palette.Cool,
+            LookColor.StatusMedium => palette.Warm,
+            LookColor.StatusHeavy => Mix(palette.Warm, palette.Hot, 0.5),
+            LookColor.StatusWarning => IsLight(palette.Background) ? Color.FromArgb(0xC0, 0x00, 0x00) : Color.FromArgb(0xFF, 0x35, 0x35),
+            _ => null,
+        };
+    }
+
+    /// <summary>A reading's color: the user's, or the one its value gives it. "—" stays gray.</summary>
+    public Color ColorOf(LookColor what, Tone tone, Palette palette) =>
+        tone != Tone.Missing && this[what] is Color own ? own : palette.Of(tone);
+
+    // ---- settings file ---------------------------------------------------------------------
+
+    /// <summary>Takes one line of the settings file, if it's one of these.</summary>
+    public void Load(string key, string value)
+    {
+        int Number(int max) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? Math.Clamp(n, 0, max) : 0;
+        if (key.StartsWith("Color.", StringComparison.Ordinal))
+        {
+            // The arrow and the gear used to have one color.
+            if (key == "Color.Controls")
+                this[LookColor.Arrow] = this[LookColor.Gear] = ParseColor(value);
+            else if (Enum.TryParse<LookColor>(key[6..], out var what) && ParseColor(value) is Color color)
+                this[what] = color;
+            return;
+        }
+        if (key.StartsWith("Text.", StringComparison.Ordinal))
+        {
+            // Font|Bold|Size|Outline width|Outline color|Italic (since 1.4); empty is like the rest
+            var parts = value.Split('|');
+            if (parts.Length is 5 or 6 && Enum.TryParse<LookColor>(key[5..], out var text) && IsText(text))
+            {
+                SetText(text, new TextLook(
+                    parts[0].Length > 0 ? parts[0] : null,
+                    bool.TryParse(parts[1], out bool ownBold) ? ownBold : null,
+                    int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) ? Math.Clamp(size, TextLook.MinSize, TextLook.MaxSize) : 100,
+                    int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int width) ? Math.Clamp(width, 0, MaxOutline) : null,
+                    ParseColor(parts[4]),
+                    parts.Length > 5 && bool.TryParse(parts[5], out bool italic) ? italic : null));
+            }
+            return;
+        }
+        if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
+        {
+            var parts = value.Split('|', 3);
+            if (parts.Length == 3 && Enum.TryParse<LookColor>(key["Look.Name.".Length..], out var label) && IsName(label))
+                SetName(label, new NameLook(parts[0] == "True", parts[1] == "True", Cut(parts[2], NameLook.MaxLength)));
+            return;
+        }
+        if (key == "Look.Graphs")
+        {
+            Graphs = GraphLook.Parse(value);
+            return;
+        }
+        if (key.StartsWith("Look.Grid", StringComparison.Ordinal) || key.StartsWith("Look.Box.", StringComparison.Ordinal))
+        {
+            Grid.Load(key, value);
+            return;
+        }
+        if (key.StartsWith("Look.Status", StringComparison.Ordinal))
+        {
+            if (Enum.TryParse<LookColor>(key["Look.".Length..], out var status) && status is >= LookColor.StatusOptimal and <= LookColor.StatusWarning)
+                SetMessage(status, value);
+            return;
+        }
+        switch (key)
+        {
+            case "Look.Font" when value.Length > 0: Text = Text with { Font = value }; break;
+            case "Look.Bold" when bool.TryParse(value, out bool bold): Text = Text with { Bold = bold }; break;
+            case "Look.Arrow" when Enum.TryParse<ArrowType>(value, out var type) && Enum.IsDefined(type): Arrow = Arrow with { Type = type }; break;
+            case "Look.ArrowWidth": Arrow = Arrow with { Width = Math.Max(ArrowShape.MinWidth, Number(ArrowShape.MaxWidth)) }; break;
+            case "Look.ArrowHeight": Arrow = Arrow with { Height = Math.Max(ArrowShape.MinHeight, Number(ArrowShape.MaxHeight)) }; break;
+            case "Look.Gear" when Enum.TryParse<GearType>(value, out var gear) && Enum.IsDefined(gear): Gear = Gear with { Type = gear }; break;
+            case "Look.GearSize": Gear = Gear with { Size = Math.Max(GearShape.MinSize, Number(GearShape.MaxSize)) }; break;
+            case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
+            case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
+            case "Look.Shadow" when bool.TryParse(value, out bool shadow): Shadow = shadow; break;
+            case "Look.Border": BorderWidth = Number(MaxBorder); break;
+            case "Look.Rounded" when bool.TryParse(value, out bool rounded): Rounded = rounded; break;
+            case "Look.WarmFrom": WarmFrom = Number(100); break;
+            case "Look.HotAbove": HotAbove = Number(100); break;
+        }
+    }
+
+    /// <summary>What's shown and where, rather than how: a theme leaves it alone.</summary>
+    private IEnumerable<string> SaveContent()
+    {
+        foreach (var (what, n) in _names.OrderBy(n => n.Key))
+            yield return $"Look.Name.{what}={n.Hardware}|{n.Short}|{n.Own}";
+        foreach (var line in Grid.Save())
+            yield return line;
+        if (TextSize != 100)
+            yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
+        if (Graphs != GraphLook.Default)
+            yield return $"Look.Graphs={Graphs.Save()}";
+    }
+
+    public IEnumerable<string> Save()
+    {
+        foreach (var (what, color) in _colors.OrderBy(c => c.Key))
+            yield return $"Color.{what}={ToHex(color)}";
+        foreach (var (what, t) in _texts.OrderBy(t => t.Key))
+            yield return FormattableString.Invariant($"Text.{what}={t.Font}|{t.Bold}|{t.Size}|{t.OutlineWidth}|{(t.OutlineColor is Color c ? ToHex(c) : "")}|{t.Italic}");
+        for (int i = 0; i < _messages.Length; i++)
+        {
+            if (_messages[i] != StandardMessages[i])
+                yield return $"Look.{LookColor.StatusOptimal + i}={_messages[i]}";
+        }
+        foreach (var line in SaveContent())
+            yield return line;
+        yield return $"Look.Font={Text.Font}";
+        yield return $"Look.Bold={Text.Bold}";
+        yield return $"Look.Arrow={Arrow.Type}";
+        yield return FormattableString.Invariant($"Look.ArrowWidth={Arrow.Width}");
+        yield return FormattableString.Invariant($"Look.ArrowHeight={Arrow.Height}");
+        yield return $"Look.Gear={Gear.Type}";
+        yield return FormattableString.Invariant($"Look.GearSize={Gear.Size}");
+        yield return FormattableString.Invariant($"Look.Outline={OutlineWidth}");
+        yield return $"Look.Shadow={Shadow}";
+        yield return FormattableString.Invariant($"Look.Border={BorderWidth}");
+        yield return $"Look.Rounded={Rounded}";
+        yield return FormattableString.Invariant($"Look.WarmFrom={WarmFrom}");
+        yield return FormattableString.Invariant($"Look.HotAbove={HotAbove}");
+    }
+
+    /// <summary>Everything, to be able to go back to it with <see cref="Restore"/>.</summary>
+    public string Snapshot() => string.Join('\n', Save());
+
+    public void Restore(string snapshot)
+    {
+        Reset();
+        foreach (var line in snapshot.Split('\n'))
+        {
+            var parts = line.Trim().Split('=', 2);
+            if (parts.Length == 2)
+                Load(parts[0], parts[1]);
+        }
+    }
+
+    public static string ToHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+
+    /// <summary>"#RRGGBB", "RRGGBB" or "#RGB"; null if it isn't a color.</summary>
+    public static Color? ParseColor(string text)
+    {
+        text = text.Trim().TrimStart('#');
+        if (text.Length == 3)
+            text = string.Concat(text.Select(c => $"{c}{c}"));
+        return text.Length == 6 && int.TryParse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb)
+            ? Color.FromArgb(rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF)
+            : null;
+    }
+
+    // ---- themes ----------------------------------------------------------------------------
+
+    /// <summary>Ready-made looks to start from. Each replaces everything.</summary>
+    public static readonly (string Name, Action<Look> Apply)[] Themes =
+    {
+        ("Standard", l => l.Reset()),
+        ("White", l => l.Use(labels: "#9A9A9A", low: "#F0F0F0", medium: "#F0F0F0", high: "#F0F0F0", top: "#707070", fps: "#F0F0F0")),
+        ("Neon", l =>
+        {
+            l.Use(background: "#0B0B16", labels: "#FF4FD8", low: "#39FF88", medium: "#FFE94F", high: "#FF4F6D", top: "#7D6BB5", fps: "#4FD8FF", border: "#FF4FD8");
+            l.BorderWidth = 1;
+        }),
+        ("Amber", l =>
+        {
+            l.Use(background: "#140F08", labels: "#B8862B", low: "#FFC14D", medium: "#FF9A1F", high: "#FF5A3C", top: "#80612A", fps: "#FFC14D", controls: "#80612A");
+            l.Text = new TextStyle("Consolas", Bold: true);
+        }),
+        ("Ice", l =>
+        {
+            l.Use(background: "#0F1B26", labels: "#6FB7E8", low: "#C4F1FF", medium: "#FFE3A3", high: "#FF8F8F", top: "#587A90", fps: "#FFFFFF", controls: "#587A90");
+            l.Rounded = true;
+        }),
+        ("High contrast", l =>
+        {
+            l.Use(background: "#000000", labels: "#FFFFFF", low: "#00FF00", medium: "#FFFF00", high: "#FF4040", top: "#C8C8C8", fps: "#FFFFFF", border: "#FFFFFF");
+            l.BorderWidth = 2;
+        }),
+        ("Paper", l => l.Use(background: "#F4F1EA")),
+    };
+
+    /// <summary>A theme: the user's status messages, names, text size, frame setup, graphs, and arrow and gear shapes stay.</summary>
+    private void Use(string? background = null, string? labels = null, string? low = null, string? medium = null, string? high = null,
+        string? top = null, string? fps = null, string? border = null, string? controls = null)
+    {
+        var messages = (string[])_messages.Clone();
+        var (arrow, gear, content) = (Arrow, Gear, SaveContent().ToList());
+        Reset();
+        foreach (var line in content)
+        {
+            var parts = line.Split('=', 2);
+            Load(parts[0], parts[1]);
+        }
+        (Arrow, Gear) = (arrow, gear);
+        messages.CopyTo(_messages, 0);
+        void Set(LookColor what, string? hex)
+        {
+            if (hex is not null)
+                this[what] = ParseColor(hex);
+        }
+        Set(LookColor.Background, background);
+        Set(LookColor.GpuLabel, labels);
+        Set(LookColor.RamLabel, labels);
+        Set(LookColor.CpuLabel, labels);
+        Set(LookColor.Low, low);
+        Set(LookColor.Medium, medium);
+        Set(LookColor.High, high);
+        Set(LookColor.TopTemp, top);
+        Set(LookColor.Fps, fps);
+        Set(LookColor.Border, border);
+        Set(LookColor.Arrow, controls);
+        Set(LookColor.Gear, controls);
+    }
+}

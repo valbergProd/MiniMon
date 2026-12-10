@@ -18,6 +18,19 @@ internal sealed class FpsOverlay : Form
     private readonly Font _font;
     private readonly float _scale;
     private string _text = "";
+    private Color _textColor = Palette.Dark.Normal;
+
+    public Color TextColor
+    {
+        get => _textColor;
+        set
+        {
+            if (value == _textColor)
+                return;
+            _textColor = value;
+            Invalidate();
+        }
+    }
 
     public FpsOverlay(float scale)
     {
@@ -76,7 +89,7 @@ internal sealed class FpsOverlay : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(BackColor);
-        TextRenderer.DrawText(e.Graphics, _text, _font, ClientRectangle, Palette.Dark.Normal,
+        TextRenderer.DrawText(e.Graphics, _text, _font, ClientRectangle, TextColor,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 

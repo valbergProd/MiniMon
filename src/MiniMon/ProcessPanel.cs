@@ -20,8 +20,9 @@ internal sealed class ProcessPanel : Control
         "winlogon.exe", "services.exe", "lsass.exe", "LsaIso.exe", "dwm.exe", "fontdrvhost.exe",
     };
 
-    private const TextFormatFlags AlignLeft = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
-    private const TextFormatFlags AlignRight = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+    // PreserveGraphicsTranslateTransform: the window draws the list in its own place when it's see-through.
+    private const TextFormatFlags AlignLeft = TextFormatFlags.PreserveGraphicsTranslateTransform | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+    private const TextFormatFlags AlignRight = TextFormatFlags.PreserveGraphicsTranslateTransform | TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
 
     private readonly float _scale;
     private readonly Font _font;
@@ -38,7 +39,8 @@ internal sealed class ProcessPanel : Control
 
     private string _filter = "";
     private Palette _palette = Palette.Dark;
-    private bool _minimal = true;
+    private bool _minimal = true; // dark colors
+    private bool _darkMenu = true;
     private string? _status;
     private bool _statusIsError;
     private long _statusUntil;
@@ -75,7 +77,18 @@ internal sealed class ProcessPanel : Control
     // ---- geometry --------------------------------------------------------------------------
 
     private int Pad => S(12);
-    private int HeaderTop => S(8);
+    private bool _above;
+
+    /// <summary>Whether it's above the readout, which the line is then towards.</summary>
+    public void SetAbove(bool above)
+    {
+        if (above == _above)
+            return;
+        _above = above;
+        Invalidate();
+    }
+
+    private int HeaderTop => S(_above ? 4 : 8);
     private int HeaderHeight => S(16);
     private int ListTop => HeaderTop + HeaderHeight + S(2);
     private int RowHeight => S(17);
@@ -103,10 +116,12 @@ internal sealed class ProcessPanel : Control
 
     // ---- data ------------------------------------------------------------------------------
 
-    public void SetTheme(Palette palette, bool minimal)
+    /// <summary>The colors in effect: the list follows the background, the menu the design.</summary>
+    public void SetTheme(Palette palette, bool darkMenu)
     {
         _palette = palette;
-        _minimal = minimal;
+        _minimal = !Look.IsLight(palette.Background);
+        _darkMenu = darkMenu;
         BackColor = palette.Background;
         Invalidate();
     }
@@ -305,7 +320,7 @@ internal sealed class ProcessPanel : Control
         var item = IsProtected(row)
             ? new ToolStripMenuItem($"{DisplayName(row)} is protected") { Enabled = false }
             : new ToolStripMenuItem(row.Count > 1 ? $"End {DisplayName(row)} ({row.Count} processes)" : $"End {DisplayName(row)}");
-        item.ForeColor = _minimal ? Palette.Dark.Normal : Color.Black;
+        item.ForeColor = _darkMenu ? Palette.Dark.Normal : Color.Black;
         if (item.Enabled)
             item.Click += (_, _) => EndProcess(row);
         _menu.Items.Add(item);
@@ -362,13 +377,21 @@ internal sealed class ProcessPanel : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
+        e.Graphics.Clear(_palette.Background);
+        PaintOn(e.Graphics);
+    }
+
+    /// <summary>Draws the list, without its background.</summary>
+    public void PaintOn(Graphics g)
+    {
         var p = _palette;
-        g.Clear(p.Background);
 
         // Divider from the readout above.
         using (var line = new Pen(_minimal ? Color.FromArgb(0x33, 0x33, 0x38) : Color.Gray))
-            g.DrawLine(line, Pad, 0, Width - Pad, 0);
+        {
+            int y = _above ? Height - 1 : 0;
+            g.DrawLine(line, Pad, y, Width - Pad, y);
+        }
 
         // "Ended …" and errors: on the header line, between Name and CPU, for a few seconds.
         if (_status is not null && Environment.TickCount64 < _statusUntil)
@@ -389,7 +412,7 @@ internal sealed class ProcessPanel : Control
         {
             string text = !_hasData ? "…" : _filter.Trim().Length > 0 ? "No matches" : "No processes";
             TextRenderer.DrawText(g, text, _font, new Rectangle(0, ListTop, Width, RowHeight * 2), p.Peak,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                TextFormatFlags.PreserveGraphicsTranslateTransform | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             return;
         }
 

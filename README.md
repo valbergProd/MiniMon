@@ -31,6 +31,8 @@ GPU temperature, load and VRAM, CPU load and RAM use work right away. CPU and RA
 - `—` means a reading isn't available right now. MiniMon never shows a made-up value like `0°C`.
 - GPU load uses Windows' GPU engine counters, like Task Manager: the busiest engine (3D, copy, video, ...) of your graphics card. The driver's own "utilization" figure is a different metric that often reads 100% at partial load, so MiniMon only falls back to it when those counters aren't available.
 - It refreshes every 2 seconds. The columns are fixed, so values don't jump around as they change.
+- Hide any reading you don't want with **Readings** in Settings. Rows and columns with nothing left to show disappear.
+- Drag the window wide and low to get everything on one long line. MiniMon uses the rows or the line, whichever gives the larger text in the window's current shape.
 
 ## Overheat warning
 
@@ -38,7 +40,7 @@ When a component goes above 90 °C, MiniMon grows to the side with a panel showi
 
 ## Process list
 
-The thin arrow just below MiniMon's window opens a list of running processes; the window grows downward to show it. The arrow stays where it is, now pointing up, and closes the list again. It sits outside the window, so the window itself takes no extra room for it.
+The thin arrow just below MiniMon's window opens a list of running processes; the window grows downward to show it. The arrow stays where it is, now pointing up, and closes the list again. Near the bottom of the screen, where there's no room for the list below, the arrow sits above the window instead and the list opens upward. It sits outside the window, so the window itself takes no extra room for it.
 
 - CPU and memory (private working set) per app, updated every 2 seconds. Processes are grouped like Task Manager's Processes tab, so the numbers match it: a Store app's processes are one row, and so are a program and the copies it starts (a browser's tabs: "chrome (12)").
 - Click a column header (Name, CPU, Memory) to sort by it; click it again to reverse. Sorted by memory by default.
@@ -56,16 +58,52 @@ Turn on **Show FPS** in Settings to see the frame rate of the app in front (your
 - It updates twice a second and shows the frames of the last second. `— FPS` means the app in front isn't drawing frames, or Windows didn't let MiniMon read them: if it always shows `— FPS`, run MiniMon as administrator (see [CPU and RAM temperatures](#cpu-and-ram-temperatures)).
 - Both are off by default. With both off, MiniMon doesn't trace anything.
 
+## Status message
+
+Turn on **Status message** in Settings for one line that sums up the whole PC:
+
+| Message | When |
+|---|---|
+| WE GOOD | none of the below |
+| FEELSGOODMAN | GPU or CPU load from 50%, a temperature from 70 °C, or VRAM or RAM use from 75% |
+| WE COOKIN | GPU or CPU load from 80%, a temperature from 80 °C, or VRAM or RAM use from 90% |
+| WTF IS GOING ON TURN ME OFF | a component is overheating (see [Overheat warning](#overheat-warning)) |
+
+Loads are averaged over about ten seconds, so a short spike doesn't change the message. The window gets wider or narrower to fit the message. You can change the wording and colors in **Appearance…**.
+
+## Appearance
+
+**Appearance…** in Settings opens a panel where you can change how MiniMon looks. Pick something in the list, then a color. Every change shows at once; **Save** keeps it, and closing the panel with unsaved changes asks first.
+
+- **Colors:** every reading, the GPU, RAM and CPU names, top temperatures, FPS, the status messages, background, text outline, frame, the arrow, and the gear. A reading is colored automatically by its value unless you give it a color of its own.
+- **Automatic colors:** the low, medium and high colors, and the limits between them.
+- **All text:** font, size (50–200%; the window grows or shrinks with it), bold, shadow, and an outline of 1–3 px. With the background see-through, an outline keeps the text readable over anything.
+- **Window:** a frame of 1–5 px, and rounded corners.
+- **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
+- **Arrow:** eight types (triangle, hollow triangle, chevron, double chevron, tab, line, dots or dot), and any width and height.
+- **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot), and its size.
+- **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off.
+- **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own.
+- **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
+- **Graphs:** small graphs of the latest values, beside or behind the numbers. Off by default. Choose a style (smooth line, step, bars or filled area), how far back they go (30 seconds, 2 minutes or 10 minutes), which readings have one, and their size and opacity. Their color goes from cool to hot with the value. Hold the mouse over a graph to see the value and the time.
+- **Profiles:** **Save profile** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
+- **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
+- **Themes:** ready-made looks to start from. **Reset all** brings back the standard look, with a solid background.
+
 ## Settings
 
 Click the ⚙ (or right-click anywhere in the window):
 
-- **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
-- **Top temp:** the period for the "(…°C top)" values: last 24h, 12h, 6h or 3h.
+- **Readings:** shows or hides each reading: GPU temperature and load, VRAM used and free, RAM temperature, used and free, CPU temperature and load. All shown by default. The overheat warning still works for a hidden temperature.
+- **Top temp:** shows or hides the "(…°C top)" values, and their period: last 24h, 12h, 6h or 3h.
+- **Temperature unit:** °C (the default) or °F. The color limits are always in °C.
+- **Status message:** sums up how the PC is doing in one line; see [Status message](#status-message). Off by default.
 - **Process list:** shows or removes the process list and its arrow. On by default (the list starts closed).
 - **Show FPS:** the frame rate of the app in front, next to CPU. Off by default.
 - **FPS overlay:** *Off* (the default), or the corner (*Top left*, *Top right*, *Bottom left*, *Bottom right*) for the small FPS counter over full-screen games.
-- **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
+- **Appearance…:** the design, and your own colors, font, outline and more; see [Appearance](#appearance).
+- **Profiles:** switches between the looks you've saved.
+- **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Exit**
 
 Drag the window anywhere to move it, and drag its edges to resize it; the text scales with it. MiniMon remembers its position, size and settings.

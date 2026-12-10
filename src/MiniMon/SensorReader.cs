@@ -49,6 +49,9 @@ internal sealed class SensorReader : IDisposable
     private float? _ramTemp;
     private ulong _lastIdle, _lastTotal; // GetSystemTimes from the previous read (0 = none yet)
 
+    /// <summary>The graphics card's name, once it's known.</summary>
+    public string? GpuName => _gpuName;
+
     public string GpuDescription { get; private set; } = "none";
     public string CpuDescription { get; private set; } = "none";
     public int DimmSensorCount => _dimmTemps.Count;

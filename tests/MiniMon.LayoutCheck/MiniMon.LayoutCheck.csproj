@@ -15,6 +15,11 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\MiniMon\Readout.cs" Link="Readout.cs" />
+    <Compile Include="..\..\src\MiniMon\Look.cs" Link="Look.cs" />
+    <Compile Include="..\..\src\MiniMon\FrameSetup.cs" Link="FrameSetup.cs" />
+    <Compile Include="..\..\src\MiniMon\Graphs.cs" Link="Graphs.cs" />
+    <Compile Include="..\..\src\MiniMon\GearIcon.cs" Link="GearIcon.cs" />
+    <Compile Include="..\..\src\MiniMon\OutlinedText.cs" Link="OutlinedText.cs" />
     <Compile Include="..\..\src\MiniMon\SensorReader.cs" Link="SensorReader.cs" />
     <Compile Include="..\..\src\MiniMon\NvmlGpu.cs" Link="NvmlGpu.cs" />
     <Compile Include="..\..\src\MiniMon\PeakTracker.cs" Link="PeakTracker.cs" />
