@@ -177,6 +177,14 @@ internal sealed class FrameSetup
         On = true;
     }
 
+    /// <summary>Texts arranged like this, without any boxes around them.</summary>
+    public static FrameSetup Arrangement(string boxes)
+    {
+        var setup = new FrameSetup { Line = 0, Padding = 0, Gap = 7 };
+        setup.Use(boxes);
+        return setup;
+    }
+
     /// <summary>The ready-made one this is, or -1 if the user has made changes.</summary>
     public int Preset => Array.FindIndex(Presets, p =>
     {

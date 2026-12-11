@@ -36,7 +36,11 @@ internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
 }
 
 /// <summary>What the process list's arrow looks like.</summary>
-internal enum ArrowType { Triangle, Hollow, Chevron, DoubleChevron, Tab, Line, Dots, Dot }
+internal enum ArrowType
+{
+    Triangle, Hollow, Chevron, DoubleChevron, Tab, Line, Dots, Dot,
+    Arrow, TripleChevron, Rounded, Arc, Wave, Bracket, TwoLines, Diamond, Star, Heart, PlusMinus, Lightning, CatEars,
+}
 
 /// <summary>The process list's arrow: its type, and its size in px at 100% scaling.</summary>
 internal readonly record struct ArrowShape(ArrowType Type, int Width, int Height)
@@ -66,11 +70,26 @@ internal sealed class Look
     private readonly Dictionary<LookColor, TextLook> _texts = new();
     private readonly Dictionary<LookColor, NameLook> _names = new();
 
+    // Parts of MiniMon in windows of their own, and where those are or were last.
+    private readonly HashSet<ModuleId> _released = new();
+    private readonly Dictionary<ModuleId, ModulePlace> _places = new();
+
+    // Graphs in another style than the rest.
+    private readonly Dictionary<LookColor, GraphStyle> _graphStyles = new();
+
     public TextStyle Text { get; set; } = TextStyle.Default;
 
     public ArrowShape Arrow { get; set; } = ArrowShape.Default;
 
     public GearShape Gear { get; set; } = GearShape.Default;
+
+    /// <summary>How far the gear is from where it usually is, px to the right and down.</summary>
+    public Point GearMove { get; set; }
+
+    public const int MaxGearMove = 2000;
+
+    /// <summary>Text and frames get lighter or darker by what's behind a see-through window (see <see cref="Backdrop"/>).</summary>
+    public bool Adaptive { get; set; }
 
     /// <summary>Size of all text, in percent; the window's size follows it. A text's own size comes on top.</summary>
     public int TextSize { get; set; } = 100;
@@ -84,6 +103,16 @@ internal sealed class Look
     public int BorderWidth { get; set; }
 
     public bool Rounded { get; set; }
+
+    /// <summary>How much larger (or smaller) than what's in the window its background is, and its frame. Minimal design only.</summary>
+    public Edges BackgroundEdges { get; set; }
+    public Edges FrameEdges { get; set; }
+
+    /// <summary>
+    /// The background can't be seen at all (minimal design): then its color mustn't decide any other,
+    /// such as light or dark text. Not the user's choice itself, but follows from the transparency.
+    /// </summary>
+    public bool BackgroundHidden { get; set; }
 
     /// <summary>Automatic colors (°C and %): below this the low color, from this the medium one.</summary>
     public int WarmFrom { get; set; } = DefaultWarmFrom;
@@ -148,6 +177,67 @@ internal sealed class Look
 
     public GraphLook Graphs { get; set; } = GraphLook.Default;
 
+    /// <summary>The style of a value's graph: its own, or else the one of all graphs. Memory used and free share theirs.</summary>
+    public GraphStyle GraphStyleOf(LookColor value) => OwnGraphStyle(value) ?? Graphs.Style;
+
+    public GraphStyle? OwnGraphStyle(LookColor value) => _graphStyles.TryGetValue(OneOf(value), out var style) ? style : null;
+
+    public void SetGraphStyle(LookColor value, GraphStyle? style)
+    {
+        if (style is GraphStyle own)
+            _graphStyles[OneOf(value)] = own;
+        else
+            _graphStyles.Remove(OneOf(value));
+    }
+
+    private static LookColor OneOf(LookColor value) =>
+        value == LookColor.GpuFree ? LookColor.GpuMemory : value == LookColor.RamFree ? LookColor.RamMemory : value;
+
+    public GraphColors GraphColors(Palette palette, bool minimal) => new(
+        InEffect(LookColor.GraphCool, minimal)!.Value, InEffect(LookColor.GraphHot, minimal)!.Value,
+        this[LookColor.GraphCool] is not null || this[LookColor.GraphHot] is not null, palette.Normal);
+
+    // ---- formats ---------------------------------------------------------------------------
+
+    private readonly Dictionary<LookColor, int> _formats = new();
+
+    /// <summary>How a value is written (see <see cref="ValueFormat"/>): 0 is the standard format.</summary>
+    public int FormatOf(LookColor what) => _formats.TryGetValue(what, out int format) ? format : 0;
+
+    public void SetFormat(LookColor what, int format)
+    {
+        if (format > 0)
+            _formats[what] = format;
+        else
+            _formats.Remove(what);
+    }
+
+    public IReadOnlyDictionary<LookColor, int> Formats => new Dictionary<LookColor, int>(_formats);
+
+    /// <summary>Changes whenever any format does.</summary>
+    public string FormatsKey => string.Join(';', _formats.OrderBy(f => f.Key).Select(f => $"{f.Key}={f.Value}"));
+
+    // ---- modules ---------------------------------------------------------------------------
+
+    public IReadOnlyCollection<ModuleId> Released => _released;
+
+    public bool IsReleased(ModuleId id) => _released.Contains(id);
+
+    public void Release(ModuleId id, bool on)
+    {
+        if (on)
+            _released.Add(id);
+        else
+            _released.Remove(id);
+    }
+
+    public ModulePlace? PlaceOf(ModuleId id) => _places.TryGetValue(id, out var place) ? place : null;
+
+    public void SetPlace(ModuleId id, ModulePlace place) => _places[id] = place;
+
+    /// <summary>Where the modules are, as lines for <see cref="Load"/>. Apart from <see cref="Save"/>: moving a window isn't a change to the look.</summary>
+    public IEnumerable<string> SavePlaces() => _places.OrderBy(p => p.Key).Select(p => $"Look.Module.{p.Key}={p.Value.Save()}");
+
     public const int MaxMessage = 60;
 
     private static readonly string[] StandardMessages = { "WE GOOD", "FEELSGOODMAN", "WE COOKIN", "WTF IS GOING ON TURN ME OFF" };
@@ -186,6 +276,12 @@ internal sealed class Look
         _names.Clear();
         Grid.Reset();
         Graphs = GraphLook.Default;
+        _graphStyles.Clear();
+        _formats.Clear();
+        _released.Clear();
+        GearMove = Point.Empty;
+        Adaptive = false;
+        BackgroundEdges = FrameEdges = default;
         StandardMessages.CopyTo(_messages, 0);
         Text = TextStyle.Default;
         TextSize = 100;
@@ -222,7 +318,7 @@ internal sealed class Look
     /// </summary>
     public Palette PaletteFor(bool minimal)
     {
-        var background = this[LookColor.Background] ?? (minimal ? Palette.Dark : Palette.Classic).Background;
+        var background = (BackgroundHidden && minimal ? null : this[LookColor.Background]) ?? (minimal ? Palette.Dark : Palette.Classic).Background;
         var design = IsLight(background) ? Palette.Classic : Palette.Dark;
         return design with
         {
@@ -310,6 +406,28 @@ internal sealed class Look
                 SetName(label, new NameLook(parts[0] == "True", parts[1] == "True", Cut(parts[2], NameLook.MaxLength)));
             return;
         }
+        if (key.StartsWith("Look.Release.", StringComparison.Ordinal) && Enum.TryParse<ModuleId>(key["Look.Release.".Length..], out var module) && Enum.IsDefined(module))
+        {
+            Release(module, value == "True");
+            return;
+        }
+        if (key.StartsWith("Look.Module.", StringComparison.Ordinal) && Enum.TryParse<ModuleId>(key["Look.Module.".Length..], out var placed) && Enum.IsDefined(placed))
+        {
+            if (ModulePlace.Parse(value) is { } place)
+                SetPlace(placed, place);
+            return;
+        }
+        if (key.StartsWith("Look.Format.", StringComparison.Ordinal) && Enum.TryParse<LookColor>(key["Look.Format.".Length..], out var written))
+        {
+            SetFormat(written, Math.Min(Number(100), Math.Max(0, ValueFormat.Examples(written).Length - 1)));
+            return;
+        }
+        if (key.StartsWith("Look.GraphStyle.", StringComparison.Ordinal) && Enum.TryParse<LookColor>(key["Look.GraphStyle.".Length..], out var graph) && IsReading(graph))
+        {
+            if (Enum.TryParse<GraphStyle>(value, out var style) && Enum.IsDefined(style))
+                SetGraphStyle(graph, style);
+            return;
+        }
         if (key == "Look.Graphs")
         {
             Graphs = GraphLook.Parse(value);
@@ -335,11 +453,16 @@ internal sealed class Look
             case "Look.ArrowHeight": Arrow = Arrow with { Height = Math.Max(ArrowShape.MinHeight, Number(ArrowShape.MaxHeight)) }; break;
             case "Look.Gear" when Enum.TryParse<GearType>(value, out var gear) && Enum.IsDefined(gear): Gear = Gear with { Type = gear }; break;
             case "Look.GearSize": Gear = Gear with { Size = Math.Max(GearShape.MinSize, Number(GearShape.MaxSize)) }; break;
+            case "Look.GearMove" when value.Split('|') is [var gx, var gy] && int.TryParse(gx, out int right) && int.TryParse(gy, out int down):
+                GearMove = new Point(Math.Clamp(right, -MaxGearMove, MaxGearMove), Math.Clamp(down, -MaxGearMove, MaxGearMove)); break;
+            case "Look.Adaptive" when bool.TryParse(value, out bool adaptive): Adaptive = adaptive; break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
             case "Look.Shadow" when bool.TryParse(value, out bool shadow): Shadow = shadow; break;
             case "Look.Border": BorderWidth = Number(MaxBorder); break;
             case "Look.Rounded" when bool.TryParse(value, out bool rounded): Rounded = rounded; break;
+            case "Look.BackgroundEdges": BackgroundEdges = Edges.Parse(value); break;
+            case "Look.FrameEdges": FrameEdges = Edges.Parse(value); break;
             case "Look.WarmFrom": WarmFrom = Number(100); break;
             case "Look.HotAbove": HotAbove = Number(100); break;
         }
@@ -356,6 +479,20 @@ internal sealed class Look
             yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
         if (Graphs != GraphLook.Default)
             yield return $"Look.Graphs={Graphs.Save()}";
+        foreach (var (what, style) in _graphStyles.OrderBy(s => s.Key))
+            yield return $"Look.GraphStyle.{what}={style}";
+        foreach (var (what, format) in _formats.OrderBy(f => f.Key))
+            yield return FormattableString.Invariant($"Look.Format.{what}={format}");
+        if (GearMove != Point.Empty)
+            yield return FormattableString.Invariant($"Look.GearMove={GearMove.X}|{GearMove.Y}");
+        if (Adaptive)
+            yield return "Look.Adaptive=True";
+        foreach (var id in _released.Order())
+            yield return $"Look.Release.{id}=True";
+        if (BackgroundEdges != default)
+            yield return $"Look.BackgroundEdges={BackgroundEdges.Save()}";
+        if (FrameEdges != default)
+            yield return $"Look.FrameEdges={FrameEdges.Save()}";
     }
 
     public IEnumerable<string> Save()
@@ -443,7 +580,7 @@ internal sealed class Look
         ("Paper", l => l.Use(background: "#F4F1EA")),
     };
 
-    /// <summary>A theme: the user's status messages, names, text size, frame setup, graphs, and arrow and gear shapes stay.</summary>
+    /// <summary>A theme: the user's status messages, names, formats, text size, frame setup, graphs, modules, edges, and arrow and gear stay.</summary>
     private void Use(string? background = null, string? labels = null, string? low = null, string? medium = null, string? high = null,
         string? top = null, string? fps = null, string? border = null, string? controls = null)
     {

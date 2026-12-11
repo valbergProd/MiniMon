@@ -2,6 +2,42 @@ using System.Runtime.InteropServices;
 
 namespace MiniMon;
 
+/// <summary>What the Appearance panel changes: MiniMon's look, and what's around it.</summary>
+internal interface IAppearanceHost
+{
+    /// <summary>Colors and so on. Changes show with <see cref="ShowLook"/>.</summary>
+    Look Look { get; }
+    void ShowLook();
+
+    /// <summary>The Minimal design, else Classic.</summary>
+    bool Minimal { get; }
+    void SetDesign(bool minimal);
+
+    /// <summary>In percent.</summary>
+    (int Background, int Text) Transparency { get; }
+    void SetTransparency(int background, int text);
+
+    /// <summary>What a component is called, by its label; null if that isn't known.</summary>
+    string? HardwareName(LookColor label, bool brief);
+
+    /// <summary>Whether something is shown at all (Settings → Readings and so on).</summary>
+    bool IsShown(GridItem item);
+
+    /// <summary>How MiniMon looks now, to compare with, and to go back to with <see cref="Apply"/>.</summary>
+    string Capture();
+
+    /// <summary>The same as a profile, which also has where the modules are.</summary>
+    string CaptureProfile();
+    void Apply(string state);
+
+    /// <summary>The profile in use, if any.</summary>
+    string? Profile { get; }
+    void UseProfile(string? name);
+
+    /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
+    void Keep(bool inProfile);
+}
+
 /// <summary>
 /// Settings → Appearance: pick something in the list to the left, and change its color and whatever
 /// else it has to the right. Every change shows in MiniMon at once, but
@@ -40,8 +76,7 @@ internal sealed class AppearanceForm : Form
     private Page _making; // the page that controls being made belong to
 
     private readonly Look _look;
-    private readonly Func<bool> _minimal;
-    private readonly Action<bool> _setMinimal;
+    private readonly IAppearanceHost _host;
     private readonly float _scale;
     private readonly Font _font, _bold;
 
@@ -53,10 +88,7 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _theme, _fontName;
     private readonly CheckBox _boldText, _shadow, _rounded, _minimalBox, _classicBox;
     private readonly Button _save;
-    private readonly Func<(int Background, int Text)> _transparency;
     private readonly PercentSlider _backgroundSlider, _textSlider;
-    private readonly Func<string> _capture;
-    private readonly Action<string> _apply;
     private string _saved;
     private bool _hasSaved;
     private const string Same = "As all text";
@@ -64,8 +96,6 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _ownFont, _ownBold, _ownOutline, _profile;
     private readonly NumericUpDown _ownSize, _textSize;
     private bool _pickingOutline; // the color being picked is the text's outline's
-    private readonly Func<LookColor, bool, string?> _hardwareName;
-    private readonly Func<GridItem, bool> _isShown;
     private readonly CheckBox _hardware, _shortName, _ownItalic;
     private readonly TextBox _ownName;
     private readonly ComboBox _gridSetup, _gridAlign;
@@ -76,33 +106,25 @@ internal sealed class AppearanceForm : Form
     private readonly NumericUpDown _graphWidth, _graphLine, _graphOpacity;
     private readonly CheckBox _graphGradient, _graphFit;
     private readonly Button _graphReadings;
+    private readonly NumericUpDown _graphHeight, _gearX, _gearY;
+    private readonly Label _formatCaption;
+    private readonly ComboBox _format;
+    private readonly CheckBox _adaptive;
+    private readonly CheckBox _graphNames, _releaseGraphs, _release, _releaseGraph, _releaseAll;
+    private readonly Label _ownGraphCaption;
+    private readonly ComboBox _ownGraph;
+    private readonly NumericUpDown[] _backgroundEdges, _frameEdges; // left, top, right, bottom
+    private readonly HashSet<Control> _minimalOnly = new(); // not shown in the Classic design
+    private readonly ToolTip _saveTip = new();
     private readonly ComboBox _arrow, _gear;
     private readonly NumericUpDown _gearSize, _arrowWidth, _arrowHeight, _outline, _border, _warmFrom, _hotAbove;
     private bool _updating; // the controls are being filled in: not a change by the user
 
-    /// <summary>The look changed and should be shown.</summary>
-    public event Action? Changed;
-
-    /// <summary>The look and the design, as they are now, should be kept.</summary>
-    public event Action? Saved;
-
-    /// <param name="minimal">Whether the design is Minimal (else Classic).</param>
-    /// <param name="setMinimal">Switches the design, without keeping it.</param>
-    /// <param name="capture">How MiniMon looks now (a profile).</param>
-    /// <param name="apply">Makes it look like that again, without keeping it.</param>
-    public AppearanceForm(Look look, Func<bool> minimal, Action<bool> setMinimal, Func<string> capture, Action<string> apply,
-        Func<(int Background, int Text)> transparency, Action<int, int> setTransparency,
-        Func<LookColor, bool, string?> hardwareName, Func<GridItem, bool> isShown, float scale)
+    public AppearanceForm(IAppearanceHost host, float scale)
     {
-        _look = look;
-        _minimal = minimal;
-        _setMinimal = setMinimal;
-        _transparency = transparency;
-        _hardwareName = hardwareName;
-        _isShown = isShown;
-        _capture = capture;
-        _apply = apply;
-        _saved = capture();
+        _host = host;
+        _look = host.Look;
+        _saved = host.Capture();
         _scale = scale;
         _font = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         _bold = new Font("Segoe UI", 12f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -150,25 +172,25 @@ internal sealed class AppearanceForm : Form
         // ---- right: its color
         int x = S(248), w = S(300);
         _title = Put(new Label { Font = _bold, AutoEllipsis = true }, x, S(12), S(170), S(20)); // the buttons for what to color are beside it
-        _picker = Put(new ColorPicker(scale) { BackColor = Back }, x, S(38), w, S(300));
+        _picker = Put(new ColorPicker(scale) { BackColor = Back }, x, S(38), w, S(220));
         _picker.Picked += color => SetSelected(color);
-        _hex = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 7 }, x, S(348), S(84), S(24));
+        _hex = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 7 }, x, S(268), S(84), S(24));
         _hex.TextChanged += (_, _) =>
         {
             if (!_updating && Look.ParseColor(_hex.Text) is Color typed && _hex.Text.Trim('#', ' ').Length == 6)
                 SetSelected(typed, fromHex: true);
         };
-        _default = Put(new Button(), x + S(94), S(346), w - S(94), S(27));
+        _default = Put(new Button(), x + S(94), S(266), w - S(94), S(27));
         _default.Click += (_, _) => SetSelected(null);
-        _hint = Put(new Label { ForeColor = Text2 }, x, S(380), w, S(36));
+        _hint = Put(new Label { ForeColor = Text2 }, x, S(300), w, S(36));
 
-        _message = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 60 }, x, S(384), w, S(24));
+        _message = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 60 }, x, S(304), w, S(24));
         _message.TextChanged += (_, _) =>
         {
             if (_updating || !Look.IsStatus(Selected))
                 return;
             _look.SetMessage(Selected, _message.Text);
-            Changed?.Invoke();
+            _host.ShowLook();
             ShowSaveState();
         };
         _message.Leave += (_, _) => ShowSelected(); // an emptied message has its standard text back
@@ -192,16 +214,23 @@ internal sealed class AppearanceForm : Form
         // See-through (the minimal design only): not through Change, which would fill in all the
         // controls again on every step of a drag.
         _textSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTextTransparency) { BackColor = Back }, x - S(8), y + S(34), w + S(8), S(28));
+        _minimalOnly.Add(_textSlider);
         _textSlider.Changed += percent =>
         {
-            setTransparency(_transparency().Background, percent);
+            _host.SetTransparency(_host.Transparency.Background, percent);
             ShowSaveState();
         };
         _making = Page.Background;
-        _backgroundSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTransparency) { BackColor = Back }, x - S(8), S(390), w + S(8), S(28));
+        _backgroundSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTransparency) { BackColor = Back }, x - S(8), S(300), w + S(8), S(28));
+        _minimalOnly.Add(_backgroundSlider);
+        _backgroundEdges = EdgeNumbers(S(338), edges => _look.BackgroundEdges = edges);
+        _adaptive = Put(Check("Adapt text and frame to what's behind the window"), x, S(432), w, S(22));
+        _adaptive.CheckedChanged += (_, _) => Change(() => _look.Adaptive = _adaptive.Checked);
+        _minimalOnly.Add(_adaptive);
+        _minimalOnly.Add(Put(new Label { Text = "Lighter or darker, so it stays readable when the background is see-through.", ForeColor = Text2 }, x, S(456), w, S(34)));
         _backgroundSlider.Changed += percent =>
         {
-            setTransparency(percent, _transparency().Text);
+            _host.SetTransparency(percent, _host.Transparency.Text);
             ShowSaveState();
         };
 
@@ -212,41 +241,57 @@ internal sealed class AppearanceForm : Form
         _pickText.Click += (_, _) => PickFor(outline: false);
         _pickOutline.Click += (_, _) => PickFor(outline: true);
         // A name: the hardware's own (shown for names only, see ShowSelected).
-        _hardware = Put(Check("Show hardware name"), x, S(376), S(150), S(22));
+        _hardware = Put(Check("Show hardware name"), x, S(298), S(150), S(22));
         _hardware.CheckedChanged += (_, _) => ChangeName(n => n with { Hardware = _hardware.Checked });
-        _shortName = Put(Check("Shorten"), x + S(160), S(376), S(120), S(22));
+        _shortName = Put(Check("Shorten"), x + S(160), S(298), S(120), S(22));
         _shortName.CheckedChanged += (_, _) => ChangeName(n => n with { Short = _shortName.Checked });
-        _ownName = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = NameLook.MaxLength }, x, S(400), w, S(24));
+        _ownName = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = NameLook.MaxLength }, x, S(321), w, S(24));
         _ownName.TextChanged += (_, _) =>
         {
             if (_updating || !Look.IsName(Selected))
                 return;
             _look.SetName(Selected, _look.NameOf(Selected) with { Own = _ownName.Text.Trim() });
-            Changed?.Invoke();
+            _host.ShowLook();
             ShowSaveState();
         };
-        y = S(430);
+        y = S(350);
         Caption("Font", y);
         _ownFont = Put(Combo(), x + S(100), y, w - S(100), S(24));
         _ownFont.Items.Add(Same);
         _ownFont.Items.AddRange(FontFamily.Families.Select(f => (object)f.Name).ToArray());
         _ownFont.SelectedIndexChanged += (_, _) => ChangeText(t => t with { Font = _ownFont.SelectedIndex > 0 ? (string)_ownFont.SelectedItem! : null });
-        Caption("Weight", y += S(32));
+        Caption("Weight", y += S(29));
         _ownBold = Put(Combo(), x + S(100), y, S(130), S(24));
         _ownBold.Items.AddRange(new object[] { Same, "Regular", "Bold" });
         _ownBold.SelectedIndexChanged += (_, _) => ChangeText(t => t with { Bold = _ownBold.SelectedIndex switch { 1 => false, 2 => true, _ => null } });
         _ownItalic = Put(Check("Italic"), x + S(240), y, S(60), S(24));
         _ownItalic.CheckedChanged += (_, _) => ChangeText(t => t with { Italic = _ownItalic.Checked == Look.IsItalic(Selected) ? null : _ownItalic.Checked });
-        Caption("Size", y += S(32), "%");
+        Caption("Size", y += S(29), "%");
         _ownSize = Put(Number(TextLook.MinSize, TextLook.MaxSize), x + S(100), y, S(56), S(24));
         _ownSize.Increment = 5;
         _ownSize.ValueChanged += (_, _) => ChangeText(t => t with { Size = (int)_ownSize.Value });
-        Caption("Outline", y += S(32));
+        Caption("Outline", y += S(29));
         _ownOutline = Put(Combo(), x + S(100), y, S(130), S(24));
         _ownOutline.Items.AddRange(Enumerable.Range(1, Look.MaxOutline).Select(n => (object)$"{n} px").Prepend("None").Prepend(Same).ToArray());
         _ownOutline.SelectedIndexChanged += (_, _) => ChangeText(t => t with { OutlineWidth = _ownOutline.SelectedIndex > 0 ? _ownOutline.SelectedIndex - 1 : null });
+        // A value's graph, and both as modules (see ShowSelected).
+        _formatCaption = Caption("Written as", y += S(29));
+        _format = Put(Combo(), x + S(100), y, w - S(100), S(24));
+        _format.SelectedIndexChanged += (_, _) => Change(() => _look.SetFormat(Selected, _format.SelectedIndex));
+        _ownGraphCaption = Caption("Graph style", y += S(29));
+        _ownGraph = Put(Combo(), x + S(100), y, w - S(100), S(24));
+        _ownGraph.MaxDropDownItems = GraphPainter.Names.Length + 1;
+        _ownGraph.Items.Add("As all graphs");
+        _ownGraph.Items.AddRange(GraphPainter.Names); // as GraphStyle
+        _ownGraph.SelectedIndexChanged += (_, _) => Change(() => _look.SetGraphStyle(Selected, _ownGraph.SelectedIndex > 0 ? (GraphStyle)(_ownGraph.SelectedIndex - 1) : null));
+        _release = Put(Check("Release"), x, y += S(30), S(150), S(22));
+        _release.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Selected)!.Value, _release.Checked));
+        _releaseGraph = Put(Check("Release its graph"), x + S(160), y, S(140), S(22));
+        _releaseGraph.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.GraphOf(Selected)!.Value, _releaseGraph.Checked));
+        _releaseAll = Put(Check("Release all"), x, y + S(23), S(300), S(22)); // of its component
+        _releaseAll.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Modules.ComponentOf(Selected))!.Value, _releaseAll.Checked));
 
-        y = S(424);
+        y = S(344);
         _making = Page.Outline;
         Caption("Thickness", y, "px");
         _outline = Put(Number(0, Look.MaxOutline), x + S(100), y, S(56), S(24));
@@ -256,11 +301,12 @@ internal sealed class AppearanceForm : Form
         Caption("Thickness", y, "px");
         _border = Put(Number(0, Look.MaxBorder), x + S(100), y, S(56), S(24));
         _border.ValueChanged += (_, _) => Change(() => _look.BorderWidth = (int)_border.Value);
-        _rounded = Put(Check("Rounded corners"), x, y + S(34), S(200), S(22));
+        _rounded = Put(Check("Rounded corners"), x, y + S(30), S(200), S(22));
+        _frameEdges = EdgeNumbers(y + S(60), edges => _look.FrameEdges = edges);
         _rounded.CheckedChanged += (_, _) => Change(() => _look.Rounded = _rounded.Checked);
 
         _making = Page.Grid;
-        y = S(382);
+        y = S(304);
         void Second(string text, int row) => Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, x + S(174), row, S(66), S(24));
         Caption("Setup", y);
         _gridSetup = Put(Combo(), x + S(100), y, w - S(100), S(24));
@@ -290,43 +336,64 @@ internal sealed class AppearanceForm : Form
         _editBoxes.Click += (_, _) => EditBoxes();
 
         _making = Page.Graphs;
-        y = S(378);
+        y = S(302);
         void ChangeGraphs(Func<GraphLook, GraphLook> change) => Change(() => _look.Graphs = change(_look.Graphs));
         Caption("Graphs", y);
         _graphs = Put(Combo(), x + S(100), y, w - S(100), S(24));
-        _graphs.Items.AddRange(new object[] { "Off", "Beside the number", "Behind the number" }); // as GraphPlace
-        _graphs.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Place = (GraphPlace)_graphs.SelectedIndex });
+        _graphs.Items.AddRange(GraphLook.Places.Select(p => (object)p.Name).ToArray());
+        _graphs.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Place = GraphLook.Places[_graphs.SelectedIndex].Place });
         Caption("Style", y += S(29));
         _graphStyle = Put(Combo(), x + S(100), y, w - S(100), S(24));
-        _graphStyle.Items.AddRange(new object[] { "Smooth line", "Step (retro)", "Bars", "Filled area" }); // as GraphStyle
+        _graphStyle.MaxDropDownItems = GraphPainter.Names.Length;
+        _graphStyle.Items.AddRange(GraphPainter.Names); // as GraphStyle
         _graphStyle.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Style = (GraphStyle)_graphStyle.SelectedIndex });
         Caption("Time", y += S(29));
         _graphTime = Put(Combo(), x + S(100), y, S(70), S(24));
         _graphTime.Items.AddRange(GraphLook.Periods.Select(p => (object)p.Name).ToArray());
         _graphTime.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Seconds = GraphLook.Periods[_graphTime.SelectedIndex].Seconds });
-        Second("Width", y);
-        _graphWidth = Put(Number(GraphLook.MinWidth, GraphLook.MaxWidth), x + S(244), y, S(56), S(24));
-        _graphWidth.Increment = 4;
-        _graphWidth.ValueChanged += (_, _) => ChangeGraphs(l => l with { Width = (int)_graphWidth.Value });
-        Caption("Line, px", y += S(29));
-        _graphLine = Put(Number(1, GraphLook.MaxLine), x + S(100), y, S(56), S(24));
-        _graphLine.ValueChanged += (_, _) => ChangeGraphs(l => l with { Line = (int)_graphLine.Value });
         Second("Opacity, %", y);
         _graphOpacity = Put(Number(5, 100), x + S(244), y, S(56), S(24));
         _graphOpacity.Increment = 5;
         _graphOpacity.ValueChanged += (_, _) => ChangeGraphs(l => l with { Opacity = (int)_graphOpacity.Value });
-        _graphGradient = Put(Check("Color by value"), x, y += S(30), S(130), S(22));
+        Caption("Line, px", y += S(29));
+        _graphLine = Put(Number(1, GraphLook.MaxLine), x + S(100), y, S(56), S(24));
+        _graphLine.ValueChanged += (_, _) => ChangeGraphs(l => l with { Line = (int)_graphLine.Value });
+        Second("Width", y);
+        _graphWidth = Put(Number(GraphLook.MinWidth, GraphLook.MaxWidth), x + S(244), y, S(56), S(24));
+        _graphWidth.Increment = 4;
+        _graphWidth.ValueChanged += (_, _) => ChangeGraphs(l => l with { Width = (int)_graphWidth.Value });
+        Put(new Label { Text = "Height 0: what suits the place", ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, x, y += S(29), S(170), S(24));
+        Second("Height", y);
+        _graphHeight = Put(Number(0, GraphLook.MaxHeight), x + S(244), y, S(56), S(24));
+        _graphHeight.Increment = 4;
+        _graphHeight.ValueChanged += (_, _) => ChangeGraphs(l =>
+        {
+            // From "what suits the place" straight to the lowest there is, and back.
+            int height = (int)_graphHeight.Value;
+            return l with { Height = height >= GraphLook.MinHeight ? height : height > l.Height ? GraphLook.MinHeight : 0 };
+        });
+        _graphGradient = Put(Check("Color by value"), x, y += S(31), S(140), S(22));
         _graphGradient.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Gradient = _graphGradient.Checked });
         _graphFit = Put(Check("Zoom in on changes"), x + S(150), y, S(150), S(22));
         _graphFit.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Fit = _graphFit.Checked });
+        _releaseGraphs = Put(Check("Release all graphs"), x, y += S(25), S(140), S(22));
+        _releaseGraphs.CheckedChanged += (_, _) => Change(() =>
+        {
+            foreach (var id in ShownGraphs)
+                _look.Release(id, _releaseGraphs.Checked);
+        });
+        _graphNames = Put(Check("Names when released"), x + S(150), y, S(150), S(22));
+        _graphNames.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Names = _graphNames.Checked });
         _graphReadings = Put(new Button { Text = "Choose readings…" }, x + S(100), y + S(28), w - S(100), S(27));
         _graphReadings.Click += (_, _) => ChooseGraphs();
-        y = S(424);
+        y = S(344);
 
         _making = Page.Arrow;
         Caption("Type", y);
         _arrow = Put(Combo(), x + S(100), y, S(150), S(24));
-        _arrow.Items.AddRange(new object[] { "Triangle", "Hollow triangle", "Chevron", "Double chevron", "Tab", "Line", "Dots", "Dot" }); // as ArrowType
+        _arrow.Items.AddRange(new object[] { "Triangle", "Hollow triangle", "Chevron", "Double chevron", "Tab", "Line", "Dots", "Dot",
+            "Arrow", "Triple chevron", "Rounded triangle", "Arc", "Wave", "Bracket", "Two lines", "Diamond", "Star", "Heart", "Plus and minus", "Lightning", "Cat ears" }); // as ArrowType
+        _arrow.MaxDropDownItems = _arrow.Items.Count;
         _arrow.SelectedIndexChanged += (_, _) => Change(() => _look.Arrow = _look.Arrow with { Type = (ArrowType)_arrow.SelectedIndex });
         Caption("Width", y + S(34), "px");
         _arrowWidth = Put(Number(ArrowShape.MinWidth, ArrowShape.MaxWidth), x + S(100), y + S(34), S(56), S(24));
@@ -343,6 +410,13 @@ internal sealed class AppearanceForm : Form
         Caption("Size", y + S(34), "px");
         _gearSize = Put(Number(GearShape.MinSize, GearShape.MaxSize), x + S(100), y + S(34), S(56), S(24));
         _gearSize.ValueChanged += (_, _) => Change(() => _look.Gear = _look.Gear with { Size = (int)_gearSize.Value });
+        Put(new Label { Text = "Move it, px (below 0: left and up)", ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, x, y + S(68), w, S(20));
+        Caption("Right", y + S(92));
+        _gearX = Put(Number(-Look.MaxGearMove, Look.MaxGearMove), x + S(100), y + S(92), S(56), S(24));
+        _gearX.ValueChanged += (_, _) => Change(() => _look.GearMove = new Point((int)_gearX.Value, _look.GearMove.Y));
+        Second("Down", y + S(92));
+        _gearY = Put(Number(-Look.MaxGearMove, Look.MaxGearMove), x + S(244), y + S(92), S(56), S(24));
+        _gearY.ValueChanged += (_, _) => Change(() => _look.GearMove = new Point(_look.GearMove.X, (int)_gearY.Value));
 
         _making = Page.Limits;
         Caption("Medium from", y, "°C or %");
@@ -380,7 +454,7 @@ internal sealed class AppearanceForm : Form
         foreach (var box in new[] { _minimalBox, _classicBox })
         {
             box.AutoCheck = false;
-            box.Click += (_, _) => Change(() => _setMinimal(box == _minimalBox));
+            box.Click += (_, _) => Change(() => _host.SetDesign(box == _minimalBox));
         }
 
         y = S(660);
@@ -396,7 +470,7 @@ internal sealed class AppearanceForm : Form
         reset.Click += (_, _) => Change(() =>
         {
             _look.Reset();
-            setTransparency(0, 0);
+            _host.SetTransparency(0, 0);
         });
         _save = Put(new Button { Text = "Save" }, x + S(182), y - S(1), S(56), S(27));
         _save.Click += (_, _) => Save();
@@ -413,7 +487,7 @@ internal sealed class AppearanceForm : Form
             }
         }
 
-        FillProfiles(null);
+        FillProfiles();
         FillIn();
         _list.SelectedIndex = 1;
         ShowSaveState();
@@ -432,12 +506,38 @@ internal sealed class AppearanceForm : Form
         return control;
     }
 
-    private void Caption(string text, int y, string? unit = null)
+    private Label Caption(string text, int y, string? unit = null)
     {
-        Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, S(248), y, S(84), S(24));
+        var caption = Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, S(248), y, S(84), S(24));
         if (unit is not null)
             Put(new Label { Text = unit, ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, S(248) + S(160), y, S(60), S(24));
+        return caption;
     }
+
+    /// <summary>Four numbers for what to add on each side of the background or the frame: left, top, right, bottom.</summary>
+    private NumericUpDown[] EdgeNumbers(int y, Action<Edges> set)
+    {
+        int x = S(248);
+        _minimalOnly.Add(Put(new Label { Text = "Pixels to add on each side; below 0 takes off.", ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, x, y, S(300), S(20)));
+        var numbers = new NumericUpDown[4];
+        foreach (var (i, text, column, row) in new[] { (0, "Left", 0, 0), (2, "Right", 1, 0), (1, "Top", 0, 1), (3, "Bottom", 1, 1) })
+        {
+            int top = y + S(24) + row * S(30);
+            _minimalOnly.Add(column == 0 ? Caption(text, top) : Put(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft }, x + S(174), top, S(66), S(24)));
+            numbers[i] = Put(Number(Edges.Min, Edges.Max), x + S(column == 0 ? 100 : 244), top, S(56), S(24));
+            numbers[i].ValueChanged += (_, _) => Change(() => set(new Edges((int)numbers[0].Value, (int)numbers[1].Value, (int)numbers[2].Value, (int)numbers[3].Value)));
+            _minimalOnly.Add(numbers[i]);
+        }
+        return numbers;
+    }
+
+    private static void FillEdges(NumericUpDown[] numbers, Edges edges) =>
+        (numbers[0].Value, numbers[1].Value, numbers[2].Value, numbers[3].Value) = (edges.Left, edges.Top, edges.Right, edges.Bottom);
+
+    /// <summary>The graphs of the chosen values that are shown, as modules.</summary>
+    private IEnumerable<ModuleId> ShownGraphs => Enum.GetValues<LookColor>()
+        .Where(what => Look.IsReading(what) && (_look.Graphs.Readings & GraphLook.ReadingOf(what)) != 0 && _host.IsShown(Enum.Parse<GridItem>(what.ToString())))
+        .Select(what => Modules.GraphOf(what)!.Value).Distinct();
 
     private ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Field, ForeColor = Text1, MaxDropDownItems = 16 };
 
@@ -484,7 +584,7 @@ internal sealed class AppearanceForm : Form
             return;
 
         var swatch = new Rectangle(e.Bounds.Right - S(50), e.Bounds.Top + S(2), S(34), e.Bounds.Height - S(4));
-        if (_look.InEffect(what, _minimal()) is Color color)
+        if (_look.InEffect(what, _host.Minimal) is Color color)
         {
             using var fill = new SolidBrush(color);
             g.FillRectangle(fill, swatch);
@@ -518,7 +618,7 @@ internal sealed class AppearanceForm : Form
             _ => Page.None,
         };
         foreach (var (control, on) in _pages)
-            control.Visible = on == page && (control is not PercentSlider || _minimal());
+            control.Visible = on == page && (_host.Minimal || !_minimalOnly.Contains(control));
         _picker.Visible = _hex.Visible = colored;
         bool reading = Look.IsReading(what), text = colored && Look.IsText(what);
         bool grid = colored && what == LookColor.GridLine, name = colored && Look.IsName(what);
@@ -530,16 +630,20 @@ internal sealed class AppearanceForm : Form
         _pickText.BackColor = _pickingOutline ? Field : Accent;
         _pickOutline.BackColor = _pickingOutline ? Accent : Field;
         _hardware.Visible = _shortName.Visible = _ownName.Visible = name;
+        _release.Visible = text;
+        var formats = text ? ValueFormat.Examples(what) : Array.Empty<string>();
+        _formatCaption.Visible = _format.Visible = formats.Length > 0;
+        _ownGraphCaption.Visible = _ownGraph.Visible = _releaseGraph.Visible = _releaseAll.Visible = text && reading;
         var picked = colored && _pickingOutline ? SecondColor(what) : what;
         bool ownOutline = text && _pickingOutline;
         var own = _look.TextOf(what);
-        var shown = ownOutline ? _look.OutlineOf(what, _minimal()).Color : _look.InEffect(picked, _minimal());
+        var shown = ownOutline ? _look.OutlineOf(what, _host.Minimal).Color : _look.InEffect(picked, _host.Minimal);
         _updating = true;
         _message.Visible = colored && Look.IsStatus(what);
         if (_message.Visible)
             _message.Text = _look.Messages[what - LookColor.StatusOptimal];
         _title.Text = Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
-        _picker.Color = shown ?? _look.PaletteFor(_minimal()).Cool;
+        _picker.Color = shown ?? _look.PaletteFor(_host.Minimal).Cool;
         _hex.Text = shown is Color color ? Look.ToHex(color) : "";
         if (text)
         {
@@ -548,6 +652,22 @@ internal sealed class AppearanceForm : Form
             _ownItalic.Checked = own.Italic ?? Look.IsItalic(what);
             _ownSize.Value = own.Size;
             _ownOutline.SelectedIndex = own.OutlineWidth + 1 ?? 0;
+            if (!_format.Items.Cast<string>().SequenceEqual(formats))
+            {
+                _format.Items.Clear();
+                _format.Items.AddRange(formats);
+            }
+            if (formats.Length > 0)
+                _format.SelectedIndex = Math.Min(_look.FormatOf(what), formats.Length - 1);
+            _release.Text = name ? $"Release all of {row.Heading}" : reading ? "Release the number" : "Release";
+            _release.Checked = _look.IsReleased(Modules.Of(what)!.Value);
+            if (reading)
+            {
+                _ownGraph.SelectedIndex = _look.OwnGraphStyle(what) is GraphStyle style ? (int)style + 1 : 0;
+                _releaseGraph.Checked = _look.IsReleased(Modules.GraphOf(what)!.Value);
+                _releaseAll.Text = $"Release all of {row.Heading}";
+                _releaseAll.Checked = _look.IsReleased(Modules.Of(Modules.ComponentOf(what))!.Value);
+            }
         }
         if (name)
         {
@@ -557,7 +677,7 @@ internal sealed class AppearanceForm : Form
             _shortName.Enabled = _ownName.Enabled = n.Hardware;
             if (_ownName.Text.Trim() != n.Own)
                 _ownName.Text = n.Own;
-            _ownName.PlaceholderText = $"Own name instead of {_hardwareName(what, n.Short) ?? row.Heading}";
+            _ownName.PlaceholderText = $"Own name instead of {_host.HardwareName(what, n.Short) ?? row.Heading}";
         }
         _default.Text = ownOutline ? "Same as all text" : reading ? "Automatic (by value)" : "Use default color";
         _default.Visible = colored && (ownOutline ? own.OutlineColor : _look[picked]) is not null;
@@ -579,7 +699,7 @@ internal sealed class AppearanceForm : Form
         if (_pickingOutline && Look.IsText(what))
         {
             var own = _look.TextOf(what) with { OutlineColor = color };
-            if (color is not null && _look.OutlineOf(what, _minimal()).Width == 0)
+            if (color is not null && _look.OutlineOf(what, _host.Minimal).Width == 0)
                 own = own with { OutlineWidth = 1 };
             _look.SetText(what, own);
         }
@@ -594,7 +714,7 @@ internal sealed class AppearanceForm : Form
             _look.Grid.Line = 1;
         if (color is not null && what == LookColor.Border && _look.BorderWidth == 0)
             _look.BorderWidth = 1;
-        Changed?.Invoke();
+        _host.ShowLook();
         ShowSaveState();
         if (fromHex)
         {
@@ -682,7 +802,7 @@ internal sealed class AppearanceForm : Form
             _boxes.Activate();
             return;
         }
-        _boxes = new FrameSetupForm(_look.Grid, _isShown, _scale) { Icon = Icon, TopMost = TopMost };
+        _boxes = new FrameSetupForm(_look.Grid, _host.IsShown, _scale) { Icon = Icon, TopMost = TopMost };
         _boxes.Changed += () => Change(() => { });
         _boxes.FormClosed += (_, _) => _boxes = null;
         _boxes.Show(this);
@@ -690,26 +810,59 @@ internal sealed class AppearanceForm : Form
 
     // ---- profiles --------------------------------------------------------------------------
 
+    private string? SelectedProfile => _profile.SelectedIndex > 0 ? (string)_profile.SelectedItem! : null;
+
     private void SwitchProfile()
     {
-        if (_updating || _profile.SelectedIndex <= 0)
+        if (_updating || SelectedProfile is var name && name == _host.Profile)
             return;
-        try { _apply(Profiles.Load((string)_profile.SelectedItem!)); }
-        catch (IOException) { FillProfiles(null); } // deleted meanwhile
+        if (name is null) // no longer saved to one; nothing changes
+        {
+            _host.UseProfile(null);
+            ShowSaveState();
+            return;
+        }
+        if (HasChanges)
+        {
+            string unsaved = _host.Profile is string current ? $"the profile \"{current}\"" : "MiniMon's appearance";
+            switch (MessageBox.Show(this, $"Save the changes to {unsaved} first?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
+            {
+                case DialogResult.Yes: Save(); break;
+                case DialogResult.Cancel: FillProfiles(); return;
+            }
+        }
+        Use(name);
+    }
+
+    /// <summary>Makes MiniMon look like a profile from now on.</summary>
+    private void Use(string name)
+    {
+        try { _host.Apply(Profiles.Load(name)); }
+        catch (IOException) { FillProfiles(); return; } // deleted meanwhile
+        _host.UseProfile(name);
+        ProfileChanged();
+    }
+
+    /// <summary>Another profile is in use, and nothing in it has been changed.</summary>
+    public void ProfileChanged()
+    {
+        _saved = _host.Capture();
+        _hasSaved = false;
+        FillProfiles();
         ShowSaveState();
     }
 
     private void SaveProfile()
     {
-        string current = _profile.SelectedIndex > 0 ? (string)_profile.SelectedItem! : "";
-        if (NameDialog.Ask(this, current, _scale) is not string name)
+        if (NameDialog.Ask(this, SelectedProfile ?? "", _scale) is not string name)
             return;
         if (Profiles.Exists(name) && MessageBox.Show(this, $"Replace the profile \"{name}\"?", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         try
         {
-            Profiles.Save(name, _capture());
-            FillProfiles(name);
+            Profiles.Save(name, _host.CaptureProfile());
+            _host.UseProfile(name);
+            ProfileChanged();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -722,14 +875,14 @@ internal sealed class AppearanceForm : Form
     /// <summary>Writes MiniMon's look as it is now to a file, to share or to keep.</summary>
     private void ExportProfile()
     {
-        string name = _profile.SelectedIndex > 0 ? (string)_profile.SelectedItem! : "MiniMon";
+        string name = SelectedProfile ?? "MiniMon";
         using var dialog = new SaveFileDialog { Title = "Export profile", Filter = FileTypes, FileName = name, RestoreDirectory = true };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
         try
         {
             bool config = Path.GetExtension(dialog.FileName).Equals(".ini", StringComparison.OrdinalIgnoreCase);
-            File.WriteAllText(dialog.FileName, config ? _capture().ReplaceLineEndings() : Profiles.ToJson(Path.GetFileNameWithoutExtension(dialog.FileName), _capture()));
+            File.WriteAllText(dialog.FileName, config ? _host.CaptureProfile().ReplaceLineEndings() : Profiles.ToJson(Path.GetFileNameWithoutExtension(dialog.FileName), _host.CaptureProfile()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -766,54 +919,53 @@ internal sealed class AppearanceForm : Form
                 Warn($"Couldn't import {Path.GetFileName(file)}: {e.Message}");
             }
         }
-        if (last is null)
-            return;
-        FillProfiles(last);
-        SwitchProfile();
+        if (last is not null)
+            Use(last);
     }
 
     private void Warn(string message) => MessageBox.Show(this, message, "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
     private void DeleteProfile()
     {
-        if (_profile.SelectedIndex <= 0)
+        if (SelectedProfile is not string name)
             return;
-        string name = (string)_profile.SelectedItem!;
         if (MessageBox.Show(this, $"Delete the profile \"{name}\"?", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         try { Profiles.Delete(name); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it stays in the list */ }
-        FillProfiles(null);
+        if (!Profiles.Exists(name))
+            _host.UseProfile(null);
+        FillProfiles();
     }
 
-    private void FillProfiles(string? selected)
+    private void FillProfiles()
     {
         bool before = _updating;
         _updating = true;
         _profile.Items.Clear();
-        _profile.Items.Add("Profile…");
+        _profile.Items.Add("No profile");
         _profile.Items.AddRange(Profiles.Names().Cast<object>().ToArray());
-        _profile.SelectedIndex = selected is null ? 0 : Math.Max(0, _profile.Items.IndexOf(selected));
+        _profile.SelectedIndex = _host.Profile is string used ? Math.Max(0, _profile.Items.IndexOf(used)) : 0;
         _updating = before;
     }
 
     // ---- saving ----------------------------------------------------------------------------
 
-    private bool HasChanges => _capture() != _saved;
+    private bool HasChanges => _host.Capture() != _saved;
 
     private void Save()
     {
-        _saved = _capture();
+        _saved = _host.Capture();
         _hasSaved = true;
-        Saved?.Invoke();
+        _host.Keep(inProfile: true);
         ShowSaveState();
     }
 
     /// <summary>Back to what was saved last.</summary>
     private void Discard()
     {
-        _apply(_saved);
-        Saved?.Invoke(); // the settings file may have been written meanwhile, for something else
+        _host.Apply(_saved);
+        _host.Keep(inProfile: false); // the settings file may have been written meanwhile, for something else
     }
 
     /// <summary>The Save button lights up while there's something to save.</summary>
@@ -822,6 +974,7 @@ internal sealed class AppearanceForm : Form
         bool changes = HasChanges;
         _save.BackColor = changes ? Accent : Field;
         _save.Text = !changes && _hasSaved ? "Saved" : "Save";
+        _saveTip.SetToolTip(_save, _host.Profile is string profile ? $"Saves to the profile \"{profile}\"" : null);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -845,7 +998,7 @@ internal sealed class AppearanceForm : Form
         if (_updating)
             return;
         change();
-        Changed?.Invoke();
+        _host.ShowLook();
         FillIn();
         ShowSaveState();
     }
@@ -863,6 +1016,8 @@ internal sealed class AppearanceForm : Form
         _arrowHeight.Value = _look.Arrow.Height;
         _gear.SelectedIndex = (int)_look.Gear.Type;
         _gearSize.Value = _look.Gear.Size;
+        (_gearX.Value, _gearY.Value) = (_look.GearMove.X, _look.GearMove.Y);
+        _adaptive.Checked = _look.Adaptive;
         _outline.Value = _look.OutlineWidth;
         _border.Value = _look.BorderWidth;
         _rounded.Checked = _look.Rounded;
@@ -876,7 +1031,12 @@ internal sealed class AppearanceForm : Form
         _gridAlign.SelectedIndex = (int)grid.Align;
         _editBoxes.Enabled = grid.On;
         var graphs = _look.Graphs;
-        _graphs.SelectedIndex = (int)graphs.Place;
+        _graphs.SelectedIndex = Array.FindIndex(GraphLook.Places, p => p.Place == graphs.Place);
+        _graphHeight.Value = graphs.Height;
+        _graphNames.Checked = graphs.Names;
+        _releaseGraphs.Checked = ShownGraphs.Any() && ShownGraphs.All(_look.IsReleased);
+        FillEdges(_backgroundEdges, _look.BackgroundEdges);
+        FillEdges(_frameEdges, _look.FrameEdges);
         _graphStyle.SelectedIndex = (int)graphs.Style;
         _graphTime.SelectedIndex = Array.FindIndex(GraphLook.Periods, p => p.Seconds == graphs.Seconds);
         _graphWidth.Value = graphs.Width;
@@ -888,9 +1048,9 @@ internal sealed class AppearanceForm : Form
             _boxes?.FillIn();
         else
             _boxes?.Close();
-        (_backgroundSlider.Value, _textSlider.Value) = _transparency();
-        _minimalBox.Checked = _minimal();
-        _classicBox.Checked = !_minimal();
+        (_backgroundSlider.Value, _textSlider.Value) = _host.Transparency;
+        _minimalBox.Checked = _host.Minimal;
+        _classicBox.Checked = !_host.Minimal;
         _warmFrom.Value = _look.WarmFrom;
         _hotAbove.Value = _look.HotAbove;
         _theme.SelectedIndex = 0;
@@ -951,6 +1111,7 @@ internal sealed class AppearanceForm : Form
         {
             _font.Dispose();
             _bold.Dispose();
+            _saveTip.Dispose();
         }
     }
 

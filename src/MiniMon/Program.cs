@@ -93,6 +93,14 @@ internal static class Program
         int self = Environment.ProcessId;
         do
         {
+            // It may be in the tray, with no window to see: ask it to come out.
+            var window = FindWindow(null, "MiniMon");
+            if (window != IntPtr.Zero && GetWindowThreadProcessId(window, out int owner) != 0 && owner != self)
+            {
+                AllowSetForegroundWindow(owner);
+                if (PostMessage(window, MainForm.ShowMessage, IntPtr.Zero, IntPtr.Zero))
+                    return;
+            }
             foreach (var p in Process.GetProcessesByName("MiniMon"))
             {
                 using (p)
@@ -108,6 +116,16 @@ internal static class Program
         }
         while (Environment.TickCount64 < deadline);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? className, string title);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

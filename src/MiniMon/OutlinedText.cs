@@ -3,7 +3,10 @@ using System.Runtime.InteropServices;
 
 namespace MiniMon;
 
-/// <summary>Draws what goes around a text: its outline, or the edge that keeps the two apart.</summary>
+/// <summary>
+/// Draws text, and what goes around it (its outline, or the edge that keeps the two apart), as a shape
+/// in one color. That can be drawn on anything, also where there's no background to smooth it against.
+/// </summary>
 internal static class OutlinedText
 {
     /// <summary>
@@ -14,21 +17,7 @@ internal static class OutlinedText
     {
         int margin = radius + 2;
         int w = area.Width + 2 * margin, h = area.Height + 2 * margin;
-        var pixels = new int[w * h];
-        using var bitmap = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-
-        // The text's shape: how much of each pixel it covers.
-        using (var shape = new Bitmap(w, h, PixelFormat.Format32bppRgb))
-        {
-            using (var sg = Graphics.FromImage(shape))
-            {
-                sg.Clear(Color.Black);
-                TextRenderer.DrawText(sg, text, font, new Rectangle(margin, margin, area.Width, area.Height), Color.White, flags);
-            }
-            var data = shape.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
-            shape.UnlockBits(data);
-        }
+        var pixels = ShapeOf(text, font, area.Size, flags, margin);
 
         // Grow it: each covered pixel covers its neighbors too, fading at the rim so it looks round.
         var around = new float[w * h];
@@ -54,12 +43,51 @@ internal static class OutlinedText
             }
         }
 
+        for (int i = 0; i < pixels.Length; i++)
+            pixels[i] = (int)(around[i] * 255 + 0.5f);
+        Fill(g, pixels, color, new Rectangle(area.X - margin, area.Y - margin, w, h));
+    }
+
+    /// <summary>Draws a text as Windows does on black, in a color, but on whatever is there.</summary>
+    public static void Draw(Graphics g, string text, Font font, Rectangle area, TextFormatFlags flags, Color color)
+    {
+        const int margin = 2;
+        var pixels = ShapeOf(text, font, area.Size, flags, margin);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int p = pixels[i];
+            pixels[i] = (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF)) / 3;
+        }
+        Fill(g, pixels, color, Rectangle.Inflate(area, margin, margin));
+    }
+
+    /// <summary>A text in white on black, with a margin around: how much it covers of each pixel.</summary>
+    private static int[] ShapeOf(string text, Font font, Size size, TextFormatFlags flags, int margin)
+    {
+        int w = size.Width + 2 * margin, h = size.Height + 2 * margin;
+        var pixels = new int[w * h];
+        using var shape = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+        using (var sg = Graphics.FromImage(shape))
+        {
+            sg.Clear(Color.Black);
+            TextRenderer.DrawText(sg, text, font, new Rectangle(margin, margin, size.Width, size.Height), Color.White, flags);
+        }
+        var data = shape.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+        shape.UnlockBits(data);
+        return pixels;
+    }
+
+    /// <summary>Draws one color, as solid as the pixels say: 0 to 255.</summary>
+    private static void Fill(Graphics g, int[] pixels, Color color, Rectangle area)
+    {
         int rgb = color.ToArgb() & 0xFFFFFF;
         for (int i = 0; i < pixels.Length; i++)
-            pixels[i] = (int)(around[i] * 255 + 0.5f) << 24 | rgb;
-        var target = bitmap.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            pixels[i] = pixels[i] << 24 | rgb;
+        using var bitmap = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppArgb);
+        var target = bitmap.LockBits(new Rectangle(0, 0, area.Width, area.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
         Marshal.Copy(pixels, 0, target.Scan0, pixels.Length);
         bitmap.UnlockBits(target);
-        g.DrawImage(bitmap, new Rectangle(area.X - margin, area.Y - margin, w, h), 0, 0, w, h, GraphicsUnit.Pixel);
+        g.DrawImage(bitmap, area, 0, 0, area.Width, area.Height, GraphicsUnit.Pixel);
     }
 }

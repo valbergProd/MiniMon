@@ -33,18 +33,18 @@ internal readonly record struct View(
     public Status Status { get; init; }
 
     public static View From(Readings r, Peaks p) => new(
-        GpuTemp: Temp(r.GpuTemp),
+        GpuTemp: Temp(r.GpuTemp, LookColor.GpuTemp),
         GpuPeak: Peak(p.Gpu),
-        GpuLoad: Value(r.GpuLoad, "%"),
-        GpuMemory: Memory(r.VramUsedMB, r.VramTotalMB, r.VramLoad),
-        GpuFree: Free(r.VramUsedMB, r.VramTotalMB, r.VramLoad),
-        CpuTemp: Temp(r.CpuTemp),
+        GpuLoad: Load(r.GpuLoad, LookColor.GpuLoad),
+        GpuMemory: Memory(r.VramUsedMB, r.VramTotalMB, r.VramLoad, LookColor.GpuMemory),
+        GpuFree: Free(r.VramUsedMB, r.VramTotalMB, r.VramLoad, LookColor.GpuFree),
+        CpuTemp: Temp(r.CpuTemp, LookColor.CpuTemp),
         CpuPeak: Peak(p.Cpu),
-        CpuLoad: Value(r.CpuLoad, "%"),
-        RamTemp: Temp(r.RamTemp),
+        CpuLoad: Load(r.CpuLoad, LookColor.CpuLoad),
+        RamTemp: Temp(r.RamTemp, LookColor.RamTemp),
         RamPeak: Peak(p.Ram),
-        RamMemory: Memory(r.RamUsedMB, r.RamTotalMB, r.RamLoad),
-        RamFree: Free(r.RamUsedMB, r.RamTotalMB, r.RamLoad),
+        RamMemory: Memory(r.RamUsedMB, r.RamTotalMB, r.RamLoad, LookColor.RamMemory),
+        RamFree: Free(r.RamUsedMB, r.RamTotalMB, r.RamLoad, LookColor.RamFree),
         Fps: B) // filled in by the window, which tracks the app in front
     {
         LargeMemory = Math.Max(r.VramTotalMB ?? 0, r.RamTotalMB ?? 0) >= 99.95 * 1024, // shown as "100.0"
@@ -52,7 +52,12 @@ internal readonly record struct View(
 
     /// <summary>"144 FPS" for the app in front, or "— FPS" when it isn't drawing frames or FPS can't be read.</summary>
     public static Display FpsOf(float? fps) =>
-        fps is float f ? new Display($"{(int)MathF.Round(f)} FPS", Tone.Normal) : new Display($"{Missing} FPS", Tone.Missing);
+        fps is float f ? new Display(ValueFormat.FrameRate(f, FormatOf(LookColor.Fps)), Tone.Normal) : new Display(ValueFormat.NoFrameRate(FormatOf(LookColor.Fps)), Tone.Missing);
+
+    /// <summary>The user's formats (see <see cref="ValueFormat"/>). Replaced as a whole when they change: the sensor thread reads them.</summary>
+    public static IReadOnlyDictionary<LookColor, int> Formats { get; set; } = new Dictionary<LookColor, int>();
+
+    private static int FormatOf(LookColor what) => Formats.TryGetValue(what, out int format) ? format : 0;
 
     /// <summary>Temperatures in °F instead of °C.</summary>
     public static bool Fahrenheit { get; set; }
@@ -62,44 +67,37 @@ internal readonly record struct View(
         Fahrenheit ? $"{(int)MathF.Round(celsius * 9 / 5 + 32)}°F" : $"{(int)MathF.Round(celsius)}°C";
 
     /// <summary>Colored by its °C, whichever it's shown in.</summary>
-    private static Display Temp(float? celsius) =>
-        celsius is float c ? new Display(Degrees(c), Threshold((int)MathF.Round(c))) : M;
+    private static Display Temp(float? celsius, LookColor what) =>
+        celsius is float c ? new Display(ValueFormat.Temperature(c, FormatOf(what)), Threshold((int)MathF.Round(c))) : M;
 
     /// <summary>Same thresholds for °C and %, by default under 50 green, 50–80 yellow, over 80 red.</summary>
-    private static Display Value(float? value, string unit)
-    {
-        if (value is not float v)
-            return M;
-        int rounded = (int)MathF.Round(v); // classify the number actually shown
-        return new Display($"{rounded}{unit}", Threshold(rounded));
-    }
+    private static Display Load(float? percent, LookColor what) =>
+        percent is float p ? new Display(ValueFormat.Load(p, FormatOf(what)), Threshold((int)MathF.Round(p))) : M;
 
     /// <summary>"(91°C top)": highest temperature in the last 24 h; blank until there is one.</summary>
     private static Display Peak(float? peak) =>
-        peak is float v ? new Display($"({Degrees(v)} top)", Tone.Peak) : B;
+        peak is float v ? new Display(ValueFormat.Top(v, FormatOf(LookColor.TopTemp)), Tone.Peak) : B;
 
     /// <summary>"used / total GB (percent)", colored by how full it is.</summary>
-    private static Display Memory(double? usedMB, double? totalMB, float? percent)
+    private static Display Memory(double? usedMB, double? totalMB, float? percent, LookColor what)
     {
         if (usedMB is not double used || totalMB is not double total || percent is not float p)
             return M;
-        int rounded = (int)MathF.Round(p);
-        return new Display($"{used / 1024:0.0} / {total / 1024:0.0} GB ({rounded}%)", Threshold(rounded));
+        return new Display(ValueFormat.Memory(used / 1024, total / 1024, p, FormatOf(what)), Threshold((int)MathF.Round(p)));
     }
 
     /// <summary>
     /// "12.0 GB free": total minus used, from the same reading as the memory cell so the numbers add
     /// up, and colored the same way (it turns red as memory runs out).
     /// </summary>
-    private static Display Free(double? usedMB, double? totalMB, float? percent)
+    private static Display Free(double? usedMB, double? totalMB, float? percent, LookColor what)
     {
         if (usedMB is not double used || totalMB is not double total || percent is not float p)
             return M;
-        double free = Math.Max(0, total - used);
-        return new Display($"{free / 1024:0.0} GB free", Threshold((int)MathF.Round(p)));
+        return new Display(ValueFormat.Free(Math.Max(0, total - used) / 1024, Math.Max(0, 100 - p), FormatOf(what)), Threshold((int)MathF.Round(p)));
     }
 
-    private static Tone Threshold(int value) => value < WarmFrom ? Tone.Cool : value <= HotAbove ? Tone.Warm : Tone.Hot;
+    public static Tone Threshold(int value) => value < WarmFrom ? Tone.Cool : value <= HotAbove ? Tone.Warm : Tone.Hot;
 
     /// <summary>The limits between the automatic colors (Settings → Appearance).</summary>
     public static int WarmFrom { get; set; } = Look.DefaultWarmFrom;
@@ -172,8 +170,15 @@ internal readonly record struct Contents(Reading Readings, bool Peaks, bool Fps,
     /// <summary>What the GPU, RAM and CPU are called, if not just that.</summary>
     public (string? Gpu, string? Ram, string? Cpu) Names { get; init; }
 
-    /// <summary>Which values have a graph and where, and how wide it is if it needs room of its own.</summary>
-    public (GraphPlace Place, Reading Readings, int Width) Graphs { get; init; }
+    public GraphLayout Graphs { get; init; }
+
+    /// <summary>The formats of the values (see <see cref="Look.FormatsKey"/>).</summary>
+    public string? Formats { get; init; }
+
+    /// <summary>What's left out even so, a bit per <see cref="GridItem"/>: it's in another window (see <see cref="Modules"/>).</summary>
+    public int Without { get; init; }
+
+    public bool Has(GridItem item) => (Without >> (int)item & 1) == 0;
 
     public static readonly Contents Everything = new(Reading.All, Peaks: true, Fps: true, LargeMemory: true, new Look().Messages[^1], Status.Warning);
 }
@@ -188,17 +193,6 @@ internal readonly record struct Contents(Reading Readings, bool Peaks, bool Fps,
 /// </summary>
 internal sealed class Readout : IDisposable
 {
-    // Widest text per column: these cover every reading.
-    private const string WidestTemp = "100°C";
-    private const string WidestPeak = "(100°C top)";
-    private const string WidestLoad = "100%";
-    private const string WidestMemory = "999.9 / 999.9 GB (100%)";
-    private const string WidestFree = "999.9 GB free";
-    private const string WidestFps = "999 FPS";
-    // For the one-line layout, where width matters most, on a PC with less than 100 GB of memory.
-    private const string WidestSmallMemory = "99.9 / 99.9 GB (100%)";
-    private const string WidestSmallFree = "99.9 GB free";
-
     private const TextFormatFlags Left = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoClipping;
     private const TextFormatFlags Right = TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
 
@@ -206,11 +200,15 @@ internal sealed class Readout : IDisposable
     private sealed record Cell(LookColor What, Func<View, Display> Value);
 
     /// <summary>One component's shown values, left to right; null for those it doesn't have or that are hidden.</summary>
-    private sealed record Component(string Label, LookColor What, Func<Palette, Color> Color, Cell? Temp, Cell? Peak, Cell? Load, Cell? Memory, Cell? Free)
+    /// <param name="Named">Whether its name is shown.</param>
+    private sealed record Component(string Label, LookColor What, Func<Palette, Color> Color, bool Named, Cell? Temp, Cell? Peak, Cell? Load, Cell? Memory, Cell? Free)
     {
-        public bool IsEmpty => Temp is null && Load is null && Memory is null && Free is null;
+        public bool IsEmpty => Temp is null && Peak is null && Load is null && Memory is null && Free is null;
 
         public IEnumerable<Cell> Cells => new[] { Temp, Peak, Load, Memory, Free }.OfType<Cell>();
+
+        /// <summary>All its texts.</summary>
+        public IEnumerable<LookColor> Texts => Named ? Cells.Select(c => c.What).Prepend(What) : Cells.Select(c => c.What);
     }
 
     /// <summary>A font with what's needed to place text in it.</summary>
@@ -219,17 +217,29 @@ internal sealed class Readout : IDisposable
         public int Below => Font.Height - Ascent;
     }
 
+    /// <summary>A row of texts: where it starts, and its height, of which some is for graphs above and below the texts.</summary>
+    private readonly record struct Band(int Top, int Above, int Text, int Below, int Ascent)
+    {
+        public int Height => Above + Text + Below;
+        public int TextTop => Top + Above;
+    }
+
     private static readonly Cell FpsCell = new(LookColor.Fps, v => v.Fps);
 
     private readonly float _scale;
     private readonly Look _look;
+    private readonly FrameSetup? _grid;
+    private readonly bool _paintsBoxes;
+    private readonly bool _fps;
+    private readonly string? _message;
     private readonly Dictionary<(string Font, bool Bold, bool Italic, int Size), Face> _faces = new();
     private readonly Component[] _components;
     private readonly List<(string Text, LookColor What, Func<Palette, Color> Color, int X, int Y)> _labels = new();
     private readonly List<(Cell Cell, int Left, int Right, int Y)> _cells = new();
-    private readonly List<int> _dividers = new(); // one line: between the components
+    private readonly List<Rectangle> _dividers = new(); // one line: between the components, 1 px wide
     private readonly List<Rectangle> _boxes = new(); // a frame setup's
     private readonly List<(LookColor What, Rectangle Area)> _graphs = new();
+    private readonly List<LookColor> _edgeGraphs = new(); // those to place along an edge, when the rest is laid out
     private TextFormatFlags _valueFlags = Right;
     private Point? _status;
 
@@ -249,7 +259,11 @@ internal sealed class Readout : IDisposable
     /// <summary>The frame setup it was laid out with (see <see cref="FrameSetup.Key"/>).</summary>
     public string GridKey { get; }
 
-    public Readout(float scale, bool oneLine, Contents contents, Look? look = null)
+    /// <summary>Whether there's nothing in it.</summary>
+    public bool IsEmpty => _labels.Count == 0 && _cells.Count == 0 && _status is null;
+
+    /// <param name="arrangement">Boxes to place the texts by, instead of the user's frame setup; they aren't drawn.</param>
+    public Readout(float scale, bool oneLine, Contents contents, Look? look = null, FrameSetup? arrangement = null)
     {
         _scale = scale;
         _look = look ?? Plain;
@@ -258,21 +272,30 @@ internal sealed class Readout : IDisposable
         FontsKey = _look.FontsKey;
         GridKey = _look.Grid.Key;
         TextSize = _look.TextSize;
+        _grid = arrangement ?? (_look.Grid.On ? _look.Grid : null);
+        _paintsBoxes = arrangement is null;
+        _fps = contents.Fps && contents.Has(GridItem.Fps);
+        _message = contents.Has(GridItem.Status) ? contents.StatusMessage : null;
 
-        Cell? If(Reading reading, LookColor what, Func<View, Display> value) => (contents.Readings & reading) != 0 ? new Cell(what, value) : null;
-        Cell? Peak(Reading temp, Func<View, Display> value) => contents.Peaks ? If(temp, LookColor.TopTemp, value) : null;
+        Cell? If(GridItem item, Reading reading, LookColor what, Func<View, Display> value) =>
+            (contents.Readings & reading) != 0 && contents.Has(item) ? new Cell(what, value) : null;
+        Cell? Peak(GridItem item, Reading temp, Func<View, Display> value) => contents.Peaks ? If(item, temp, LookColor.TopTemp, value) : null;
         _components = new Component[]
         {
-            new(contents.Names.Gpu ?? "GPU", LookColor.GpuLabel, p => p.Gpu, If(Reading.GpuTemp, LookColor.GpuTemp, v => v.GpuTemp), Peak(Reading.GpuTemp, v => v.GpuPeak),
-                If(Reading.GpuLoad, LookColor.GpuLoad, v => v.GpuLoad), If(Reading.GpuMemory, LookColor.GpuMemory, v => v.GpuMemory),
-                If(Reading.GpuFree, LookColor.GpuFree, v => v.GpuFree)),
-            new(contents.Names.Ram ?? "RAM", LookColor.RamLabel, p => p.Ram, If(Reading.RamTemp, LookColor.RamTemp, v => v.RamTemp), Peak(Reading.RamTemp, v => v.RamPeak),
-                null, If(Reading.RamMemory, LookColor.RamMemory, v => v.RamMemory), If(Reading.RamFree, LookColor.RamFree, v => v.RamFree)),
-            new(contents.Names.Cpu ?? "CPU", LookColor.CpuLabel, p => p.Cpu, If(Reading.CpuTemp, LookColor.CpuTemp, v => v.CpuTemp), Peak(Reading.CpuTemp, v => v.CpuPeak),
-                If(Reading.CpuLoad, LookColor.CpuLoad, v => v.CpuLoad), null, null),
+            new(contents.Names.Gpu ?? "GPU", LookColor.GpuLabel, p => p.Gpu, contents.Has(GridItem.GpuName),
+                If(GridItem.GpuTemp, Reading.GpuTemp, LookColor.GpuTemp, v => v.GpuTemp), Peak(GridItem.GpuTop, Reading.GpuTemp, v => v.GpuPeak),
+                If(GridItem.GpuLoad, Reading.GpuLoad, LookColor.GpuLoad, v => v.GpuLoad), If(GridItem.GpuMemory, Reading.GpuMemory, LookColor.GpuMemory, v => v.GpuMemory),
+                If(GridItem.GpuFree, Reading.GpuFree, LookColor.GpuFree, v => v.GpuFree)),
+            new(contents.Names.Ram ?? "RAM", LookColor.RamLabel, p => p.Ram, contents.Has(GridItem.RamName),
+                If(GridItem.RamTemp, Reading.RamTemp, LookColor.RamTemp, v => v.RamTemp), Peak(GridItem.RamTop, Reading.RamTemp, v => v.RamPeak),
+                null, If(GridItem.RamMemory, Reading.RamMemory, LookColor.RamMemory, v => v.RamMemory), If(GridItem.RamFree, Reading.RamFree, LookColor.RamFree, v => v.RamFree)),
+            new(contents.Names.Cpu ?? "CPU", LookColor.CpuLabel, p => p.Cpu, contents.Has(GridItem.CpuName),
+                If(GridItem.CpuTemp, Reading.CpuTemp, LookColor.CpuTemp, v => v.CpuTemp), Peak(GridItem.CpuTop, Reading.CpuTemp, v => v.CpuPeak),
+                If(GridItem.CpuLoad, Reading.CpuLoad, LookColor.CpuLoad, v => v.CpuLoad), null, null),
         }.Where(c => !c.IsEmpty).ToArray();
 
-        Size = (_look.Grid.On ? LayOutGrid(_look.Grid) : null) ?? (oneLine ? LayOutLine() : LayOutTable());
+        var size = (_grid is not null ? LayOutGrid(_grid) : null) ?? (oneLine || _components.Length == 0 ? LayOutLine() : LayOutTable());
+        Size = AddEdgeGraphs(size);
     }
 
     private int S(int px) => (int)Math.Round(px * _scale);
@@ -292,7 +315,7 @@ internal sealed class Readout : IDisposable
     }
 
     /// <summary>The chosen font, or the standard one if it's gone or doesn't come in that weight.</summary>
-    private static Font MakeFont(TextStyle style, bool italic, float px)
+    public static Font MakeFont(TextStyle style, bool italic, float px)
     {
         foreach (var s in new[] { style, style with { Bold = !style.Bold }, TextStyle.Default })
         {
@@ -317,13 +340,35 @@ internal sealed class Readout : IDisposable
     private int RoomFor(LookColor what, string widest) =>
         WidthOf(what, string.Concat(widest.Select(c => char.IsAsciiDigit(c) ? FaceOf(what).WidestDigit : c)));
 
-    /// <summary>A row of texts, possibly of different sizes, standing on one line: how far that is down, and the row's height.</summary>
-    private (int Ascent, int Height) RowOf(IEnumerable<LookColor> texts)
+    /// <summary>The room for a value: for its widest text, and for a graph that's as wide as that, above or below it.</summary>
+    /// <param name="large">For memory of 100 GB or more, even if there's less: the table has the room.</param>
+    private int SlotFor(LookColor what, bool large)
     {
-        var faces = texts.Select(FaceOf).ToList();
-        int ascent = faces.Max(f => f.Ascent);
-        return (ascent, ascent + faces.Max(f => f.Below));
+        int room = RoomFor(what, ValueFormat.Widest(what, _look.FormatOf(what), large));
+        return Contents.Graphs is { Place: GraphPlace.Above or GraphPlace.Below } graphs && graphs.Has(what) ? Math.Max(room, S(graphs.Width)) : room;
     }
+
+    /// <summary>A row of texts, possibly of different sizes, standing on one line, with the room their graphs need above and below.</summary>
+    private Band BandOf(int top, IEnumerable<LookColor> texts)
+    {
+        var all = texts.ToList();
+        if (all.Count == 0)
+            return new Band(top, 0, 0, 0, 0);
+        var faces = all.Select(FaceOf).ToList();
+        int ascent = faces.Max(f => f.Ascent), height = ascent + faces.Max(f => f.Below);
+        if (!all.Any(Contents.Graphs.Has))
+            return new Band(top, 0, height, 0, ascent);
+        int tall = Contents.Graphs.Height, extra = Math.Max(0, S(tall) - height);
+        return Contents.Graphs.Place switch
+        {
+            GraphPlace.Above => new Band(top, S(tall > 0 ? tall : 10) + S(2), height, 0, ascent),
+            GraphPlace.Below => new Band(top, 0, height, S(tall > 0 ? tall : 10) + S(2), ascent),
+            GraphPlace.Beside or GraphPlace.Before => new Band(top, extra / 2, height, extra - extra / 2, ascent),
+            _ => new Band(top, 0, height, 0, ascent),
+        };
+    }
+
+    private int TopOf(LookColor what, Band row) => row.TextTop + row.Ascent - FaceOf(what).Ascent;
 
     // ---- layout ----------------------------------------------------------------------------
 
@@ -331,51 +376,136 @@ internal sealed class Readout : IDisposable
 
     /// <summary>The room a value needs for a graph beside it.</summary>
     private int GraphRoom(LookColor what) =>
-        _look.Graphs is { Place: GraphPlace.Beside } graphs && graphs.Has(what) ? S(6) + S(graphs.Width) : 0;
+        Contents.Graphs is { Place: GraphPlace.Beside or GraphPlace.Before } graphs && graphs.Has(what) ? S(6) + S(graphs.Width) : 0;
 
-    /// <summary>Places a value, and its graph if it has one: behind it, or beside it in the room for that.</summary>
-    private void Place(Cell cell, int left, int right, int top)
+    /// <summary>The part of that before the value.</summary>
+    private int GraphRoomBefore(LookColor what) => Contents.Graphs.Place == GraphPlace.Before ? GraphRoom(what) : 0;
+
+    /// <summary>Places a value, and its graph if it has one.</summary>
+    private void Place(Cell cell, int left, int right, Band row)
     {
+        int top = TopOf(cell.What, row);
         _cells.Add((cell, left, right, top));
-        if (!_look.Graphs.Has(cell.What))
+        if (!Contents.Graphs.Has(cell.What))
             return;
-        int height = FaceOf(cell.What).Font.Height;
-        _graphs.Add((cell.What, _look.Graphs.Place == GraphPlace.Behind ? new Rectangle(left, top, right - left, height)
-            : new Rectangle(right + S(6), top + 1, S(_look.Graphs.Width), height - 2)));
+        int width = S(Contents.Graphs.Width), height = Contents.Graphs.Height > 0 ? S(Contents.Graphs.Height) : row.Text - 2;
+        switch (Contents.Graphs.Place)
+        {
+            case GraphPlace.Behind:
+                _graphs.Add((cell.What, new Rectangle(left, top, right - left, FaceOf(cell.What).Font.Height)));
+                break;
+            case GraphPlace.Beside:
+                _graphs.Add((cell.What, new Rectangle(right + S(6), row.TextTop + (row.Text - height) / 2, width, height)));
+                break;
+            case GraphPlace.Before:
+                _graphs.Add((cell.What, new Rectangle(left - S(6) - width, row.TextTop + (row.Text - height) / 2, width, height)));
+                break;
+            case GraphPlace.Above:
+                _graphs.Add((cell.What, new Rectangle(left, row.Top, right - left, row.Above - S(2))));
+                break;
+            case GraphPlace.Below:
+                _graphs.Add((cell.What, new Rectangle(left, row.TextTop + row.Text + S(2), right - left, row.Below - S(2))));
+                break;
+            case GraphPlace.Top or GraphPlace.Bottom or GraphPlace.LeftSide or GraphPlace.RightSide:
+                _edgeGraphs.Add(cell.What);
+                break;
+        }
+    }
+
+    /// <summary>The graphs behind a whole row, if that's where they are.</summary>
+    private void PlaceRowGraphs(IEnumerable<LookColor> values, Rectangle area)
+    {
+        if (Contents.Graphs.Place == GraphPlace.Row)
+            _graphs.AddRange(values.Where(Contents.Graphs.Has).Select(what => (what, area)));
+    }
+
+    /// <summary>Graphs along an edge: they get room of their own there.</summary>
+    private Size AddEdgeGraphs(Size size)
+    {
+        int count = _edgeGraphs.Count, gap = S(4);
+        if (count == 0)
+            return size;
+        var place = Contents.Graphs.Place;
+        int width = S(Contents.Graphs.Width), height = S(Contents.Graphs.Height);
+        if (place is GraphPlace.Top or GraphPlace.Bottom)
+        {
+            if (height == 0)
+                height = S(24);
+            size.Width = Math.Max(size.Width, count * S(GraphLook.MinWidth) + (count - 1) * gap);
+            int top = place == GraphPlace.Top ? 0 : size.Height + gap;
+            if (place == GraphPlace.Top)
+                Shift(0, height + gap);
+            for (int i = 0; i < count; i++)
+            {
+                int left = (size.Width + gap) * i / count, right = (size.Width + gap) * (i + 1) / count - gap;
+                _graphs.Add((_edgeGraphs[i], new Rectangle(left, top, right - left, height)));
+            }
+            return new Size(size.Width, size.Height + height + gap);
+        }
+
+        // Below each other, or side by side where that's too low.
+        bool stacked = size.Height >= count * S(10) + (count - 1) * gap;
+        int across = stacked ? width : count * width + (count - 1) * gap, start = place == GraphPlace.LeftSide ? 0 : size.Width + S(8);
+        if (place == GraphPlace.LeftSide)
+            Shift(across + S(8), 0);
+        for (int i = 0; i < count; i++)
+        {
+            int top = (size.Height + gap) * i / count, bottom = (size.Height + gap) * (i + 1) / count - gap;
+            _graphs.Add((_edgeGraphs[i], stacked ? new Rectangle(start, top, width, bottom - top) : new Rectangle(start + i * (width + gap), 0, width, size.Height)));
+        }
+        return new Size(size.Width + across + S(8), size.Height);
+    }
+
+    /// <summary>Moves everything that's been placed.</summary>
+    private void Shift(int x, int y)
+    {
+        for (int i = 0; i < _labels.Count; i++)
+            _labels[i] = _labels[i] with { X = _labels[i].X + x, Y = _labels[i].Y + y };
+        for (int i = 0; i < _cells.Count; i++)
+            _cells[i] = _cells[i] with { Left = _cells[i].Left + x, Right = _cells[i].Right + x, Y = _cells[i].Y + y };
+        foreach (var rectangles in new[] { _dividers, _boxes })
+        {
+            for (int i = 0; i < rectangles.Count; i++)
+                rectangles[i] = new Rectangle(rectangles[i].X + x, rectangles[i].Y + y, rectangles[i].Width, rectangles[i].Height);
+        }
+        for (int i = 0; i < _graphs.Count; i++)
+            _graphs[i] = _graphs[i] with { Area = new Rectangle(_graphs[i].Area.X + x, _graphs[i].Area.Y + y, _graphs[i].Area.Width, _graphs[i].Area.Height) };
+        if (_status is Point p)
+            _status = new Point(p.X + x, p.Y + y);
     }
 
     private Size LayOutTable()
     {
-        int x = _components.Select(c => RoomFor(c.What, c.Label)).DefaultIfEmpty(0).Max();
-        (int Left, int Right)? Column(Func<Component, Cell?> value, string widest, int gap)
+        int x = _components.Where(c => c.Named).Select(c => RoomFor(c.What, c.Label)).DefaultIfEmpty(0).Max();
+        (int Left, int Right)? Column(Func<Component, Cell?> value, int gap)
         {
             var shown = _components.Select(value).OfType<Cell>().ToList();
             if (shown.Count == 0)
                 return null;
-            int left = x + gap;
-            int right = left + shown.Max(c => RoomFor(c.What, widest));
-            x = right + shown.Max(c => GraphRoom(c.What));
+            int before = shown.Max(c => GraphRoomBefore(c.What)), left = x + (x > 0 ? gap : 0) + before;
+            int right = left + shown.Max(c => SlotFor(c.What, large: true));
+            x = right + shown.Max(c => GraphRoom(c.What)) - before;
             return (left, right);
         }
 
         int gap = S(14);
         var columns = new (Func<Component, Cell?> Value, (int Left, int Right)? Place)[]
         {
-            (c => c.Temp, Column(c => c.Temp, WidestTemp, gap)),
-            (c => c.Peak, Column(c => c.Peak, WidestPeak, S(6))), // the peak belongs to the temperature: a small gap
-            (c => c.Load, Column(c => c.Load, WidestLoad, gap)),
-            (c => c.Memory, Column(c => c.Memory, WidestMemory, gap)),
-            (c => c.Free, Column(c => c.Free, WidestFree, gap)),
+            (c => c.Temp, Column(c => c.Temp, gap)),
+            (c => c.Peak, Column(c => c.Peak, S(6))), // the peak belongs to the temperature: a small gap
+            (c => c.Load, Column(c => c.Load, gap)),
+            (c => c.Memory, Column(c => c.Memory, gap)),
+            (c => c.Free, Column(c => c.Free, gap)),
         };
 
         // FPS goes in the CPU row, in a column the CPU doesn't use if it has room for it; otherwise
         // in one of its own at the end.
         int fpsRow = -1;
         (int Left, int Right) fps = default;
-        if (Contents.Fps)
+        if (_fps)
         {
-            int cpu = Array.FindIndex(_components, c => c.What == LookColor.CpuLabel), room = RoomFor(LookColor.Fps, WidestFps);
-            fpsRow = cpu >= 0 ? cpu : Math.Max(0, _components.Length - 1);
+            int cpu = Array.FindIndex(_components, c => c.What == LookColor.CpuLabel), room = SlotFor(LookColor.Fps, large: true);
+            fpsRow = cpu >= 0 ? cpu : _components.Length - 1;
             var spare = cpu >= 0 ? columns[3].Place ?? columns[4].Place : null;
             if (spare is (int l, int r) && r - l >= room)
             {
@@ -392,22 +522,23 @@ internal sealed class Readout : IDisposable
         for (int i = 0; i < _components.Length; i++)
         {
             var c = _components[i];
-            var row = RowOf(c.Cells.Select(v => v.What).Append(c.What).Concat(i == fpsRow ? new[] { LookColor.Fps } : Array.Empty<LookColor>()));
-            int Top(LookColor what) => y + row.Ascent - FaceOf(what).Ascent;
-            _labels.Add((c.Label, c.What, c.Color, 0, Top(c.What)));
+            var row = BandOf(y, c.Texts.Concat(i == fpsRow ? new[] { LookColor.Fps } : Array.Empty<LookColor>()));
+            if (c.Named)
+                _labels.Add((c.Label, c.What, c.Color, 0, TopOf(c.What, row)));
+            PlaceRowGraphs(c.Texts, new Rectangle(0, y, x, row.Height));
             foreach (var (value, place) in columns)
             {
                 if (place is (int left, int right) && value(c) is { } shown)
-                    Place(shown, left, right, Top(shown.What));
+                    Place(shown, left, right, row);
             }
             if (i == fpsRow)
-                _cells.Add((FpsCell, fps.Left, fps.Right, Top(LookColor.Fps)));
+                _cells.Add((FpsCell, fps.Left, fps.Right, TopOf(LookColor.Fps, row)));
             y += row.Height + S(5);
         }
-        if (Contents.StatusMessage is string message)
+        if (_message is not null)
         {
             _status = new Point(0, y);
-            x = Math.Max(x, WidthOf(StatusText, message));
+            x = Math.Max(x, WidthOf(StatusText, _message));
             y += FaceOf(StatusText).Font.Height + S(5);
         }
         return new Size(x, Math.Max(1, y - S(5)));
@@ -415,47 +546,58 @@ internal sealed class Readout : IDisposable
 
     private Size LayOutLine()
     {
-        var all = _components.SelectMany(c => c.Cells.Select(v => v.What).Append(c.What)).ToList();
-        if (Contents.Fps)
+        var all = _components.SelectMany(c => c.Texts).ToList();
+        if (_fps)
             all.Add(LookColor.Fps);
-        if (Contents.StatusMessage is not null)
+        if (_message is not null)
             all.Add(StatusText);
-        var row = RowOf(all);
-        int Top(LookColor what) => row.Ascent - FaceOf(what).Ascent;
+        if (all.Count == 0)
+            return new Size(1, 1);
+        var row = BandOf(0, all);
 
         int x = 0;
-        void Add(Cell? cell, string widest, int gap)
+        void Add(Cell? cell, int gap)
         {
             if (cell is null)
                 return;
-            int left = x + gap;
-            x = left + RoomFor(cell.What, widest);
-            Place(cell, left, x, Top(cell.What));
-            x += GraphRoom(cell.What);
+            int left = x + gap + GraphRoomBefore(cell.What);
+            x = left + SlotFor(cell.What, Contents.LargeMemory);
+            Place(cell, left, x, row);
+            x += GraphRoom(cell.What) - GraphRoomBefore(cell.What);
         }
 
         foreach (var c in _components)
         {
             if (x > 0)
             {
-                _dividers.Add(x + S(14));
+                _dividers.Add(new Rectangle(x + S(14), 0, 1, row.Height));
                 x += S(28);
             }
-            _labels.Add((c.Label, c.What, c.Color, x, Top(c.What)));
-            x += RoomFor(c.What, c.Label);
-            Add(c.Temp, WidestTemp, S(8));
-            Add(c.Peak, WidestPeak, S(6));
-            Add(c.Load, WidestLoad, S(10));
-            Add(c.Memory, Contents.LargeMemory ? WidestMemory : WidestSmallMemory, S(10));
-            Add(c.Free, Contents.LargeMemory ? WidestFree : WidestSmallFree, S(10));
+            int start = x;
+            if (c.Named)
+            {
+                _labels.Add((c.Label, c.What, c.Color, x, TopOf(c.What, row)));
+                x += RoomFor(c.What, c.Label);
+            }
+            int First(int gap) => x == start ? 0 : gap; // nothing before it
+            Add(c.Temp, First(S(8)));
+            Add(c.Peak, First(S(6)));
+            Add(c.Load, First(S(10)));
+            Add(c.Memory, First(S(10)));
+            Add(c.Free, First(S(10)));
+            PlaceRowGraphs(c.Texts, new Rectangle(start, 0, x - start, row.Height));
         }
-        if (Contents.Fps)
-            Add(FpsCell, WidestFps, S(14));
-        if (Contents.StatusMessage is string message)
+        if (_fps)
+            Add(FpsCell, x > 0 ? S(14) : 0);
+        if (_message is not null)
         {
-            _dividers.Add(x + S(14));
-            _status = new Point(x + S(28), Top(StatusText));
-            x = _status.Value.X + WidthOf(StatusText, message);
+            if (x > 0)
+            {
+                _dividers.Add(new Rectangle(x + S(14), 0, 1, row.Height));
+                x += S(28);
+            }
+            _status = new Point(x, TopOf(StatusText, row));
+            x += WidthOf(StatusText, _message);
         }
         return new Size(x, row.Height);
     }
@@ -475,22 +617,22 @@ internal sealed class Readout : IDisposable
                 _ => LookColor.CpuLabel,
             };
             var component = Array.Find(_components, c => c.What == label);
-            var (cell, widest) = item switch
+            var cell = item switch
             {
-                GridItem.GpuTemp or GridItem.RamTemp or GridItem.CpuTemp => (component?.Temp, WidestTemp),
-                GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop => (component?.Peak, WidestPeak),
-                GridItem.GpuLoad or GridItem.CpuLoad => (component?.Load, WidestLoad),
-                GridItem.GpuMemory or GridItem.RamMemory => (component?.Memory, Contents.LargeMemory ? WidestMemory : WidestSmallMemory),
-                GridItem.GpuFree or GridItem.RamFree => (component?.Free, Contents.LargeMemory ? WidestFree : WidestSmallFree),
-                GridItem.Fps when Contents.Fps => (FpsCell, WidestFps),
-                _ => ((Cell?)null, ""),
+                GridItem.GpuTemp or GridItem.RamTemp or GridItem.CpuTemp => component?.Temp,
+                GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop => component?.Peak,
+                GridItem.GpuLoad or GridItem.CpuLoad => component?.Load,
+                GridItem.GpuMemory or GridItem.RamMemory => component?.Memory,
+                GridItem.GpuFree or GridItem.RamFree => component?.Free,
+                GridItem.Fps when _fps => FpsCell,
+                _ => null,
             };
             if (cell is not null)
-                return new Placed(cell.What, cell, null, RoomFor(cell.What, widest) + GraphRoom(cell.What));
-            if (item is GridItem.GpuName or GridItem.RamName or GridItem.CpuName && component is not null)
+                return new Placed(cell.What, cell, null, SlotFor(cell.What, Contents.LargeMemory) + GraphRoom(cell.What));
+            if (item is GridItem.GpuName or GridItem.RamName or GridItem.CpuName && component is { Named: true })
                 return new Placed(component.What, null, component, WidthOf(component.What, component.Label));
-            if (item == GridItem.Status && Contents.StatusMessage is string message)
-                return new Placed(StatusText, null, null, WidthOf(StatusText, message));
+            if (item == GridItem.Status && _message is not null)
+                return new Placed(StatusText, null, null, WidthOf(StatusText, _message));
             return null; // hidden
         }
 
@@ -549,7 +691,7 @@ internal sealed class Readout : IDisposable
         int y = 0;
         foreach (int r in rows)
         {
-            var row = RowOf(filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What));
+            var row = BandOf(y + edgeY, filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What));
             int height = row.Height + 2 * edgeY;
             foreach (var b in boxes.Where(b => b.Row == r))
             {
@@ -557,18 +699,20 @@ internal sealed class Readout : IDisposable
                 if (mine.Count == 0)
                     continue;
                 var area = Rectangle.FromLTRB(lefts[mine[0]], y, lefts[mine[^1]] + widths[mine[^1]], y + height);
-                _boxes.Add(area);
+                if (_paintsBoxes)
+                    _boxes.Add(area);
+                PlaceRowGraphs(b.Items.Where(i => i.Value is not null).Select(i => i.What), Rectangle.Inflate(area, -grid.Line, -grid.Line));
                 int free = area.Width - 2 * edgeX - TextWidth(b.Items);
                 int left = area.Left + edgeX + (grid.Align switch { GridAlign.Left => 0, GridAlign.Center => free / 2, _ => free });
                 foreach (var i in b.Items)
                 {
-                    int top = y + edgeY + row.Ascent - FaceOf(i.What).Ascent;
+                    int before = GraphRoomBefore(i.What);
                     if (i.Value is not null)
-                        Place(i.Value, left, left + i.Width - GraphRoom(i.What), top);
+                        Place(i.Value, left + before, left + before + i.Width - GraphRoom(i.What), row);
                     else if (i.Name is not null)
-                        _labels.Add((i.Name.Label, i.What, i.Name.Color, left, top));
+                        _labels.Add((i.Name.Label, i.What, i.Name.Color, left, TopOf(i.What, row)));
                     else
-                        _status = new Point(left, top);
+                        _status = new Point(left, TopOf(i.What, row));
                     left += i.Width + spacing;
                 }
             }
@@ -580,7 +724,8 @@ internal sealed class Readout : IDisposable
     // ---- painting --------------------------------------------------------------------------
 
     /// <summary>Draws a frame setup's boxes, which go below the readings.</summary>
-    public void PaintBoxes(Graphics g, Point origin, bool minimal)
+    /// <param name="behind">What's behind the window, if the colors should be told apart from that.</param>
+    public void PaintBoxes(Graphics g, Point origin, bool minimal, Backdrop? behind = null)
     {
         if (_boxes.Count == 0)
             return;
@@ -589,35 +734,22 @@ internal sealed class Readout : IDisposable
         bool filled = _look[LookColor.GridFill] is not null;
         using var fill = new SolidBrush(Color.FromArgb(grid.Fill * 255 / 100, _look.InEffect(LookColor.GridFill, minimal)!.Value));
         using var line = new Pen(_look.InEffect(LookColor.GridLine, minimal)!.Value, Math.Max(1, grid.Line));
-        using var lineBrush = new SolidBrush(line.Color);
         foreach (var box in _boxes)
         {
             var area = new Rectangle(box.X + origin.X, box.Y + origin.Y, box.Width, box.Height);
             int corner = Math.Min(S(grid.Corner), Math.Min(area.Width, area.Height) / 2);
+            if (behind is not null && !filled)
+                line.Color = Backdrop.Readable(_look.InEffect(LookColor.GridLine, minimal)!.Value, behind.Behind(area), 3);
             if (corner == 0)
             {
                 if (filled)
                     g.FillRectangle(fill, area);
-                if (grid.Line > 0)
-                {
-                    // Four solid bars: sharp at any thickness.
-                    int t = grid.Line;
-                    g.FillRectangle(lineBrush, area.X, area.Y, area.Width, t);
-                    g.FillRectangle(lineBrush, area.X, area.Bottom - t, area.Width, t);
-                    g.FillRectangle(lineBrush, area.X, area.Y + t, t, area.Height - 2 * t);
-                    g.FillRectangle(lineBrush, area.Right - t, area.Y + t, t, area.Height - 2 * t);
-                }
+                Chrome.PaintFrame(g, area, grid.Line, line.Color, 0);
                 continue;
             }
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            float half = grid.Line / 2f, x = area.X + half, y = area.Y + half, w = area.Width - grid.Line - 1, h = area.Height - grid.Line - 1;
-            float d = Math.Max(1, 2 * corner - grid.Line);
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
-            path.AddArc(x, y, d, d, 180, 90);
-            path.AddArc(x + w - d, y, d, d, 270, 90);
-            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-            path.AddArc(x, y + h - d, d, d, 90, 90);
-            path.CloseFigure();
+            float half = grid.Line / 2f;
+            using var path = Chrome.Rounded(new RectangleF(area.X + half, area.Y + half, area.Width - grid.Line - 1, area.Height - grid.Line - 1), corner - half);
             if (filled)
                 g.FillPath(fill, path);
             if (grid.Line > 0)
@@ -627,40 +759,60 @@ internal sealed class Readout : IDisposable
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>
-    /// <param name="marked">The value the mouse is at: whose graph, and when it was.</param>
-    public void PaintGraphs(Graphics g, Point origin, GraphHistory history, Palette palette, bool minimal, (LookColor What, long Time)? marked)
+    public void PaintGraphs(Graphics g, Point origin, GraphHistory history, Palette palette, bool minimal, GraphMark? mark, Backdrop? behindWindow = null)
     {
-        Color cool = _look.InEffect(LookColor.GraphCool, minimal)!.Value, hot = _look.InEffect(LookColor.GraphHot, minimal)!.Value;
-        bool own = _look[LookColor.GraphCool] is not null || _look[LookColor.GraphHot] is not null;
+        var colors = _look.GraphColors(palette, minimal);
+        bool behind = Contents.Graphs.Place is GraphPlace.Behind or GraphPlace.Row;
         foreach (var (what, area) in _graphs)
         {
-            GraphPainter.Paint(g, new Rectangle(area.X + origin.X, area.Y + origin.Y, area.Width, area.Height), _look.Graphs, history, what, cool, hot, own,
-                marked is { } m && m.What == what ? m.Time : null, palette.Normal);
+            var place = new Rectangle(area.X + origin.X, area.Y + origin.Y, area.Width, area.Height);
+            GraphPainter.Paint(g, place, _look.Graphs, _look.GraphStyleOf(what), history, what, colors.Against(behindWindow?.Behind(place)), mark?.TimeOf(what), behind);
         }
     }
 
-    /// <summary>The graph at a point, relative to the readout's corner.</summary>
-    public (LookColor What, Rectangle Area)? GraphAt(Point p)
+    /// <summary>The graphs at a point, relative to the readout's corner.</summary>
+    public IReadOnlyList<(LookColor What, Rectangle Area)> GraphsAt(Point p) => _graphs.Where(graph => graph.Area.Contains(p)).ToList();
+
+    /// <summary>Whether a point is at the edge of a graph by which it can be made wider or taller.</summary>
+    public (bool Wider, bool Taller) GraphEdgeAt(Point p)
     {
-        foreach (var graph in _graphs)
+        int near = Math.Max(3, S(3));
+        bool wide = Contents.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.LeftSide or GraphPlace.RightSide;
+        bool tall = Contents.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.Top or GraphPlace.Bottom;
+        foreach (var (_, r) in _graphs)
         {
-            if (graph.Area.Contains(p))
-                return graph;
+            bool atRight = wide && Math.Abs(p.X - r.Right) <= near && p.Y >= r.Top - near && p.Y <= r.Bottom + near;
+            bool atBottom = tall && Math.Abs(p.Y - r.Bottom) <= near && p.X >= r.Left && p.X <= r.Right + near;
+            if (atRight || atBottom)
+                return (atRight, atBottom);
         }
-        return null;
+        return default;
     }
+
+    /// <summary>How tall the graphs are, px.</summary>
+    public int GraphHeight => _graphs.Count > 0 ? _graphs[0].Area.Height : 0;
+
+    /// <summary>
+    /// The color that keeps text apart from what's behind it: the background's, or if that's hardly
+    /// there black or white, as it would otherwise only color the text's edges.
+    /// </summary>
+    public static Color RimColor(Palette palette, double background) =>
+        background >= 0.5 ? palette.Background : Look.IsLight(palette.Background) ? Color.White : Palette.Dark.Background;
 
     /// <summary>
     /// Draws the readings with their top-left corner at <paramref name="origin"/>, without a
     /// background, in <paramref name="palette"/>'s colors and the user's own.
     /// </summary>
     /// <param name="background">How solid the background is, 0 to 1.</param>
-    public void Paint(Graphics g, Point origin, View v, Palette palette, double background = 1)
+    /// <param name="seeThrough">It's drawn where there's nothing to smooth the text against (see <see cref="LayeredSurface"/>).</param>
+    /// <param name="behind">What's behind the window, if the colors should be told apart from that.</param>
+    public void Paint(Graphics g, Point origin, View v, Palette palette, double background = 1, bool seeThrough = false, Backdrop? behind = null)
     {
         bool minimal = !Look.IsLight(palette.Background);
+        var rim = RimColor(palette, background);
 
         // Collected first: every outline goes below every text, also its neighbors'.
-        var texts = new List<(string Text, Font Font, Rectangle Area, Color Color, TextFormatFlags Flags, int Outline, Color OutlineColor, bool Edge)>();
+        var texts = new List<(string Text, Font Font, Rectangle Area, Color Color, TextFormatFlags Flags, int Outline, Color OutlineColor, bool Edge, Color Rim)>();
         void Draw(LookColor what, string text, int left, int right, int top, Color color, TextFormatFlags flags)
         {
             var font = FaceOf(what).Font;
@@ -673,16 +825,27 @@ internal sealed class Readout : IDisposable
             var colors = Look.IsReading(what) && _look[what] is null ? new[] { palette.Cool, palette.Warm, palette.Hot } : new[] { color };
             bool edge = width > 0 && colors.Any(c => Look.Contrast(c, outline) < 4);
             // With hardly any background the text can be over anything, also what's as light or dark
-            // as itself: some of the background's color goes around it.
+            // as itself: something dark (or light) goes around it.
             edge |= width == 0 && background < 0.5;
-            texts.Add((text, font, Rectangle.FromLTRB(origin.X + left, origin.Y + top, origin.X + right, origin.Y + top + font.Height), color, flags, width, outline, edge));
+            var area = Rectangle.FromLTRB(origin.X + left, origin.Y + top, origin.X + right, origin.Y + top + font.Height);
+            var ownRim = rim;
+            if (behind is not null)
+            {
+                var there = behind.Behind(area);
+                color = Backdrop.Readable(color, there);
+                ownRim = Backdrop.RimOf(color, there);
+                edge &= width == 0;
+                if (width > 0 && Look.Contrast(outline, color) < 4)
+                    outline = ownRim; // dark text in a dark outline
+            }
+            texts.Add((text, font, area, color, flags, width, outline, edge, ownRim));
         }
 
         if (_dividers.Count > 0)
         {
-            using var pen = new Pen(Color.FromArgb(0x60, palette.Peak));
-            foreach (int x in _dividers)
-                g.DrawLine(pen, origin.X + x, origin.Y, origin.X + x, origin.Y + Size.Height - 1);
+            using var brush = new SolidBrush(Color.FromArgb(0x60, behind is null ? palette.Peak : Backdrop.Readable(palette.Peak, behind.Average)));
+            foreach (var d in _dividers)
+                g.FillRectangle(brush, origin.X + d.X, origin.Y + d.Y, d.Width, d.Height);
         }
         foreach (var (text, what, color, x, y) in _labels)
             Draw(what, text, x, x + WidthOf(what, text), y, color(palette), Left);
@@ -692,9 +855,9 @@ internal sealed class Readout : IDisposable
             if (d.Text.Length > 0)
                 Draw(cell.What, d.Text, left, right, y, _look.ColorOf(cell.What, d.Tone, palette), _valueFlags);
         }
-        if (v.Status != Status.None && Contents.StatusMessage is string message && _status is Point at)
+        if (v.Status != Status.None && _message is not null && _status is Point at)
         {
-            Draw(StatusText, message, at.X, at.X + WidthOf(StatusText, message), at.Y,
+            Draw(StatusText, _message, at.X, at.X + WidthOf(StatusText, _message), at.Y,
                 _look.InEffect(StatusText, minimal) ?? palette.Normal, Left);
         }
 
@@ -703,15 +866,20 @@ internal sealed class Readout : IDisposable
             foreach (var t in texts)
             {
                 int d = Math.Max(1, t.Font.Height / 14) + t.Outline + (t.Edge ? 1 : 0);
-                TextRenderer.DrawText(g, t.Text, t.Font, new Rectangle(t.Area.X + d, t.Area.Y + d, t.Area.Width, t.Area.Height), Color.Black, t.Flags);
+                TextRenderer.DrawText(g, t.Text, t.Font, new Rectangle(t.Area.X + d, t.Area.Y + d, t.Area.Width, t.Area.Height), behind is null ? Color.Black : t.Rim, t.Flags);
             }
         }
         foreach (var t in texts.Where(t => t.Outline > 0))
             OutlinedText.DrawAround(g, t.Text, t.Font, t.Area, t.Flags, t.OutlineColor, t.Outline + (t.Edge ? 1 : 0));
         foreach (var t in texts.Where(t => t.Edge))
-            OutlinedText.DrawAround(g, t.Text, t.Font, t.Area, t.Flags, palette.Background, 1);
+            OutlinedText.DrawAround(g, t.Text, t.Font, t.Area, t.Flags, t.Rim, 1);
         foreach (var t in texts)
-            TextRenderer.DrawText(g, t.Text, t.Font, t.Area, t.Color, t.Flags);
+        {
+            if (seeThrough)
+                OutlinedText.Draw(g, t.Text, t.Font, t.Area, t.Flags, t.Color);
+            else
+                TextRenderer.DrawText(g, t.Text, t.Font, t.Area, t.Color, t.Flags);
+        }
     }
 
     private static readonly Look Plain = new();

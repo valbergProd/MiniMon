@@ -1,0 +1,166 @@
+using System.Globalization;
+
+namespace MiniMon;
+
+/// <summary>A part of MiniMon that can be released: into a window of its own, to place anywhere.</summary>
+internal enum ModuleId
+{
+    // a component with all its values
+    Gpu, Ram, Cpu,
+    // one value
+    GpuTemp, GpuLoad, GpuMemory, GpuFree, RamTemp, RamMemory, RamFree, CpuTemp, CpuLoad,
+    Top, Fps, Status,
+    // one value's graph
+    GraphGpuTemp, GraphGpuLoad, GraphGpuMemory, GraphRamTemp, GraphRamMemory, GraphCpuTemp, GraphCpuLoad,
+}
+
+/// <summary>Where a module is, from MiniMon's own top left corner, and its size; px.</summary>
+internal readonly record struct ModulePlace(int X, int Y, int Width, int Height)
+{
+    public string Save() => FormattableString.Invariant($"{X}|{Y}|{Width}|{Height}");
+
+    public static ModulePlace? Parse(string text)
+    {
+        var parts = text.Split('|');
+        var n = new int[4];
+        if (parts.Length != 4)
+            return null;
+        for (int i = 0; i < 4; i++)
+        {
+            if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out n[i]) || Math.Abs(n[i]) > 30_000)
+                return null;
+        }
+        return n[2] > 0 && n[3] > 0 ? new ModulePlace(n[0], n[1], n[2], n[3]) : null;
+    }
+}
+
+/// <summary>What the modules are made of.</summary>
+internal static class Modules
+{
+    public static bool IsComponent(ModuleId id) => id <= ModuleId.Cpu;
+
+    public static bool IsGraph(ModuleId id) => id >= ModuleId.GraphGpuTemp;
+
+    /// <summary>The module for something in Settings → Appearance, if it can be released.</summary>
+    public static ModuleId? Of(LookColor what) => what switch
+    {
+        LookColor.GpuLabel => ModuleId.Gpu,
+        LookColor.RamLabel => ModuleId.Ram,
+        LookColor.CpuLabel => ModuleId.Cpu,
+        LookColor.GpuTemp => ModuleId.GpuTemp,
+        LookColor.GpuLoad => ModuleId.GpuLoad,
+        LookColor.GpuMemory => ModuleId.GpuMemory,
+        LookColor.GpuFree => ModuleId.GpuFree,
+        LookColor.RamTemp => ModuleId.RamTemp,
+        LookColor.RamMemory => ModuleId.RamMemory,
+        LookColor.RamFree => ModuleId.RamFree,
+        LookColor.CpuTemp => ModuleId.CpuTemp,
+        LookColor.CpuLoad => ModuleId.CpuLoad,
+        LookColor.TopTemp => ModuleId.Top,
+        LookColor.Fps => ModuleId.Fps,
+        >= LookColor.StatusOptimal and <= LookColor.StatusWarning => ModuleId.Status,
+        _ => null,
+    };
+
+    /// <summary>The module for a value's graph. Memory used and free share one: free is used upside down.</summary>
+    public static ModuleId? GraphOf(LookColor value) => value switch
+    {
+        LookColor.GpuTemp => ModuleId.GraphGpuTemp,
+        LookColor.GpuLoad => ModuleId.GraphGpuLoad,
+        LookColor.GpuMemory or LookColor.GpuFree => ModuleId.GraphGpuMemory,
+        LookColor.RamTemp => ModuleId.GraphRamTemp,
+        LookColor.RamMemory or LookColor.RamFree => ModuleId.GraphRamMemory,
+        LookColor.CpuTemp => ModuleId.GraphCpuTemp,
+        LookColor.CpuLoad => ModuleId.GraphCpuLoad,
+        _ => null,
+    };
+
+    /// <summary>The value a graph module shows.</summary>
+    public static LookColor ValueOf(ModuleId graph) => graph switch
+    {
+        ModuleId.GraphGpuTemp => LookColor.GpuTemp,
+        ModuleId.GraphGpuLoad => LookColor.GpuLoad,
+        ModuleId.GraphGpuMemory => LookColor.GpuMemory,
+        ModuleId.GraphRamTemp => LookColor.RamTemp,
+        ModuleId.GraphRamMemory => LookColor.RamMemory,
+        ModuleId.GraphCpuTemp => LookColor.CpuTemp,
+        _ => LookColor.CpuLoad,
+    };
+
+    /// <summary>The component a value is one of, by its label.</summary>
+    public static LookColor ComponentOf(LookColor value) => value switch
+    {
+        <= LookColor.GpuFree => LookColor.GpuLabel,
+        <= LookColor.RamFree => LookColor.RamLabel,
+        _ => LookColor.CpuLabel,
+    };
+
+    /// <summary>What a value's graph is called: memory graphs always show how much is used.</summary>
+    public static string NameOf(LookColor value) => value switch
+    {
+        LookColor.GpuTemp => "GPU temperature",
+        LookColor.GpuLoad => "GPU load",
+        LookColor.GpuMemory or LookColor.GpuFree => "VRAM used",
+        LookColor.RamTemp => "RAM temperature",
+        LookColor.RamMemory or LookColor.RamFree => "RAM used",
+        LookColor.CpuTemp => "CPU temperature",
+        _ => "CPU load",
+    };
+
+    /// <summary>What a module shows, from left to right. One value has its component's name with it.</summary>
+    public static IReadOnlyList<GridItem> Shown(ModuleId id) => id switch
+    {
+        ModuleId.Gpu => new[] { GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree },
+        ModuleId.Ram => new[] { GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, GridItem.RamMemory, GridItem.RamFree },
+        ModuleId.Cpu => new[] { GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad },
+        ModuleId.GpuTemp => new[] { GridItem.GpuName, GridItem.GpuTemp },
+        ModuleId.GpuLoad => new[] { GridItem.GpuName, GridItem.GpuLoad },
+        ModuleId.GpuMemory => new[] { GridItem.GpuName, GridItem.GpuMemory },
+        ModuleId.GpuFree => new[] { GridItem.GpuName, GridItem.GpuFree },
+        ModuleId.RamTemp => new[] { GridItem.RamName, GridItem.RamTemp },
+        ModuleId.RamMemory => new[] { GridItem.RamName, GridItem.RamMemory },
+        ModuleId.RamFree => new[] { GridItem.RamName, GridItem.RamFree },
+        ModuleId.CpuTemp => new[] { GridItem.CpuName, GridItem.CpuTemp },
+        ModuleId.CpuLoad => new[] { GridItem.CpuName, GridItem.CpuLoad },
+        ModuleId.Top => new[] { GridItem.GpuName, GridItem.GpuTop, GridItem.RamName, GridItem.RamTop, GridItem.CpuName, GridItem.CpuTop },
+        ModuleId.Fps => new[] { GridItem.Fps },
+        ModuleId.Status => new[] { GridItem.Status },
+        _ => Array.Empty<GridItem>(),
+    };
+
+    /// <summary>What's no longer where it was when a module is released: what it shows, but one value leaves the name behind.</summary>
+    public static IEnumerable<GridItem> Taken(ModuleId id) =>
+        IsComponent(id) ? Shown(id) : Shown(id).Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName));
+
+    public static int Mask(IEnumerable<GridItem> items) => items.Aggregate(0, (mask, item) => mask | 1 << (int)item);
+
+    /// <summary>
+    /// Other ways than one line to arrange what a module shows, for a window that isn't long and low:
+    /// rows separated by "/", boxes by "|" (see <see cref="FrameSetup.Use"/>).
+    /// </summary>
+    public static IEnumerable<string> Arrangements(ModuleId id, Func<GridItem, bool> isShown)
+    {
+        if (id == ModuleId.Top)
+            return new[] { "GpuName|GpuTop/RamName|RamTop/CpuName|CpuTop", "GpuName|RamName|CpuName/GpuTop|RamTop|CpuTop" };
+        // A name, and the values; the top temperature goes with the temperature.
+        var shown = Shown(id).Where(isShown).ToList();
+        if (shown.Count < 2)
+            return Array.Empty<string>();
+        var values = new List<string>();
+        foreach (var item in shown.Skip(1))
+        {
+            if (item is GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop && values.Count > 0)
+                values[^1] += $",{item}";
+            else
+                values.Add(item.ToString());
+        }
+        var below = $"{shown[0]}/{string.Join('/', values)}"; // each below the last
+        if (values.Count == 1)
+            return new[] { below };
+        var row = $"{values.Count}:{shown[0]}/{string.Join('|', values)}"; // the values below the name
+        if (values.Count == 2)
+            return new[] { below, row };
+        var pairs = values.Chunk(2).Select(pair => pair.Length == 2 ? $"{pair[0]}|{pair[1]}" : $"2:{pair[0]}");
+        return new[] { below, row, $"2:{shown[0]}/{string.Join('/', pairs)}" };
+    }
+}

@@ -17,9 +17,13 @@ internal sealed class LayeredSurface : IDisposable
     private float[] _a = Array.Empty<float>(), _r = Array.Empty<float>(), _g = Array.Empty<float>(), _b = Array.Empty<float>();
     private IntPtr _dc, _dib, _previous, _bits;
 
-    /// <param name="cornerRadius">Rounds the corners; 0 leaves them square.</param>
+    /// <summary>Which pixels a layer has drawn something in, row by row; the others show what's behind the window.</summary>
+    public bool[] Drawn { get; private set; } = Array.Empty<bool>();
+
+    /// <param name="area">Where the background is in the window; outside it there's only what the layers draw.</param>
+    /// <param name="cornerRadius">Rounds the background's corners; 0 leaves them square.</param>
     /// <param name="layers">From the bottom up. Each is drawn twice, and mustn't clear the background.</param>
-    public void Show(IntPtr window, Size size, Color background, double backgroundOpacity, int cornerRadius, params (double Opacity, Action<Graphics> Paint)[] layers)
+    public void Show(IntPtr window, Size size, Rectangle area, Color background, double backgroundOpacity, int cornerRadius, params (double Opacity, Action<Graphics> Paint)[] layers)
     {
         if (size.Width <= 0 || size.Height <= 0)
             return;
@@ -28,12 +32,38 @@ internal sealed class LayeredSurface : IDisposable
 
         // Premultiplied, as Windows wants it. The background is never quite gone: a pixel with alpha 0
         // lets the mouse through, and the window must stay draggable.
-        float ba = Math.Max((float)backgroundOpacity, 1.01f / 255);
-        Array.Fill(_a, 255 * ba);
-        Array.Fill(_r, background.R * ba);
-        Array.Fill(_g, background.G * ba);
-        Array.Fill(_b, background.B * ba);
+        const float least = 1.01f / 255;
+        float full = Math.Max((float)backgroundOpacity, least);
+        void Fill(float opacity, int start, int count)
+        {
+            Array.Fill(_a, 255 * opacity, start, count);
+            Array.Fill(_r, background.R * opacity, start, count);
+            Array.Fill(_g, background.G * opacity, start, count);
+            Array.Fill(_b, background.B * opacity, start, count);
+        }
+        Fill(least, 0, _a.Length);
+        area.Intersect(new Rectangle(Point.Empty, size));
+        for (int y = area.Top; y < area.Bottom; y++)
+            Fill(full, y * size.Width + area.Left, area.Width);
+        int radius = Math.Min(cornerRadius, Math.Min(area.Width, area.Height) / 2);
+        for (int y = 0; y < radius; y++)
+        {
+            for (int x = 0; x < radius; x++)
+            {
+                double dx = radius - x - 0.5, dy = radius - y - 0.5;
+                float inside = (float)Math.Clamp(radius - Math.Sqrt(dx * dx + dy * dy) + 0.5, 0, 1);
+                if (inside >= 1)
+                    continue;
+                float opacity = least + (full - least) * inside;
+                foreach (int row in new[] { area.Top + y, area.Bottom - 1 - y })
+                {
+                    Fill(opacity, row * size.Width + area.Left + x, 1);
+                    Fill(opacity, row * size.Width + area.Right - 1 - x, 1);
+                }
+            }
+        }
 
+        Array.Clear(Drawn);
         foreach (var (opacity, paint) in layers)
         {
             float o = (float)opacity;
@@ -47,6 +77,7 @@ internal sealed class LayeredSurface : IDisposable
                 if (see >= 765)
                     continue;
                 float covers = (1 - Math.Max(see, 0) / 765f) * o, through = 1 - covers;
+                Drawn[i] |= covers > 0.02f;
                 _a[i] = 255 * covers + _a[i] * through;
                 _r[i] = kr * o + _r[i] * through;
                 _g[i] = kg * o + _g[i] * through;
@@ -55,8 +86,6 @@ internal sealed class LayeredSurface : IDisposable
         }
         for (int i = 0; i < _black.Length; i++)
             _black[i] = Pack(_a[i], _r[i], _g[i], _b[i]);
-        if (cornerRadius > 0)
-            RoundCorners(cornerRadius);
 
         Marshal.Copy(_black, 0, _bits, _black.Length);
         var screen = GetDC(IntPtr.Zero);
@@ -90,27 +119,6 @@ internal sealed class LayeredSurface : IDisposable
         bitmap.UnlockBits(data);
     }
 
-    private void RoundCorners(int radius)
-    {
-        int w = _size.Width, h = _size.Height;
-        radius = Math.Min(radius, Math.Min(w, h) / 2);
-        for (int y = 0; y < radius; y++)
-        {
-            for (int x = 0; x < radius; x++)
-            {
-                double dx = radius - x - 0.5, dy = radius - y - 0.5;
-                double inside = Math.Clamp(radius - Math.Sqrt(dx * dx + dy * dy) + 0.5, 0, 1);
-                if (inside >= 1)
-                    continue;
-                foreach (int i in new[] { y * w + x, y * w + w - 1 - x, (h - 1 - y) * w + x, (h - 1 - y) * w + w - 1 - x })
-                {
-                    int p = _black[i];
-                    _black[i] = Pack(((p >> 24) & 0xFF) * inside, ((p >> 16) & 0xFF) * inside, ((p >> 8) & 0xFF) * inside, (p & 0xFF) * inside);
-                }
-            }
-        }
-    }
-
     private void Allocate(Size size)
     {
         Free();
@@ -119,6 +127,7 @@ internal sealed class LayeredSurface : IDisposable
         _onWhite = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppRgb);
         _black = new int[size.Width * size.Height];
         _white = new int[size.Width * size.Height];
+        Drawn = new bool[_black.Length];
         _a = new float[_black.Length];
         _r = new float[_black.Length];
         _g = new float[_black.Length];

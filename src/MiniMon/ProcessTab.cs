@@ -17,6 +17,7 @@ internal sealed class ProcessTab : Form
 
     private readonly float _scale;
     private bool _up;
+    private bool _open;
     private bool _hot;
     private bool _minimal = true;
     private Color? _color; // the user's own
@@ -62,12 +63,13 @@ internal sealed class ProcessTab : Form
         }
     }
 
-    /// <summary>Whether the arrow points up instead of down, and which design to draw in.</summary>
-    public void SetState(bool up, bool minimal)
+    /// <summary>Whether the arrow points up instead of down, whether the list is open, and which design to draw in.</summary>
+    public void SetState(bool up, bool open, bool minimal)
     {
-        if (up == _up && minimal == _minimal)
+        if (up == _up && open == _open && minimal == _minimal)
             return;
         _up = up;
+        _open = open;
         _minimal = minimal;
         Render();
     }
@@ -212,6 +214,98 @@ internal sealed class ProcessTab : Form
                 foreach (float x in new[] { r.Left, mid - dot / 2, r.Right - dot })
                     g.FillEllipse(brush, x, r.Top + (r.Height - dot) / 2, dot, dot);
                 break;
+            case ArrowType.Arrow:
+            {
+                float head = Math.Min(r.Width, r.Height * 1.8f) / 2, neck = r.Top + r.Height * 0.42f, shaft = Math.Max(1, head * 0.36f);
+                Fill(new(mid - shaft, r.Top), new(mid + shaft, r.Top), new(mid + shaft, neck), new(mid + head, neck), new(mid, r.Bottom), new(mid - head, neck), new(mid - shaft, neck));
+                break;
+            }
+            case ArrowType.TripleChevron:
+                for (int i = 0; i < 3; i++)
+                    Stroke(Math.Max(1.1f, r.Height * 0.14f), r.Top + r.Height * 0.25f * i, r.Top + r.Height * (0.5f + 0.25f * i), closed: false);
+                break;
+            case ArrowType.Rounded:
+            {
+                float bend = Math.Min(r.Height * 0.5f, 6 * _scale), half = bend / 2;
+                using var soft = new Pen(color, bend) { LineJoin = LineJoin.Round };
+                var corners = new PointF[] { new(r.Left + bend, r.Top + half), new(r.Right - bend, r.Top + half), new(mid, r.Bottom - half) };
+                g.DrawPolygon(soft, corners);
+                g.FillPolygon(brush, corners);
+                break;
+            }
+            case ArrowType.Arc:
+            {
+                float wide = Math.Max(1.5f, r.Height * 0.28f), half = wide / 2;
+                using var pen = new Pen(color, wide) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                float low = r.Bottom + (r.Bottom - r.Top) / 3 - half; // a curve doesn't reach its control points
+                g.DrawBezier(pen, r.Left + half, r.Top + half, r.Left + r.Width * 0.3f, low, r.Right - r.Width * 0.3f, low, r.Right - half, r.Top + half);
+                break;
+            }
+            case ArrowType.Wave:
+            {
+                float wide = Math.Max(1.3f, r.Height * 0.24f), tall = (r.Height - wide) / 2;
+                int swings = Math.Max(2, (int)(r.Width / (r.Height * 3)));
+                using var pen = new Pen(color, wide) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                var points = Enumerable.Range(0, 41).Select(i => new PointF(r.Left + wide / 2 + (r.Width - wide) * i / 40, r.Top + r.Height / 2 + tall * (float)Math.Sin(2 * Math.PI * swings * i / 40))).ToArray();
+                g.DrawLines(pen, points);
+                break;
+            }
+            case ArrowType.Bracket:
+            {
+                float wide = Math.Max(1.2f, r.Height * 0.25f), half = wide / 2;
+                using var pen = new Pen(color, wide) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                g.DrawLines(pen, new PointF[] { new(r.Left + half, r.Top + half), new(r.Left + half + r.Height * 0.4f, r.Bottom - half), new(r.Right - half - r.Height * 0.4f, r.Bottom - half), new(r.Right - half, r.Top + half) });
+                break;
+            }
+            case ArrowType.TwoLines:
+                Pill(new RectangleF(r.Left, r.Top, r.Width, r.Height * 0.36f));
+                Pill(new RectangleF(r.Left + r.Width * 0.2f, r.Top + r.Height * 0.64f, r.Width * 0.6f, r.Height * 0.36f));
+                break;
+            case ArrowType.Diamond:
+                Fill(new(r.Left, r.Top + r.Height / 2), new(mid, r.Top), new(r.Right, r.Top + r.Height / 2), new(mid, r.Bottom));
+                break;
+            case ArrowType.Star:
+            {
+                float radius = Math.Min(r.Height, r.Width) / 2, cy = r.Top + r.Height / 2;
+                Fill(Enumerable.Range(0, 10).Select(i =>
+                {
+                    double angle = Math.PI / 2 + Math.PI * i / 5;
+                    float reach = i % 2 == 0 ? radius : radius * 0.42f;
+                    return new PointF(mid + reach * (float)Math.Cos(angle), cy + reach * (float)Math.Sin(angle));
+                }).ToArray());
+                break;
+            }
+            case ArrowType.Heart:
+            {
+                float size = Math.Min(r.Height, r.Width), left = mid - size / 2, top = r.Top + (r.Height - size) / 2;
+                using var heart = new GraphicsPath();
+                heart.AddBezier(mid, top + size, left - size * 0.35f, top + size * 0.45f, left + size * 0.15f, top - size * 0.3f, mid, top + size * 0.28f);
+                heart.AddBezier(mid, top + size * 0.28f, left + size * 0.85f, top - size * 0.3f, left + size * 1.35f, top + size * 0.45f, mid, top + size);
+                g.FillPath(brush, heart);
+                break;
+            }
+            case ArrowType.PlusMinus:
+            {
+                float size = Math.Min(r.Height, r.Width), bar = Math.Max(1.5f, size * 0.24f), cy = r.Top + r.Height / 2;
+                Pill(new RectangleF(mid - size / 2, cy - bar / 2, size, bar));
+                if (!_open)
+                    g.FillRectangle(brush, mid - bar / 2, cy - size / 2, bar, size);
+                break;
+            }
+            case ArrowType.Lightning:
+            {
+                float wide = Math.Min(r.Width, r.Height * 0.8f), left = mid - wide / 2;
+                Fill(new(left + wide * 0.35f, r.Top), new(left + wide * 0.9f, r.Top), new(left + wide * 0.62f, r.Top + r.Height * 0.4f), new(left + wide, r.Top + r.Height * 0.4f), new(left + wide * 0.3f, r.Bottom), new(left + wide * 0.45f, r.Top + r.Height * 0.55f), new(left, r.Top + r.Height * 0.55f));
+                break;
+            }
+            case ArrowType.CatEars:
+            {
+                float ear = Math.Min(r.Width * 0.34f, r.Height * 1.5f);
+                Fill(new(r.Left, r.Top), new(r.Left + ear, r.Top), new(r.Left + ear * 0.3f, r.Bottom));
+                Fill(new(r.Right, r.Top), new(r.Right - ear, r.Top), new(r.Right - ear * 0.3f, r.Bottom));
+                g.FillRectangle(brush, r.Left, r.Top, r.Width, Math.Max(1, r.Height * 0.16f));
+                break;
+            }
             default:
                 Fill(new(r.Left, r.Top), new(r.Right, r.Top), new(mid, r.Bottom));
                 break;

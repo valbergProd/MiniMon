@@ -74,6 +74,39 @@ internal sealed class AppSettings
     /// <summary>Temperatures in °F instead of °C. Stored as "Fahrenheit".</summary>
     public bool Fahrenheit { get; set; }
 
+    /// <summary>The profile in use, if any: Save in Appearance saves to it. Stored as "Profile".</summary>
+    public string? Profile { get; set; }
+
+    /// <summary>Modules click into place next to each other and MiniMon. On by default. Stored as "SnapModules".</summary>
+    public bool SnapModules { get; set; } = true;
+
+    /// <summary>A module that's dropped comes to rest like a thing with some weight. On by default. Stored as "ModulePhysics".</summary>
+    public bool ModulePhysics { get; set; } = true;
+
+    /// <summary>Where log files go, if the user has chosen. Stored as "LogFolder".</summary>
+    public string? LogFolder { get; set; }
+
+    /// <summary>The icon in the notification area: whether it's always there, whether it shows the highest load instead of temperature, and whether it's all there is now.</summary>
+    public bool TrayIcon { get; set; }
+    public bool TrayShowsLoad { get; set; }
+    public bool InTray { get; set; }
+
+    /// <summary>Game sessions: the programs (file names) to record, and whether to. Stored as "RecordGames" and "Games".</summary>
+    public bool RecordGames { get; set; } = true;
+    public List<string> Games { get; } = new();
+
+    /// <summary>Sound alerts: whether there are any, how loud (percent), and whether one that a component is too hot is repeated.</summary>
+    public bool SoundsOn { get; set; } = true;
+    public int SoundVolume { get; set; } = 70;
+    public bool SoundRepeat { get; set; }
+
+    private readonly Dictionary<Alert, AlertSound> _sounds = new();
+
+    /// <summary>What to play for an alert. Stored as "Sound.Gpu" and so on.</summary>
+    public AlertSound SoundOf(Alert alert) => _sounds.TryGetValue(alert, out var sound) ? sound : AlertSound.DefaultOf(alert);
+
+    public void SetSound(Alert alert, AlertSound sound) => _sounds[alert] = sound;
+
     private static string FilePath => PathFor("MiniMon");
 
     /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
@@ -126,6 +159,23 @@ internal sealed class AppSettings
                     case var look when look.StartsWith("Color.", StringComparison.Ordinal) || look.StartsWith("Look.", StringComparison.Ordinal) || look.StartsWith("Text.", StringComparison.Ordinal):
                         settings.Look.Load(look, parts[1]); break;
                     case "GpuName" when parts[1].Length > 0: settings.GpuName = parts[1]; break;
+                    case "Profile" when parts[1].Length > 0: settings.Profile = parts[1]; break;
+                    case "ModulePhysics" when bool.TryParse(parts[1], out var mp): settings.ModulePhysics = mp; break;
+                    case "LogFolder" when parts[1].Length > 0: settings.LogFolder = parts[1]; break;
+                    case "TrayIcon" when bool.TryParse(parts[1], out var ti): settings.TrayIcon = ti; break;
+                    case "TrayShowsLoad" when bool.TryParse(parts[1], out var tl): settings.TrayShowsLoad = tl; break;
+                    case "InTray" when bool.TryParse(parts[1], out var it): settings.InTray = it; break;
+                    case "RecordGames" when bool.TryParse(parts[1], out var rg): settings.RecordGames = rg; break;
+                    case "Games": settings.Games.AddRange(parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries)); break;
+                    case "Sounds" when bool.TryParse(parts[1], out var so): settings.SoundsOn = so; break;
+                    case "SoundVolume" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sv): settings.SoundVolume = Math.Clamp(sv, 0, 100); break;
+                    case "SoundRepeat" when bool.TryParse(parts[1], out var sr): settings.SoundRepeat = sr; break;
+                    case var sound when sound.StartsWith("Sound.", StringComparison.Ordinal) && Enum.TryParse<Alert>(sound[6..], out var alert) && Enum.IsDefined(alert):
+                        // The temperature it's above, and the sound (a file name may have anything in it).
+                        if (parts[1].Split('|', 2) is [var above, var which] && int.TryParse(above, NumberStyles.Integer, CultureInfo.InvariantCulture, out int limit))
+                            settings.SetSound(alert, new AlertSound(which, Math.Clamp(limit, AlertSound.Lowest, AlertSound.Highest)));
+                        break;
+                    case "SnapModules" when bool.TryParse(parts[1], out var sm): settings.SnapModules = sm; break;
                     case "Fahrenheit" when bool.TryParse(parts[1], out var fh): settings.Fahrenheit = fh; break;
                     case "FpsOverlay" when Enum.TryParse<FpsCorner>(parts[1], ignoreCase: true, out var fo): settings.FpsOverlay = fo; break;
                 }
@@ -175,9 +225,27 @@ internal sealed class AppSettings
             lines.Add($"ShowFps={ShowFps}");
             lines.Add($"FpsOverlay={FpsOverlay}");
             lines.Add($"Fahrenheit={Fahrenheit}");
+            lines.Add($"SnapModules={SnapModules}");
+            lines.Add($"ModulePhysics={ModulePhysics}");
+            if (LogFolder is not null)
+                lines.Add($"LogFolder={LogFolder}");
+            lines.Add($"TrayIcon={TrayIcon}");
+            lines.Add($"TrayShowsLoad={TrayShowsLoad}");
+            lines.Add($"InTray={InTray}");
+            lines.Add($"RecordGames={RecordGames}");
+            if (Games.Count > 0)
+                lines.Add($"Games={string.Join('|', Games)}");
+            lines.Add($"Sounds={SoundsOn}");
+            lines.Add(FormattableString.Invariant($"SoundVolume={SoundVolume}"));
+            lines.Add($"SoundRepeat={SoundRepeat}");
+            foreach (var (alert, sound) in _sounds.OrderBy(s => s.Key))
+                lines.Add(FormattableString.Invariant($"Sound.{alert}={sound.Above}|{sound.Sound}"));
+            if (Profile is not null)
+                lines.Add($"Profile={Profile}");
             if (GpuName is not null)
                 lines.Add($"GpuName={GpuName}");
             lines.AddRange(Look.Save());
+            lines.AddRange(Look.SavePlaces());
             File.WriteAllLines(FilePath, lines);
         }
         catch

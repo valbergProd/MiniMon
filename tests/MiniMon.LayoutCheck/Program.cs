@@ -140,6 +140,89 @@ foreach (var left in new[] { reading, Reading.All & ~reading })
 }
 Console.WriteLine($"hidden readings: {combinations} combinations checked");
 
+// Modules: what's released is gone from the rest, and what's left is all there.
+void Check(string what, bool pass)
+{
+    ok &= pass;
+    if (!pass)
+        Console.WriteLine($"  {what}: FAILED");
+}
+foreach (var id in Enum.GetValues<ModuleId>().Where(id => !Modules.IsGraph(id)))
+{
+    using var module = new Readout(1, true, Contents.Everything with { Without = ~Modules.Mask(Modules.Shown(id)) });
+    using var rest = new Readout(1, true, Contents.Everything with { Without = Modules.Mask(Modules.Taken(id)) });
+    using var all = new Readout(1, true, Contents.Everything);
+    Check($"{id} as a module", !module.IsEmpty && module.Size.Width < all.Size.Width);
+    Check($"MiniMon without {id}", !rest.IsEmpty && rest.Size.Width < all.Size.Width);
+}
+using (var nothing = new Readout(1, true, Contents.Everything with { Without = -1 }))
+    Check("MiniMon with everything released", nothing.IsEmpty && nothing.Size == new Size(1, 1));
+
+// Snapping: the last bit, edge to edge and in line; not from further away; and what's attached to what.
+var still = new Rectangle(100, 100, 200, 30);
+Check("snaps below and in line", Snapping.Move(new Rectangle(106, 136, 80, 20), new[] { still }, 10) == new Rectangle(100, 130, 80, 20));
+Check("snaps to the right and in line", Snapping.Move(new Rectangle(293, 104, 80, 20), new[] { still }, 10) == new Rectangle(300, 105, 80, 20) // centered is nearest
+    || Snapping.Move(new Rectangle(293, 104, 80, 20), new[] { still }, 10) == new Rectangle(300, 100, 80, 20));
+Check("leaves what's far away", Snapping.Move(new Rectangle(400, 300, 80, 20), new[] { still }, 10) == new Rectangle(400, 300, 80, 20));
+Check("snaps an edge", Snapping.Resize(new Rectangle(100, 130, 194, 20), false, false, true, false, new[] { still }, 10) == new Rectangle(100, 130, 200, 20));
+var hanging = new[] { ("below", new Rectangle(100, 130, 80, 20)), ("below that", new Rectangle(100, 150, 80, 20)), ("apart", new Rectangle(500, 130, 80, 20)) };
+Check("finds what's attached", Snapping.AttachedTo(still, hanging).Select(a => a.Window).SequenceEqual(new[] { "below", "below that" }));
+Check("moves it along", Snapping.Along(Side.Bottom, still, new Rectangle(100, 100, 200, 218)) == new Size(0, 188));
+
+// Every graph style draws, at every size, whatever there is to draw.
+foreach (bool some in new[] { false, true })
+{
+    var history = new GraphHistory();
+    if (some)
+        history.Add(longest);
+    using var bmp = new Bitmap(220, 120);
+    using var g = Graphics.FromImage(bmp);
+    foreach (var style in Enum.GetValues<GraphStyle>())
+    foreach (var size in new[] { new Size(4, 4), new Size(16, 8), new Size(48, 14), new Size(14, 60), new Size(200, 100) })
+        GraphPainter.Paint(g, new Rectangle(new Point(2, 2), size), GraphLook.Default, style, history, LookColor.GpuLoad, new GraphColors(Color.Aqua, Color.Red, false, Color.White), history.Latest);
+}
+Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<GraphStyle>().Length);
+
+// Formats: no value is written wider than there's room for.
+foreach (var what in Enum.GetValues<LookColor>())
+for (int format = 0; format < ValueFormat.Examples(what).Length; format++)
+{
+    string widest = ValueFormat.Widest(what, format, largeMemory: false);
+    foreach (bool fahrenheit in new[] { false, true })
+    {
+        View.Fahrenheit = fahrenheit;
+        View.Formats = new Dictionary<LookColor, int> { [what] = format };
+        for (int n = 0; n <= 100; n++)
+        {
+            float part = n + 0.44f > 100 ? 100 : n + 0.44f;
+            var v = View.From(new Readings(part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part), new Peaks(part, part, part)) with { Fps = View.FpsOf(n * 9.98f) };
+            string text = (what switch
+            {
+                LookColor.GpuTemp => v.GpuTemp, LookColor.GpuLoad => v.GpuLoad, LookColor.GpuMemory => v.GpuMemory, LookColor.GpuFree => v.GpuFree,
+                LookColor.RamTemp => v.RamTemp, LookColor.RamMemory => v.RamMemory, LookColor.RamFree => v.RamFree,
+                LookColor.CpuTemp => v.CpuTemp, LookColor.CpuLoad => v.CpuLoad, LookColor.TopTemp => v.GpuPeak, _ => v.Fps,
+            }).Text;
+            if (text.Length == 0 || text.Length > widest.Length)
+            {
+                Check($"{what} written as \"{text}\", but there's room for \"{widest}\"", false);
+                break;
+            }
+        }
+    }
+}
+View.Fahrenheit = false;
+View.Formats = new Dictionary<LookColor, int>();
+
+// Colors that adapt: readable over anything, and unchanged where they already are.
+foreach (var text in new[] { Palette.Dark.Cool, Palette.Dark.Warm, Palette.Dark.Hot, Palette.Dark.Gpu })
+for (int gray = 0; gray < 256; gray += 5)
+{
+    var behind = Color.FromArgb(gray, gray, gray);
+    var adapted = Backdrop.Readable(text, behind);
+    Check($"{Look.ToHex(text)} over {Look.ToHex(behind)} became {Look.ToHex(adapted)}", Look.Contrast(adapted, behind) >= Math.Max(3, Math.Min(Look.Contrast(text, behind), 5.5)));
+}
+Console.WriteLine("modules, snapping, graphs, formats and adapting colors checked");
+
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;
 
