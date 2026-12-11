@@ -6,7 +6,25 @@ A tiny, **highly customizable** hardware monitor for Windows. It shows temperatu
 
 **[Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe)** · free, one file, nothing to install
 
+![MiniMon with the process list open](docs/processes.png)
+
 ![Six ways MiniMon can look](docs/looks.png)
+
+## New in 1.5.0
+
+- **Modules:** pull any number or graph out of MiniMon, resize it, and snap it to the others. [More](#take-it-apart)
+- **Graphs:** 21 new styles (25 in all) in ten positions, and you can resize them by dragging. [More](#graphs)
+- **Adaptive contrast:** text and frame get lighter or darker by what's behind a see-through window.
+- **Sound alerts** when something gets too hot or the status message changes, with your own sounds if you like.
+- **Game sessions:** FPS, temperatures and playing time for each time you play, to compare settings and drivers.
+- **Logging:** the readings in a table that opens in Excel.
+- **Tray:** shrink MiniMon to an icon by the clock, colored by the highest temperature or load.
+- **Numbers your way:** *68.4°C*, *68°* or *68 C*; *16.2 / 32 GB* or just *51%*.
+- **Module physics:** modules glide and bounce a little when you drop them.
+- **13 new arrows** (21 in all), from stars and hearts to lightning and cat ears.
+- **Pixel by pixel:** move the gear, and make the background and the frame larger or smaller on each side.
+- **Profiles:** MiniMon remembers the one you use, and **Save** saves to it.
+- **100% transparency** now leaves nothing but the text.
 
 ## Make it yours
 
@@ -16,10 +34,8 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 
 - **Colors:** every number, name and background, or a ready-made theme.
 - **Text:** font, size, bold, italics and outline, for all text or just one number.
-- **Transparency:** from solid to nothing but the text.
-- **Frame setup:** put the text in a grid of boxes, arranged your way.
-- **Graphs:** lines, steps, bars or filled areas of the last 30 seconds to 10 minutes.
-- **Names:** show *RTX 4090* instead of *GPU*, or write your own.
+- **Names and numbers:** show *RTX 4090* instead of *GPU*, and choose how each value is written.
+- **Transparency:** from solid to nothing but the text, which can adapt to what's behind it.
 - **Status message:** one line that sums up how your PC is doing, in your own words.
 - **Arrow, gear and frame:** other shapes, sizes and colors.
 - **Show less:** hide any reading you don't need.
@@ -29,11 +45,34 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 
 <br clear="right">
 
+### Take it apart
+
+Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other, and those attached to MiniMon follow it. Right-click one to put it back.
+
+![MiniMon with a number, three graphs and the status message released and snapped together](docs/modules.png)
+
+### Graphs
+
+Small graphs of the latest values, beside, above, below or behind the numbers, along an edge of the window, or on their own. Hold the mouse over one to see the value and the time.
+
+![All 25 graph styles](docs/graphs.png)
+
 ### Arrange it in boxes
 
 **Frame setup → Edit boxes…** is where you build your own grid: choose the rows and columns, click a box to pick what's in it, and drag boxes to swap them.
 
 <img src="docs/frame-setup.png" width="560" alt="The Frame setup window">
+
+## What else it does
+
+- **Processes:** the thin arrow opens a list of running apps with their CPU and memory use. Right-click one to end it.
+- **FPS:** the frame rate of the game in front, in MiniMon or in a corner of the game.
+- **Game sessions:** a summary of each time you play a game you've chosen, and what changed between two of them.
+- **Overheat warning:** a component above 90 °C is shown in large red numbers.
+- **Sound alerts:** a sound of your choice for each component and each status message.
+- **Top temperatures:** the highest of the last 3 to 24 hours.
+- **Logging:** the readings every 5 seconds, in a file for Excel.
+- **Tray:** out of the way, with the numbers a hover away.
 
 ## Get started
 
@@ -44,15 +83,6 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 Drag the window to move it, and drag its edges to resize it; the text follows. All settings are behind the ⚙, or right-click anywhere.
 
 CPU and RAM temperatures need [one more step](#cpu-and-ram-temperatures). Everything else works right away.
-
-## What else it does
-
-- **Processes:** the thin arrow opens a list of running apps with their CPU and memory use. Right-click one to end it.
-- **FPS:** the frame rate of the game in front, in MiniMon or in a corner of the game.
-- **Overheat warning:** a component above 90 °C is shown in large red numbers.
-- **Top temperatures:** the highest of the last 3 to 24 hours.
-
-![MiniMon with the process list open](docs/processes.png)
 
 ## CPU and RAM temperatures
 
@@ -113,17 +143,40 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Colors:** every reading, the GPU, RAM and CPU names, top temperatures, FPS, the status messages, background, text outline, frame, the arrow, and the gear. A reading is colored automatically by its value unless you give it a color of its own.
 - **Automatic colors:** the low, medium and high colors, and the limits between them.
 - **All text:** font, size (50–200%; the window grows or shrinks with it), bold, shadow, and an outline of 1–3 px. With the background see-through, an outline keeps the text readable over anything.
-- **Window:** a frame of 1–5 px, and rounded corners.
+- **Window:** a frame of 1–5 px, and rounded corners. The background and the frame can each be made larger or smaller on every side, by the pixel (Minimal design).
 - **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
-- **Arrow:** eight types (triangle, hollow triangle, chevron, double chevron, tab, line, dots or dot), and any width and height.
-- **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot), and its size.
-- **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off.
+- **Adapt text and frame to what's behind the window**, under **Background**: with a see-through background, MiniMon looks at what's behind it about once a second, and makes its text, frame, arrow and gear lighter or darker so they can be told apart from it. It only looks at the colors; nothing of your screen is saved.
+- **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
+- **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot), its size, and where it is, by the pixel.
+- **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
-- **Graphs:** small graphs of the latest values, beside or behind the numbers. Off by default. Choose a style (smooth line, step, bars or filled area), how far back they go (30 seconds, 2 minutes or 10 minutes), which readings have one, and their size and opacity. Their color goes from cool to hot with the value. Hold the mouse over a graph to see the value and the time.
-- **Profiles:** **Save profile** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
+- **Graphs and modules:** see [below](#graphs-and-modules).
+- **Profiles:** **Save profile** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. While one is in use, **Save** saves to it. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
 - **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
 - **Themes:** ready-made looks to start from. **Reset all** brings back the standard look, with a solid background.
+
+</details>
+
+<a id="graphs-and-modules"></a>
+<details>
+<summary><b>Graphs and modules</b></summary>
+
+Graphs are off by default. Turn them on under **Graphs** in **Appearance…**:
+
+- **Where:** right of, left of, above, below or behind the number, behind the whole row, along the top or bottom of the window, or at its left or right side.
+- **Style:** smooth line, step, bars, filled area, neon glow, LED equalizer, dot matrix, sound wave, heat strip, horizon, oscilloscope, heartbeat, lollipops, candlesticks, mountain ridges, radar clock, night skyline, flames, digital rain, ring gauge, speedometer, liquid tank, thermometer, LED meter or waffle. Each reading can have a style of its own.
+- **Which readings** have one, how far back they go (30 seconds, 2 minutes or 10 minutes), their size, line and opacity. Drag a graph's right or bottom edge to resize it.
+- **Color:** from cool to hot with the value, or all in one color.
+- Hold the mouse over a graph to see whose it is, the value and the time.
+
+A module is a part of MiniMon in a window of its own:
+
+- **Release** one on a reading's page in **Appearance…**: the number (**Release the number**), its graph (**Release its graph**) or the whole component (**Release all of GPU**, and so on).
+- Drag it anywhere, and resize it at its edges: the text follows, in one line or several.
+- With **Snappy modules** on, modules click into place next to each other and to MiniMon. Those attached to MiniMon follow it when it's moved.
+- With **Module physics** on, they come to rest with a little glide or bounce when you drop them.
+- Right-click one to put it back, or to put them all back.
 
 </details>
 
@@ -134,13 +187,69 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Top temp:** shows or hides the "(…°C top)" values, and their period: last 24h, 12h, 6h or 3h.
 - **Temperature unit:** °C (the default) or °F. The color limits are always in °C.
 - **Status message:** sums up how the PC is doing in one line. Off by default.
+- **Sound alerts…:** a sound when a component gets too hot, and for each status message. Off until you choose a sound.
 - **Process list:** shows or removes the process list and its arrow. On by default (the list starts closed).
 - **Show FPS:** the frame rate of the app in front, next to CPU. Off by default.
 - **FPS overlay:** *Off* (the default), or the corner (*Top left*, *Top right*, *Bottom left*, *Bottom right*) for the small FPS counter over full-screen games.
+- **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
 - **Profiles:** switches between the looks you've saved.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
+- **Snappy modules:** released parts of MiniMon click into place next to each other. On by default.
+- **Module physics:** they have a little weight when you drop them. On by default.
+- **Logging:** starts and stops a log file, and opens or changes the folder it's in.
+- **Tray icon:** always shows MiniMon's icon by the clock, and whether it shows the highest temperature or the highest load.
+- **Minimize to tray:** leaves only that icon. Click it to bring MiniMon back, or right-click it for **Restore** and **Exit**.
 - **Exit**
+
+</details>
+
+<details>
+<summary><b>Sound alerts</b></summary>
+
+Choose the sounds under **Sound alerts…** in Settings. There are none until you do.
+
+- **Components:** a sound when the GPU, RAM or CPU gets hotter than a limit you set (85 °C for the GPU and CPU and 70 °C for RAM, to begin with). It's played once, and not again until the component has cooled a few degrees, or every minute if you turn on **Repeat every minute while it's too hot**.
+- **Status message:** a sound of its own for each of the four messages, played when the message changes.
+- **Sounds:** 14 to choose from (ping, chime, blip, coin, bell, sonar, bubble, level up, power down, laser, Geiger, alarm, siren and red alert). **Import sounds…** adds your own: WAV, MP3 or WMA. ▶ plays one, and there's one volume for all.
+
+</details>
+
+<details>
+<summary><b>Game sessions</b></summary>
+
+Under **Game sessions…** in Settings, add the games you want to follow. MiniMon notices when one is started, and when you close the game it keeps a short summary:
+
+- average FPS, 1% low (the slowest hundredth of the time) and the lowest second,
+- the highest GPU and CPU temperatures, and the GPU load,
+- how long you played, and which graphics driver you had.
+
+Select two sessions to see what changed between them, such as *FPS 80 → 98 (+22%)*, and write a note on each about the settings you used. **Save as table…** saves them for Excel.
+
+Sessions under a minute aren't kept. FPS is counted while the game is in front. It needs MiniMon to run as administrator, and so does the CPU temperature (see [CPU and RAM temperatures](#cpu-and-ram-temperatures)). Everything stays on your PC.
+
+</details>
+
+<details>
+<summary><b>Logging</b></summary>
+
+**Logging → Start logging** in Settings writes the readings to a file until you choose **Stop and save log file**: temperatures, loads, memory use, and FPS when it's being counted.
+
+- A row every 5 seconds, with the average since the last one. A whole day takes less than 1 MB.
+- Each row is saved at once, so a crash loses nothing. It may be what you're looking for.
+- The files are tables (CSV) that open straight in Excel. They're in *MiniMon logs* in your Documents: **Open log folder** takes you there, and with **Change log folder…** new ones are saved somewhere else.
+
+</details>
+
+<details>
+<summary><b>The tray</b></summary>
+
+**Minimize to tray** in Settings leaves only a small icon by the clock. It shows the highest temperature or the highest load, whichever you choose under **Tray icon**, in green, yellow or red.
+
+- Hold the mouse over it to see *GPU: 62°C (45%) | CPU: 58°C (22%) | RAM: 14.2 GB*.
+- Click it to bring MiniMon back, or right-click it for **Restore** and **Exit**. Starting MiniMon again also brings it back.
+- Alerts, logging and game sessions go on while it's there. If MiniMon is closed there, that's where it starts next time.
+- **Tray icon → Always show** keeps the icon there when MiniMon is on the screen, too.
 
 </details>
 
@@ -166,7 +275,7 @@ Turn on **Show FPS** in Settings to see the frame rate of the app in front (your
 - MiniMon counts the frames each program hands to Windows to show, the same way PresentMon does, from Windows' own event tracing. Nothing is injected into or hooked into the game.
 - Direct3D 9, 10, 11 and 12 games are counted from their own present calls. Vulkan and OpenGL games are counted from the graphics kernel's events instead.
 - It updates twice a second and shows the frames of the last second. `— FPS` means the app in front isn't drawing frames, or Windows didn't let MiniMon read them: if it always shows `— FPS`, run MiniMon as administrator (see [CPU and RAM temperatures](#cpu-and-ram-temperatures)).
-- Both are off by default. With both off, MiniMon doesn't trace anything.
+- Both are off by default. With both off, MiniMon doesn't trace anything, except while it records a game session.
 
 </details>
 
@@ -186,7 +295,7 @@ MiniMon is meant to run while you play:
 - Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
 - Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
 - Typically under 0.5% of one CPU core and about 25–40 MB of memory.
-- The FPS counter only runs while **Show FPS** or the overlay is on. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
+- The FPS counter only runs while **Show FPS** or the overlay is on, or a game session is being recorded. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
 
 </details>
 
@@ -207,7 +316,7 @@ Requires the .NET 8 SDK on Windows.
 dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
 ```
 
-`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon.
+`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon.
 
 ## Third-party software
 
