@@ -303,7 +303,28 @@ for (int gray = 0; gray < 256; gray += 5)
     Check($"nothing inside three modules that meet in a T ({inside.Count} px, first at {inside.FirstOrDefault()})", inside.Count == 0);
     Check("one frame around the T", Enumerable.Range(0, 200).All(x => At(x, 0) && At(x, 55)) && Enumerable.Range(0, 56).All(y => At(0, y) && At(199, y)));
 }
-Console.WriteLine("modules, snapping, graphs, formats, colors and frames checked");
+
+// Updates: what GitHub says about a release, and the download checked against it.
+{
+    using var json = System.Text.Json.JsonDocument.Parse("""
+        {"tag_name":"v9.8.7","name":"MiniMon 9.8.7","html_url":"https://github.com/valbergProd/MiniMon/releases/tag/v9.8.7",
+         "body":"## What's new\n\n![Picture](x.png)\n\n- **Modules:** move as one. [More](#a)\n\n## Download\n\nGet it.",
+         "assets":[{"name":"admin-shortcut.ps1","size":1,"browser_download_url":"https://github.com/valbergProd/MiniMon/releases/download/v9.8.7/admin-shortcut.ps1"},
+                   {"name":"MiniMon.exe","size":5906348,"digest":"sha256:ABCDEF","browser_download_url":"https://github.com/valbergProd/MiniMon/releases/download/v9.8.7/MiniMon.exe"}]}
+        """);
+    var release = Updates.Parse(json.RootElement);
+    Check($"a release read as {release}", release.Version == new Version(9, 8, 7) && release.ExeSize == 5906348 && release.ExeSha256 == "abcdef"
+        && release.ExeUrl == "https://github.com/valbergProd/MiniMon/releases/download/v9.8.7/MiniMon.exe" && release.Version > Updates.Current);
+    string notes = Updates.PlainNotes(release.Notes);
+    Check($"release notes as plain text: \"{notes.Replace("\r\n", " | ")}\"", notes == "What's new\r\n\r\n• Modules: move as one. More");
+    string file = Path.GetTempFileName();
+    File.WriteAllBytes(file, new byte[100]);
+    bool refused;
+    try { Updates.Verify(file, release); refused = false; } catch (InvalidDataException) { refused = true; }
+    Check("a download that isn't the release is refused", refused);
+    File.Delete(file);
+}
+Console.WriteLine("modules, snapping, graphs, formats, colors, frames and updates checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;

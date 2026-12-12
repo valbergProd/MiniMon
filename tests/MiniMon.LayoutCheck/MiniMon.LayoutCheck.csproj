@@ -21,6 +21,7 @@
     <Compile Include="..\..\src\MiniMon\GraphPainter.cs" Link="GraphPainter.cs" />
     <Compile Include="..\..\src\MiniMon\Chrome.cs" Link="Chrome.cs" />
     <Compile Include="..\..\src\MiniMon\ValueFormat.cs" Link="ValueFormat.cs" />
+    <Compile Include="..\..\src\MiniMon\Updates.cs" Link="Updates.cs" />
     <Compile Include="..\..\src\MiniMon\Backdrop.cs" Link="Backdrop.cs" />
     <Compile Include="..\..\src\MiniMon\LayeredSurface.cs" Link="LayeredSurface.cs" />
     <Compile Include="..\..\src\MiniMon\Modules.cs" Link="Modules.cs" />

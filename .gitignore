@@ -10,3 +10,6 @@ publish/
 copytest/
 debug*.txt
 *.log
+
+# The installer and what goes in it: attached to GitHub releases
+installer-out/

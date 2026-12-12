@@ -9,9 +9,26 @@ internal static class Program
     /// <summary>Created by tools\admin-shortcut.ps1; runs this exe with highest privileges.</summary>
     private const string AdminTaskName = "MiniMon (admin)";
 
+    /// <summary>Set when MiniMon has been updated: this exe is started again when it has closed, which is the new one.</summary>
+    internal static string? RestartWith;
+
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        // The installer, or its uninstaller: the MiniMon that runs is asked to close.
+        if (args is ["--exit"])
+        {
+            AskToExit();
+            return;
+        }
+
+        // Started by the MiniMon this one replaces: it's on its way out.
+        if (args is ["--updated", var before] && int.TryParse(before, out int pid))
+        {
+            WaitForExit(pid);
+            Updates.CleanUp(Environment.ProcessPath!);
+        }
+
         // Started without admin rights (e.g. double-clicked) while the admin task exists:
         // hand over to the task so CPU/DIMM temperatures work, without a UAC prompt.
         if (!IsElevated() && TryRunAdminTask())
@@ -44,7 +61,47 @@ internal static class Program
 
             ApplicationConfiguration.Initialize();
             Application.Run(new MainForm());
+
+            // Updated: the new exe now, with the same rights as this one (it waits for this one to be gone).
+            if (RestartWith is string exe)
+            {
+                mutex.ReleaseMutex();
+                try
+                {
+                    using var next = Process.Start(new ProcessStartInfo(exe, $"--updated {Environment.ProcessId}") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+                {
+                    // Not started: the user starts it, as usual.
+                }
+            }
         }
+    }
+
+    private static void WaitForExit(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            process.WaitForExit(20_000);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Gone already.
+        }
+    }
+
+    /// <summary>Asks the MiniMon that runs to close, as if Exit were chosen, and waits a while for it to have.</summary>
+    private static void AskToExit()
+    {
+        var window = FindWindow(null, "MiniMon");
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out int owner) == 0)
+            return;
+        PostMessage(window, MainForm.ExitMessage, IntPtr.Zero, IntPtr.Zero);
+        var deadline = Environment.TickCount64 + 10_000;
+        while (Environment.TickCount64 < deadline && FindWindow(null, "MiniMon") == window)
+            Thread.Sleep(100);
+        WaitForExit(owner);
     }
 
     private static bool IsElevated()

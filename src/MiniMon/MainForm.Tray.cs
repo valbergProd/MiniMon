@@ -163,8 +163,15 @@ internal sealed partial class MainForm
     /// <summary>Sent to the MiniMon that's running when another is started: it may be in the tray, with no window to bring to the front.</summary>
     internal static readonly int ShowMessage = RegisterWindowMessage("MiniMon.Show");
 
-    /// <summary>Lets it through from one without administrator rights.</summary>
-    private void AllowShowMessage() => ChangeWindowMessageFilterEx(Handle, ShowMessage, 1 /* MSGFLT_ALLOW */, IntPtr.Zero);
+    /// <summary>Sent by the installer, and the uninstaller, for MiniMon to close (see <see cref="Program"/>).</summary>
+    internal static readonly int ExitMessage = RegisterWindowMessage("MiniMon.Exit");
+
+    /// <summary>Lets them through from one without administrator rights.</summary>
+    private void AllowShowMessage()
+    {
+        ChangeWindowMessageFilterEx(Handle, ShowMessage, 1 /* MSGFLT_ALLOW */, IntPtr.Zero);
+        ChangeWindowMessageFilterEx(Handle, ExitMessage, 1, IntPtr.Zero);
+    }
 
     private void ShowAgain()
     {

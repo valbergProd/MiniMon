@@ -1,0 +1,186 @@
+using System.Net.Http;
+
+namespace MiniMon;
+
+/// <summary>Newer versions (see <see cref="Updates"/>): checked now and then, and put in place when the user wants.</summary>
+internal sealed partial class MainForm
+{
+    private const double HoursBetweenChecks = 12;
+
+    private Release? _newer; // a newer MiniMon, once one is found
+    private bool _toldAboutNewer;
+    private bool _checkingUpdates;
+    private UpdateForm? _updateWindow;
+    private System.Windows.Forms.Timer? _updateTimer;
+    private readonly CancellationTokenSource _updateStop = new();
+    private readonly List<ToolStripMenuItem> _updateItems = new();
+
+    private ToolStripMenuItem BuildUpdateItem()
+    {
+        var item = new ToolStripMenuItem("Check for updates…");
+        item.Click += (_, _) => ShowUpdates(quietly: false);
+        _updateItems.Add(item);
+        return item;
+    }
+
+    /// <summary>The menu says when there's a newer MiniMon.</summary>
+    private void SyncUpdateItems()
+    {
+        foreach (var item in _updateItems)
+        {
+            item.Text = _newer is { } newer ? $"Update to MiniMon {newer.Version}…" : "Check for updates…";
+            item.Font = new Font(_menuFont, _newer is null ? FontStyle.Regular : FontStyle.Bold);
+        }
+    }
+
+    /// <summary>Once MiniMon runs: soon after it starts, and then every half hour, whether it's time to look.</summary>
+    private void WatchForUpdates()
+    {
+#if UPDATE_TEST
+        const int first = 2000;
+#else
+        const int first = 20_000;
+#endif
+        _updateTimer = new System.Windows.Forms.Timer { Interval = first };
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = 30 * 60_000;
+            // Something extra, in the background: whatever goes wrong, MiniMon goes on.
+            try { await LookForUpdates(); }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Failed(e);
+            }
+        };
+        _updateTimer.Start();
+    }
+
+    private async Task LookForUpdates()
+    {
+#if UPDATE_TEST
+        Trace($"look: check {_settings.CheckUpdates}, last {_settings.UpdateCheckedAt}, newer {_newer?.Version}, told {_toldAboutNewer}");
+#endif
+        if (!_settings.CheckUpdates || _closing)
+            return;
+        bool due = _settings.UpdateCheckedAt is not DateTime last || DateTime.UtcNow - last >= TimeSpan.FromHours(HoursBetweenChecks);
+        if (due && !_checkingUpdates)
+        {
+            try { await CheckForUpdates(); }
+            catch (HttpRequestException e)
+            {
+                Failed(e);
+                return; // offline, or GitHub is busy: next time
+            }
+        }
+        if (_newer is not { } newer || _toldAboutNewer || _settings.SkipUpdate == newer.Version.ToString())
+            return;
+        // Not over a game or a film: when the screen is free again.
+#if !UPDATE_TEST
+        if (FillsScreen(GetForegroundWindow(), out _))
+            return;
+#endif
+        _toldAboutNewer = true;
+        ShowUpdates(quietly: true);
+    }
+
+    /// <summary>Asks GitHub for the latest release.</summary>
+    /// <exception cref="HttpRequestException">It couldn't.</exception>
+    private async Task<Release> CheckForUpdates()
+    {
+        _checkingUpdates = true;
+        try
+        {
+            var release = await Updates.LatestAsync(_updateStop.Token);
+#if UPDATE_TEST
+            Trace($"found {release.Version}, exe {release.ExeUrl}, {release.ExeSize} bytes, sha {release.ExeSha256}");
+#endif
+            _settings.UpdateCheckedAt = DateTime.UtcNow; // kept when MiniMon closes
+            _newer = release.Version > Updates.Current ? release : null;
+            SyncUpdateItems();
+            return release;
+        }
+        finally
+        {
+            _checkingUpdates = false;
+        }
+    }
+
+    /// <summary>The update window: what's found, or what's being looked for.</summary>
+    /// <param name="quietly">Found by itself: it doesn't take the focus.</param>
+    private void ShowUpdates(bool quietly)
+    {
+        if (_updateWindow is not null)
+        {
+            _updateWindow.Activate();
+            return;
+        }
+        var window = new UpdateForm(_scale, _settings.CheckUpdates, quietly) { Icon = Icon, TopMost = _settings.HoverOver };
+        window.UpdateTo = UpdateTo;
+        window.Skipped += release =>
+        {
+            _settings.SkipUpdate = release.Version.ToString();
+            _settings.Save();
+        };
+        window.AutomaticChanged += on =>
+        {
+            _settings.CheckUpdates = on;
+            _settings.Save();
+        };
+        window.FormClosed += (_, _) => _updateWindow = null;
+        _updateWindow = window;
+        if (_newer is { } newer)
+            window.Show(newer);
+        window.Show(this);
+        if (_newer is null || !quietly)
+            _ = CheckInWindow(window);
+    }
+
+    private async Task CheckInWindow(UpdateForm window)
+    {
+        window.Checking();
+        try
+        {
+            var release = await CheckForUpdates();
+            if (!window.IsDisposed)
+                window.Show(release);
+        }
+        catch (HttpRequestException e)
+        {
+            if (!window.IsDisposed)
+                window.Failed(e.Message);
+        }
+    }
+
+    /// <summary>Downloads the new MiniMon.exe, puts it in place of this one, and closes: then the new one starts (see <see cref="Program"/>).</summary>
+    private async Task UpdateTo(Release release, IProgress<double> progress, CancellationToken cancel)
+    {
+        string running = Environment.ProcessPath ?? throw new IOException("MiniMon doesn't know where it is.");
+        string downloaded = await Updates.DownloadAsync(release, Path.GetDirectoryName(running)!, progress, cancel);
+        cancel.ThrowIfCancellationRequested();
+        Updates.PutInPlace(running, downloaded);
+        _settings.SkipUpdate = null;
+        Program.RestartWith = running;
+        BeginInvoke(Close); // after the window has said so
+    }
+
+    /// <summary>Looking for updates went wrong: it's tried again later. A test build notes why.</summary>
+    private static void Failed(Exception e)
+    {
+#if UPDATE_TEST
+        Trace("failed: " + e);
+#else
+        _ = e;
+#endif
+    }
+
+#if UPDATE_TEST
+    private static void Trace(string text) => File.AppendAllText(Path.Combine(Path.GetTempPath(), "minimon-update-test.log"), $"{DateTime.Now:HH:mm:ss.fff} [{Environment.ProcessId}] {text}\n");
+#endif
+
+    private void StopWatchingForUpdates()
+    {
+        _updateStop.Cancel();
+        _updateTimer?.Dispose();
+        _updateTimer = null;
+    }
+}

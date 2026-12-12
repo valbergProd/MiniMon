@@ -473,7 +473,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             new ToolStripSeparator(),
             BuildLoggingMenu(), BuildTrayMenu(),
             new ToolStripSeparator(),
-            minimize, exit,
+            BuildUpdateItem(), minimize, exit,
         };
     }
 
@@ -1661,6 +1661,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             ShowAgain();
             return;
         }
+        if (m.Msg == ExitMessage)
+        {
+            Close();
+            return;
+        }
         switch (m.Msg)
         {
             case WM_NCCALCSIZE when m.WParam != IntPtr.Zero:
@@ -1917,6 +1922,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         SyncModules();
         _modulesPop = true;
         UpdateTray();
+        WatchForUpdates();
 
         _worker = new Thread(PollLoop)
         {
@@ -1984,6 +1990,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _tray?.Dispose();
             _trayMenu?.Dispose();
             _behindTimer?.Dispose();
+            StopWatchingForUpdates();
+            _updateStop.Dispose();
             _moduleMenu?.Dispose();
             foreach (var module in _modules.Values)
                 module.Dispose();

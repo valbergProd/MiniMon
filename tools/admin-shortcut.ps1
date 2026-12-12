@@ -9,9 +9,15 @@
 
   Uses MiniMon.exe next to this script (as in a downloaded release), otherwise the repository's
   publish\MiniMon.exe, unless -Exe names another path.
+
+  -NoShortcut leaves the desktop shortcut out (the installer has its own; MiniMon.exe started as
+  usual hands over to the task by itself). With -Remove, -OnlyThisExe removes the task only if it
+  starts -Exe, so another copy's task is left alone; then there's no UAC prompt unless it's removed.
 #>
 param(
     [switch]$Remove,
+    [switch]$NoShortcut,
+    [switch]$OnlyThisExe,
     [string]$User = "$env:USERDOMAIN\$env:USERNAME",
     [string]$Desktop = [Environment]::GetFolderPath('Desktop'),
     [string]$Exe = $(if (Test-Path (Join-Path $PSScriptRoot 'MiniMon.exe')) { Join-Path $PSScriptRoot 'MiniMon.exe' }
@@ -21,12 +27,22 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'MiniMon (admin)'
 $Shortcut = Join-Path $Desktop 'MiniMon (admin).lnk'
 
+# Only this copy's task: if it starts another MiniMon.exe, or can't be read, it's left as it is.
+if ($Remove -and $OnlyThisExe) {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $taskExe = if ($task) { "$($task.Actions[0].Execute)" } else { '' }
+    if (-not $taskExe -or -not [string]::Equals([IO.Path]::GetFullPath($taskExe), [IO.Path]::GetFullPath($Exe), [StringComparison]::OrdinalIgnoreCase)) {
+        exit 0
+    }
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"",
                  '-User', "`"$User`"", '-Desktop', "`"$Desktop`"", '-Exe', "`"$Exe`"")
     if ($Remove) { $argList += '-Remove' }
+    if ($NoShortcut) { $argList += '-NoShortcut' }
     $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
     exit $p.ExitCode
 }
@@ -52,6 +68,9 @@ try {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings `
         -Description 'Starts MiniMon elevated so CPU/DIMM temperatures can be read (needs PawnIO).' -Force | Out-Null
 
+    if ($NoShortcut) {
+        exit 0
+    }
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut($Shortcut)
     $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\schtasks.exe'

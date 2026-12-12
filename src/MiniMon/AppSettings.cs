@@ -107,6 +107,13 @@ internal sealed class AppSettings
 
     public void SetSound(Alert alert, AlertSound sound) => _sounds[alert] = sound;
 
+    /// <summary>Whether MiniMon asks GitHub for a newer version now and then. On by default. Stored as "CheckUpdates".</summary>
+    public bool CheckUpdates { get; set; } = true;
+
+    /// <summary>A newer version the user doesn't want to hear about, and when GitHub was last asked (UTC). Stored as "SkipUpdate" and "UpdateChecked".</summary>
+    public string? SkipUpdate { get; set; }
+    public DateTime? UpdateCheckedAt { get; set; }
+
     private static string FilePath => PathFor("MiniMon");
 
     /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
@@ -160,6 +167,9 @@ internal sealed class AppSettings
                         settings.Look.Load(look, parts[1]); break;
                     case "GpuName" when parts[1].Length > 0: settings.GpuName = parts[1]; break;
                     case "Profile" when parts[1].Length > 0: settings.Profile = parts[1]; break;
+                    case "CheckUpdates" when bool.TryParse(parts[1], out var cu): settings.CheckUpdates = cu; break;
+                    case "SkipUpdate" when parts[1].Length > 0: settings.SkipUpdate = parts[1]; break;
+                    case "UpdateChecked" when DateTime.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var uc): settings.UpdateCheckedAt = uc.ToUniversalTime(); break;
                     case "ModulePhysics" when bool.TryParse(parts[1], out var mp): settings.ModulePhysics = mp; break;
                     case "LogFolder" when parts[1].Length > 0: settings.LogFolder = parts[1]; break;
                     case "TrayIcon" when bool.TryParse(parts[1], out var ti): settings.TrayIcon = ti; break;
@@ -227,6 +237,11 @@ internal sealed class AppSettings
             lines.Add($"Fahrenheit={Fahrenheit}");
             lines.Add($"SnapModules={SnapModules}");
             lines.Add($"ModulePhysics={ModulePhysics}");
+            lines.Add($"CheckUpdates={CheckUpdates}");
+            if (SkipUpdate is not null)
+                lines.Add($"SkipUpdate={SkipUpdate}");
+            if (UpdateCheckedAt is DateTime checkedAt)
+                lines.Add($"UpdateChecked={checkedAt.ToString("o", CultureInfo.InvariantCulture)}");
             if (LogFolder is not null)
                 lines.Add($"LogFolder={LogFolder}");
             lines.Add($"TrayIcon={TrayIcon}");
