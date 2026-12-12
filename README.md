@@ -4,30 +4,18 @@
 
 A tiny, **highly customizable** hardware monitor for Windows. It shows temperature, load and memory use for your GPU, CPU and RAM in a small window on top of everything else, and uses next to no resources.
 
-**[Download MiniMon.exe](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe)** · free, one file, nothing to install
+**[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** · free, and it can set up CPU and RAM temperatures for you. Or just [`MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe): one file, nothing to install.
 
 ![MiniMon with the process list open](docs/processes.png)
 
 ![Six ways MiniMon can look](docs/looks.png)
 
-## New in 1.6.0
+## New in 1.7.0
 
-- **Modules move as one:** modules that are snapped together move together, whichever of them you drag, MiniMon too. Double-click one to free it. [More](#take-it-apart)
-- **One frame around a group:** snapped modules share one frame, with no lines where they meet. Any module can have a frame of its own instead.
-- **Frames of their own:** right-click a module, or press **Frame…** on a text's page in **Appearance…**, for a frame with its own thickness, color, corners and size on each side.
-- **Reset** for each text, and for the graphs.
-- **Automatic colors** can be turned off for all values, or for one.
-- **No gear:** choose **None**, and right-click MiniMon for the settings.
-- **A ? beside Release** explains how modules work, when you hold the mouse over it.
-- **The released status message** gets wider or narrower with each status, away from MiniMon, and what's snapped to it moves along.
+- **Installer:** [`MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing. [More](#get-started)
+- **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click. [More](#updates)
 
-### Fixed
-
-- **Graphs set to Off** now also hide the graphs that are released.
-- **A released status message** no longer grows into the MiniMon window when the status changes.
-- **Modules** no longer take the MiniMon window's frame (**Window → Frame**, its edges included) or its **Frame setup** boxes.
-- **Modules keep their size** after a restart: with a see-through background they came back a little smaller.
-- **A thrown module** no longer lands on top of another window.
+From 1.6.0, [download 1.7.0](https://github.com/valbergProd/MiniMon/releases/latest) once, or run the installer: from then on, MiniMon tells you itself.
 
 ## Make it yours
 
@@ -75,23 +63,35 @@ Small graphs of the latest values, beside, above, below or behind the numbers, a
 - **Sound alerts:** a sound of your choice for each component and each status message.
 - **Top temperatures:** the highest of the last 3 to 24 hours.
 - **Logging:** the readings every 5 seconds, in a file for Excel.
+- **Updates:** MiniMon tells you when there's a new version, and updates itself with one click.
 - **Tray:** out of the way, with the numbers a hover away.
 
 ## Get started
 
-1. [Download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe) and run it.
-2. If Windows SmartScreen warns you (the file isn't code-signed), choose *More info* → *Run anyway*.
-3. If Windows asks for the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0), let it download.
+1. [Download `MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) and run it. If Windows SmartScreen warns you (the file isn't code-signed), choose *More info* → *Run anyway*.
+2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need.
+3. That's it. If the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) MiniMon runs on is missing, the installer gets it from Microsoft.
 
 Drag the window to move it, and drag its edges to resize it; the text follows. All settings are behind the ⚙, or right-click anywhere.
 
-CPU and RAM temperatures need [one more step](#cpu-and-ram-temperatures). Everything else works right away.
+<details>
+<summary><b>What the installer does</b></summary>
+
+- It installs MiniMon for you only, in *%LOCALAPPDATA%\Programs\MiniMon*, without administrator rights, so MiniMon can update itself there. It adds MiniMon to the Start menu, and if you like to the desktop and to what starts with Windows.
+- **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) and installed by its own setup, which asks for administrator rights. It isn't included in the installer.
+- **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
+- A MiniMon that runs is closed first, and started again when the installer is done.
+- **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts and its scheduled task, and leaves your settings in *%APPDATA%\MiniMon*.
+
+</details>
+
+Or without installing: [download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe) and run it. If Windows asks for the .NET 8 Desktop Runtime (x64), let it download. CPU and RAM temperatures then need [one more step](#cpu-and-ram-temperatures).
 
 ## CPU and RAM temperatures
 
-Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver:
+Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver. The installer can set up both. Without it:
 
-1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon never installs drivers itself.
+1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon itself never installs drivers.
 2. Run MiniMon as administrator (right-click → *Run as administrator*).
 
 To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/latest/download/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
@@ -209,7 +209,21 @@ A module is a part of MiniMon in a window of its own:
 - **Logging:** starts and stops a log file, and opens or changes the folder it's in.
 - **Tray icon:** always shows MiniMon's icon by the clock, and whether it shows the highest temperature or the highest load.
 - **Minimize to tray:** leaves only that icon. Click it to bring MiniMon back, or right-click it for **Restore** and **Exit**.
+- **Check for updates…:** see [Updates](#updates). It says **Update to MiniMon …** when there's a newer one.
 - **Exit**
+
+</details>
+
+<a id="updates"></a>
+<details>
+<summary><b>Updates</b></summary>
+
+MiniMon asks GitHub for the latest release soon after it starts, and then twice a day. When there's a newer version, a small window says so, with what's new. It doesn't take the focus, and waits while a game or film fills the screen.
+
+- **Update now** downloads the new `MiniMon.exe`, checks it against the size and checksum GitHub has for it, puts it in place of the one that runs, and starts it, as administrator if MiniMon ran as administrator. Your settings stay as they are.
+- **Skip this version** waits for the next one; **Later** asks again next time MiniMon starts.
+- **Check for updates…** in Settings asks at once. Uncheck **Check for updates automatically** in that window to only ask yourself.
+- Only GitHub is asked, and nothing is sent but the version you run. If MiniMon can't write to its own folder, such as in *Program Files*, get the new version from the release page instead.
 
 </details>
 
@@ -325,7 +339,7 @@ Requires the .NET 8 SDK on Windows.
 dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
 ```
 
-`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon.
+`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 ## Third-party software
 
@@ -340,6 +354,8 @@ The published `MiniMon.exe` includes these libraries:
 | System.Management, System.IO.Ports | MIT | [github.com/dotnet/runtime](https://github.com/dotnet/runtime) |
 
 The MPL-2.0 libraries are used unmodified; their source code is available at the links above.
+
+[PawnIO](https://pawnio.eu/) isn't included: the installer downloads its official setup from [its release page](https://github.com/namazso/PawnIO.Setup/releases) when you choose to install it.
 
 ## License
 
