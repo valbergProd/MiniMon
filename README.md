@@ -2,9 +2,9 @@
 
 # MiniMon
 
-A tiny, **highly customizable** hardware monitor for Windows. It shows temperature, load and memory use for your GPU, CPU and RAM in a small window on top of everything else, and uses next to no resources.
+A tiny, **highly customizable** hardware monitor for Windows. It shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else, and uses next to no resources.
 
-**[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** · free, and it can set up CPU and RAM temperatures for you. Or just [`MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe): one file, nothing to install.
+**[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
 ![MiniMon with the process list open](docs/processes.png)
 
@@ -14,8 +14,6 @@ A tiny, **highly customizable** hardware monitor for Windows. It shows temperatu
 
 - **Installer:** [`MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing. [More](#get-started)
 - **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click. [More](#updates)
-
-From 1.6.0, [download 1.7.0](https://github.com/valbergProd/MiniMon/releases/latest) once, or run the installer: from then on, MiniMon tells you itself.
 
 ## Make it yours
 
@@ -78,7 +76,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. A
 <summary><b>What the installer does</b></summary>
 
 - It installs MiniMon for you only, in *%LOCALAPPDATA%\Programs\MiniMon*, without administrator rights, so MiniMon can update itself there. It adds MiniMon to the Start menu, and if you like to the desktop and to what starts with Windows.
-- **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) and installed by its own setup, which asks for administrator rights. It isn't included in the installer.
+- **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) when you install, and installed by its own setup, which asks for administrator rights.
 - **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
 - A MiniMon that runs is closed first, and started again when the installer is done.
 - **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts and its scheduled task, and leaves your settings in *%APPDATA%\MiniMon*.
@@ -331,6 +329,42 @@ MiniMon is meant to run while you play:
 
 </details>
 
+## Changelog
+
+<details>
+<summary><b>1.7.0</b></summary>
+
+- **Installer:** `MiniMonSetup.exe` installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing.
+- **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click.
+
+**From 1.6.0:** [download 1.7.0](https://github.com/valbergProd/MiniMon/releases/latest) once, or run the installer: from then on, MiniMon tells you itself.
+
+</details>
+
+<details>
+<summary><b>1.6.0</b></summary>
+
+- **Modules move as one:** modules that are snapped together move together, whichever of them you drag, MiniMon too. Double-click one to free it.
+- **One frame around a group:** snapped modules share one frame, with no lines where they meet. Any module can have a frame of its own instead.
+- **Frames of their own:** right-click a module, or press **Frame…** on a text's page in **Appearance…**, for a frame with its own thickness, color, corners and size on each side.
+- **Reset** for each text, and for the graphs.
+- **Automatic colors** can be turned off for all values, or for one.
+- **No gear:** choose **None**, and right-click MiniMon for the settings.
+- **A ? beside Release** explains how modules work, when you hold the mouse over it.
+- **The released status message** gets wider or narrower with each status, away from MiniMon, and what's snapped to it moves along.
+
+Fixed:
+
+- **Graphs set to Off** now also hide the graphs that are released.
+- **A released status message** no longer grows into the MiniMon window when the status changes.
+- **Modules** no longer take the MiniMon window's frame (**Window → Frame**, its edges included) or its **Frame setup** boxes.
+- **Modules keep their size** after a restart: with a see-through background they came back a little smaller.
+- **A thrown module** no longer lands on top of another window.
+
+</details>
+
+Earlier versions are on the [releases page](https://github.com/valbergProd/MiniMon/releases).
+
 ## Build from source
 
 Requires the .NET 8 SDK on Windows.
@@ -355,7 +389,7 @@ The published `MiniMon.exe` includes these libraries:
 
 The MPL-2.0 libraries are used unmodified; their source code is available at the links above.
 
-[PawnIO](https://pawnio.eu/) isn't included: the installer downloads its official setup from [its release page](https://github.com/namazso/PawnIO.Setup/releases) when you choose to install it.
+[PawnIO](https://pawnio.eu/) isn't part of MiniMon.exe: the installer downloads its official setup from [its release page](https://github.com/namazso/PawnIO.Setup/releases) when you choose to install it.
 
 ## License
 
