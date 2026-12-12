@@ -10,21 +10,24 @@ A tiny, **highly customizable** hardware monitor for Windows. It shows temperatu
 
 ![Six ways MiniMon can look](docs/looks.png)
 
-## New in 1.5.0
+## New in 1.6.0
 
-- **Modules:** pull any number or graph out of MiniMon, resize it, and snap it to the others. [More](#take-it-apart)
-- **Graphs:** 21 new styles (25 in all) in ten positions, and you can resize them by dragging. [More](#graphs)
-- **Adaptive contrast:** text and frame get lighter or darker by what's behind a see-through window.
-- **Sound alerts** when something gets too hot or the status message changes, with your own sounds if you like.
-- **Game sessions:** FPS, temperatures and playing time for each time you play, to compare settings and drivers.
-- **Logging:** the readings in a table that opens in Excel.
-- **Tray:** shrink MiniMon to an icon by the clock, colored by the highest temperature or load.
-- **Numbers your way:** *68.4°C*, *68°* or *68 C*; *16.2 / 32 GB* or just *51%*.
-- **Module physics:** modules glide and bounce a little when you drop them.
-- **13 new arrows** (21 in all), from stars and hearts to lightning and cat ears.
-- **Pixel by pixel:** move the gear, and make the background and the frame larger or smaller on each side.
-- **Profiles:** MiniMon remembers the one you use, and **Save** saves to it.
-- **100% transparency** now leaves nothing but the text.
+- **Modules move as one:** modules that are snapped together move together, whichever of them you drag, MiniMon too. Double-click one to free it. [More](#take-it-apart)
+- **One frame around a group:** snapped modules share one frame, with no lines where they meet. Any module can have a frame of its own instead.
+- **Frames of their own:** right-click a module, or press **Frame…** on a text's page in **Appearance…**, for a frame with its own thickness, color, corners and size on each side.
+- **Reset** for each text, and for the graphs.
+- **Automatic colors** can be turned off for all values, or for one.
+- **No gear:** choose **None**, and right-click MiniMon for the settings.
+- **A ? beside Release** explains how modules work, when you hold the mouse over it.
+- **The released status message** gets wider or narrower with each status, away from MiniMon, and what's snapped to it moves along.
+
+### Fixed
+
+- **Graphs set to Off** now also hide the graphs that are released.
+- **A released status message** no longer grows into the MiniMon window when the status changes.
+- **Modules** no longer take the MiniMon window's frame (**Window → Frame**, its edges included) or its **Frame setup** boxes.
+- **Modules keep their size** after a restart: with a see-through background they came back a little smaller.
+- **A thrown module** no longer lands on top of another window.
 
 ## Make it yours
 
@@ -32,12 +35,12 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 
 <img src="docs/appearance.png" width="420" align="right" alt="The Appearance window">
 
-- **Colors:** every number, name and background, or a ready-made theme.
-- **Text:** font, size, bold, italics and outline, for all text or just one number.
+- **Colors:** every number, name and background, or a ready-made theme. Numbers change color with their value, unless you turn that off for all of them or just one.
+- **Text:** font, size, bold, italics and outline, for all text or just one number, and a frame of its own around any of them.
 - **Names and numbers:** show *RTX 4090* instead of *GPU*, and choose how each value is written.
 - **Transparency:** from solid to nothing but the text, which can adapt to what's behind it.
 - **Status message:** one line that sums up how your PC is doing, in your own words.
-- **Arrow, gear and frame:** other shapes, sizes and colors.
+- **Arrow, gear and frame:** other shapes, sizes and colors. Or no gear at all: right-click MiniMon for the settings.
 - **Show less:** hide any reading you don't need.
 - **°C or °F**, in rows or on one long line.
 
@@ -47,9 +50,9 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 
 ### Take it apart
 
-Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other, and those attached to MiniMon follow it. Right-click one to put it back.
+Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other and to MiniMon, and once they're snapped together they move as one, whichever of them you drag, and share one frame. Double-click one to free it from the others, and right-click it for its frame or to put it back.
 
-![MiniMon with a number, three graphs and the status message released and snapped together](docs/modules.png)
+![A number, three graphs and the status message released from MiniMon and snapped together, with one frame around them](docs/modules.png)
 
 ### Graphs
 
@@ -112,7 +115,7 @@ RAM temperature only appears if your memory modules have a thermal sensor. Most 
 | RAM | hottest memory module | highest in the chosen period | | system RAM: used / total GB (percent) | free RAM in GB |
 | CPU | CPU package | highest in the chosen period | total CPU load | frames per second of the app in front, with **Show FPS** on | |
 
-- Values are color-coded with the same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red. Top temperatures are gray.
+- Values are color-coded with the same thresholds for °C and %: under 50 green, 50–80 yellow, over 80 red. Top temperatures are gray. The colors and limits can be changed in **Appearance…**, and the color coding turned off.
 - `—` means a reading isn't available right now. MiniMon never shows a made-up value like `0°C`.
 - GPU load uses Windows' GPU engine counters, like Task Manager: the busiest engine (3D, copy, video, ...) of your graphics card. The driver's own "utilization" figure is a different metric that often reads 100% at partial load, so MiniMon only falls back to it when those counters aren't available.
 - It refreshes every 2 seconds. The columns are fixed, so values don't jump around as they change.
@@ -141,14 +144,14 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 <summary><b>Everything in Appearance</b></summary>
 
 - **Colors:** every reading, the GPU, RAM and CPU names, top temperatures, FPS, the status messages, background, text outline, frame, the arrow, and the gear. A reading is colored automatically by its value unless you give it a color of its own.
-- **Automatic colors:** the low, medium and high colors, and the limits between them.
+- **Automatic colors:** the low, medium and high colors, and the limits between them. Turn them off for all values with **Automatic colors for all values** under **Font**, or for one value on its page; a value that isn't colored by its value has the color of other text, or one you pick for it.
 - **All text:** font, size (50–200%; the window grows or shrinks with it), bold, shadow, and an outline of 1–3 px. With the background see-through, an outline keeps the text readable over anything.
-- **Window:** a frame of 1–5 px, and rounded corners. The background and the frame can each be made larger or smaller on every side, by the pixel (Minimal design).
+- **Window:** a frame of 1–5 px, and rounded corners. The background and the frame can each be made larger or smaller on every side, by the pixel (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
 - **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
 - **Adapt text and frame to what's behind the window**, under **Background**: with a see-through background, MiniMon looks at what's behind it about once a second, and makes its text, frame, arrow and gear lighter or darker so they can be told apart from it. It only looks at the colors; nothing of your screen is saved.
 - **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
-- **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot), its size, and where it is, by the pixel.
-- **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent.
+- **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot) or **None**, its size, and where it is, by the pixel. Without a gear, right-click MiniMon for the settings.
+- **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
 - **Graphs and modules:** see [below](#graphs-and-modules).
@@ -169,13 +172,19 @@ Graphs are off by default. Turn them on under **Graphs** in **Appearance…**:
 - **Which readings** have one, how far back they go (30 seconds, 2 minutes or 10 minutes), their size, line and opacity. Drag a graph's right or bottom edge to resize it.
 - **Color:** from cool to hot with the value, or all in one color.
 - Hold the mouse over a graph to see whose it is, the value and the time.
+- **Off** turns off every graph, also those that are released. **Reset** brings back the standard style, time, size and colors; where they are, and which readings have one, stay.
 
 A module is a part of MiniMon in a window of its own:
 
-- **Release** one on a reading's page in **Appearance…**: the number (**Release the number**), its graph (**Release its graph**) or the whole component (**Release all of GPU**, and so on).
+- **Release** one on a reading's page in **Appearance…**: the number (**Release the number**), its graph (**Release its graph**) or the whole component (**Release all of GPU**, and so on). The **?** beside it sums up how modules work.
 - Drag it anywhere, and resize it at its edges: the text follows, in one line or several.
-- With **Snappy modules** on, modules click into place next to each other and to MiniMon. Those attached to MiniMon follow it when it's moved.
-- With **Module physics** on, they come to rest with a little glide or bounce when you drop them.
+- One that gets larger or smaller by itself, such as the status message when the status changes, grows away from MiniMon, and what's snapped on its other side moves along, so nothing overlaps and no gap is left.
+- With **Snappy modules** on, modules click into place next to each other and to MiniMon.
+- Modules that are snapped together, to each other or to MiniMon, move as one: drag any of them, or MiniMon, and the rest come along.
+- **Double-click** one (or right-click it and choose **Free from the others**) to free it: it moves a little away from the others, and can be dragged on its own.
+- With **Module physics** on, they come to rest with a little glide or bounce when you drop them, and stop at what they meet.
+- Right-click one for **Frame…**: a frame with the same choices as the window's (thickness, color, rounded corners, and size on each side). A module isn't affected by **Window → Frame** or **Frame setup**, which are the MiniMon window's.
+- Modules that are snapped together share one frame around them all, with no lines where they meet. Changing it on one changes it on all of them, and a module that's snapped to a framed group gets the group's frame. Check **Its own frame, not the group's** in a module's **Frame…** window for a frame around that one only.
 - Right-click one to put it back, or to put them all back.
 
 </details>
