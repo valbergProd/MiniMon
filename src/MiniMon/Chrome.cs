@@ -32,37 +32,57 @@ internal readonly record struct Edges(int Left, int Top, int Right, int Bottom)
 }
 
 /// <summary>
+/// What a window's background and frame are like: the frame's thickness (0 is none) and corners, and how
+/// much larger or smaller than what's in the window each of them is. The MiniMon window's are the look's
+/// (Window → Background and Frame); a module has its own frame, and a background just as large as it is.
+/// </summary>
+internal readonly record struct WindowShape(int Border, bool Rounded, Edges BackgroundEdges, Edges FrameEdges)
+{
+    public static WindowShape Of(Look look) => new(look.BorderWidth, look.Rounded, look.BackgroundEdges, look.FrameEdges);
+
+    public static WindowShape Of(TextFrame frame) => new(frame.Width, frame.Rounded, default, frame.IsOn ? frame.Edges : default);
+}
+
+/// <summary>
 /// A window's background and frame (minimal design), each of which the user can make larger or
 /// smaller than what's in the window, side by side (Settings → Appearance → Background, Frame).
 /// </summary>
 internal static class Chrome
 {
     /// <summary>How much larger than its content a window must be to have room for both, px.</summary>
-    public static Edges Around(Look look, bool minimal, float scale) =>
-        !minimal ? default : Edges.Larger(default, Edges.Larger(look.BackgroundEdges.Scaled(scale), look.BorderWidth > 0 ? look.FrameEdges.Scaled(scale) : default));
+    public static Edges Around(Look look, bool minimal, float scale) => Around(WindowShape.Of(look), minimal, scale);
+
+    public static Edges Around(WindowShape shape, bool minimal, float scale) =>
+        !minimal ? default : Edges.Larger(default, Edges.Larger(shape.BackgroundEdges.Scaled(scale), shape.Border > 0 ? shape.FrameEdges.Scaled(scale) : default));
 
     /// <summary>Whether the background fills the whole window, or there's something see-through around it.</summary>
     public static bool Fills(Look look, bool minimal, float scale) => !minimal || look.BackgroundEdges.Scaled(scale) == Around(look, minimal, scale);
 
     /// <summary>Where the background is in a window of a size.</summary>
-    public static Rectangle Background(Look look, bool minimal, float scale, Size window) =>
-        minimal ? look.BackgroundEdges.Scaled(scale).Around(Content(look, minimal, scale, window)) : new Rectangle(Point.Empty, window);
+    public static Rectangle Background(Look look, bool minimal, float scale, Size window) => Background(WindowShape.Of(look), minimal, scale, window);
+
+    public static Rectangle Background(WindowShape shape, bool minimal, float scale, Size window) =>
+        minimal ? shape.BackgroundEdges.Scaled(scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
 
     /// <summary>Where the frame is.</summary>
-    public static Rectangle Frame(Look look, bool minimal, float scale, Size window) =>
-        minimal ? look.FrameEdges.Scaled(scale).Around(Content(look, minimal, scale, window)) : new Rectangle(Point.Empty, window);
+    public static Rectangle Frame(Look look, bool minimal, float scale, Size window) => Frame(WindowShape.Of(look), minimal, scale, window);
 
-    private static Rectangle Content(Look look, bool minimal, float scale, Size window)
+    public static Rectangle Frame(WindowShape shape, bool minimal, float scale, Size window) =>
+        minimal ? shape.FrameEdges.Scaled(scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
+
+    private static Rectangle Content(WindowShape shape, bool minimal, float scale, Size window)
     {
-        var around = Around(look, minimal, scale);
+        var around = Around(shape, minimal, scale);
         return Rectangle.FromLTRB(around.Left, around.Top, window.Width - around.Right, window.Height - around.Bottom);
     }
 
     /// <summary>What can be seen of a window of a size: what others snap to.</summary>
-    public static Rectangle Visible(Look look, bool minimal, float scale, Size window)
+    public static Rectangle Visible(Look look, bool minimal, float scale, Size window) => Visible(WindowShape.Of(look), minimal, scale, window);
+
+    public static Rectangle Visible(WindowShape shape, bool minimal, float scale, Size window)
     {
-        var background = Background(look, minimal, scale, window);
-        return look.BorderWidth > 0 ? Rectangle.Union(background, Frame(look, minimal, scale, window)) : background;
+        var background = Background(shape, minimal, scale, window);
+        return shape.Border > 0 ? Rectangle.Union(background, Frame(shape, minimal, scale, window)) : background;
     }
 
     public static GraphicsPath Rounded(RectangleF r, float radius)
@@ -78,6 +98,102 @@ internal static class Chrome
         path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
         path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    /// <summary>
+    /// Draws a frame that's one with the frames of the windows next to it: open where it touches them
+    /// (<paramref name="open"/>, from where to where along each side, in the area's coordinates), so
+    /// together they have one frame around them. Its corners are only rounded where nothing touches.
+    /// </summary>
+    public static void PaintFrame(Graphics g, Rectangle r, int width, Color color, int radius, IReadOnlyList<(Side Side, int From, int To)> open)
+    {
+        if (open.Count == 0)
+        {
+            PaintFrame(g, r, width, color, radius);
+            return;
+        }
+        if (width == 0 || r.Width <= 0 || r.Height <= 0)
+            return;
+        var state = g.Save();
+        // Neighbors side by side along one side are one opening.
+        var merged = new List<(Side Side, int From, int To)>();
+        foreach (var o in open.OrderBy(o => o.Side).ThenBy(o => o.From))
+        {
+            if (merged.Count > 0 && merged[^1].Side == o.Side && o.From <= merged[^1].To + 1)
+                merged[^1] = merged[^1] with { To = Math.Max(merged[^1].To, o.To) };
+            else
+                merged.Add(o);
+        }
+        open = merged;
+        // Left out along each open side, but not at its ends: there the frame turns into the neighbor's.
+        using var clip = new Region(Rectangle.Inflate(r, 2, 2));
+        foreach (var (side, from, to) in open)
+        {
+            bool across = side is Side.Top or Side.Bottom;
+            int start = Math.Max(from + width, across ? r.Left + width : r.Top + width), end = Math.Min(to - width, across ? r.Right - width : r.Bottom - width);
+            if (end <= start)
+                continue;
+            clip.Exclude(side switch
+            {
+                Side.Top => Rectangle.FromLTRB(start, r.Top - 2, end, r.Top + width),
+                Side.Bottom => Rectangle.FromLTRB(start, r.Bottom - width, end, r.Bottom + 2),
+                Side.Left => Rectangle.FromLTRB(r.Left - 2, start, r.Left + width, end),
+                _ => Rectangle.FromLTRB(r.Right - width, start, r.Right + 2, end),
+            });
+        }
+        // A corner with neighbors on both its sides is inside the group: no frame there either.
+        bool Reaches(Side side, int at) => open.Any(o => o.Side == side && o.From <= at + width && o.To >= at - width);
+        foreach (var (horizontal, vertical, x, y) in new[] { (Side.Top, Side.Left, r.Left, r.Top), (Side.Top, Side.Right, r.Right - width, r.Top), (Side.Bottom, Side.Right, r.Right - width, r.Bottom - width), (Side.Bottom, Side.Left, r.Left, r.Bottom - width) })
+        {
+            if (Reaches(horizontal, horizontal == Side.Top && vertical == Side.Left || horizontal == Side.Bottom && vertical == Side.Left ? r.Left : r.Right)
+                && Reaches(vertical, horizontal == Side.Top ? r.Top : r.Bottom))
+                clip.Exclude(new Rectangle(x - (vertical == Side.Left ? 2 : 0), y - (horizontal == Side.Top ? 2 : 0), width + 2, width + 2));
+        }
+        g.SetClip(clip, CombineMode.Intersect);
+        // A corner where something touches near it goes on square.
+        bool Near(Side side, int at) => open.Any(o => o.Side == side && o.From <= at + radius + width && o.To >= at - radius - width);
+        float Corner(Side a, int atA, Side b, int atB) => radius > 0 && !Near(a, atA) && !Near(b, atB) ? radius : 0;
+        float topLeft = Corner(Side.Top, r.Left, Side.Left, r.Top), topRight = Corner(Side.Top, r.Right, Side.Right, r.Top);
+        float bottomRight = Corner(Side.Bottom, r.Right, Side.Right, r.Bottom), bottomLeft = Corner(Side.Bottom, r.Left, Side.Left, r.Bottom);
+        if (topLeft + topRight + bottomRight + bottomLeft == 0)
+        {
+            using var brush = new SolidBrush(color);
+            g.FillRectangle(brush, r.X, r.Y, r.Width, width);
+            g.FillRectangle(brush, r.X, r.Bottom - width, r.Width, width);
+            g.FillRectangle(brush, r.X, r.Y, width, r.Height);
+            g.FillRectangle(brush, r.Right - width, r.Y, width, r.Height);
+        }
+        else
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            using var pen = new Pen(color, width);
+            float half = width / 2f;
+            using var path = Rounded(RectangleF.Inflate(r, -half, -half), Math.Max(0, topLeft - half), Math.Max(0, topRight - half), Math.Max(0, bottomRight - half), Math.Max(0, bottomLeft - half));
+            g.DrawPath(pen, path);
+        }
+        g.Restore(state);
+    }
+
+    /// <summary>A rectangle with a radius of its own at each corner; 0 is square.</summary>
+    public static GraphicsPath Rounded(RectangleF r, float topLeft, float topRight, float bottomRight, float bottomLeft)
+    {
+        var path = new GraphicsPath();
+        float D(float radius) => Math.Min(2 * radius, Math.Min(r.Width, r.Height));
+        void Arc(float x, float y, float d, float start, PointF square)
+        {
+            if (d >= 1)
+                path.AddArc(x, y, d, d, start, 90);
+            else
+                path.AddLine(square, square);
+        }
+        float tl = D(topLeft), tr = D(topRight), br = D(bottomRight), bl = D(bottomLeft);
+        Arc(r.X, r.Y, tl, 180, new PointF(r.X, r.Y));
+        Arc(r.Right - tr, r.Y, tr, 270, new PointF(r.Right, r.Y));
+        Arc(r.Right - br, r.Bottom - br, br, 0, new PointF(r.Right, r.Bottom));
+        Arc(r.X, r.Bottom - bl, bl, 90, new PointF(r.X, r.Bottom));
         path.CloseFigure();
         return path;
     }

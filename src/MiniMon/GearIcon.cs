@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 namespace MiniMon;
 
 /// <summary>What the minimal design's Settings button looks like.</summary>
-internal enum GearType { Gear, Solid, Menu, Dots, VerticalDots, Sliders, Ring, Dot }
+internal enum GearType { Gear, Solid, Menu, Dots, VerticalDots, Sliders, Ring, Dot, None }
 
 /// <summary>The Settings button: its type, and its size in px at 100% scaling.</summary>
 internal readonly record struct GearShape(GearType Type, int Size)

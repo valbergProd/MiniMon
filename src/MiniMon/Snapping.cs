@@ -9,6 +9,35 @@ internal static class Snapping
     /// <param name="reach">How close is close, px.</param>
     public static Rectangle Move(Rectangle window, IReadOnlyCollection<Rectangle> others, int reach)
     {
+        var (dx, dy) = Snap(window, others, reach);
+        return new Rectangle(window.X + (dx ?? 0), window.Y + (dy ?? 0), window.Width, window.Height);
+    }
+
+    /// <summary>
+    /// How far windows that are dragged together move the last bit: as far as the one of them that's
+    /// closest to another window would on its own.
+    /// </summary>
+    public static Size MoveGroup(IReadOnlyCollection<Rectangle> group, IReadOnlyCollection<Rectangle> others, int reach) =>
+        SnapGroup(group, others, reach) is var (x, y) ? new Size(x ?? 0, y ?? 0) : default;
+
+    /// <summary>As <see cref="MoveGroup"/>, with null where they don't snap (0 is that they're already in place).</summary>
+    public static (int? X, int? Y) SnapGroup(IReadOnlyCollection<Rectangle> group, IReadOnlyCollection<Rectangle> others, int reach)
+    {
+        int? dx = null, dy = null;
+        foreach (var window in group)
+        {
+            var (x, y) = Snap(window, others, reach);
+            if (x is int a && (dx is not int b || Math.Abs(a) < Math.Abs(b)))
+                dx = a;
+            if (y is int c && (dy is not int d || Math.Abs(c) < Math.Abs(d)))
+                dy = c;
+        }
+        return (dx, dy);
+    }
+
+    /// <summary>How far a window snaps across and down, or null where it doesn't (0 is that it's already in place).</summary>
+    private static (int? X, int? Y) Snap(Rectangle window, IReadOnlyCollection<Rectangle> others, int reach)
+    {
         int? dx = null, dy = null;
         void X(int d) => dx = Math.Abs(d) <= reach && (dx is not int x || Math.Abs(d) < Math.Abs(x)) ? d : dx;
         void Y(int d) => dy = Math.Abs(d) <= reach && (dy is not int y || Math.Abs(d) < Math.Abs(y)) ? d : dy;
@@ -46,7 +75,37 @@ internal static class Snapping
                 Y(o.Top + o.Height / 2 - window.Top - window.Height / 2);
             }
         }
-        return new Rectangle(window.X + (dx ?? 0), window.Y + (dy ?? 0), window.Width, window.Height);
+        return (dx, dy);
+    }
+
+    /// <summary>
+    /// Where a window goes to come loose from the others: the shortest way out, until it's a gap away
+    /// from all of them, on the screen if it can be.
+    /// </summary>
+    public static Point Free(Rectangle window, IReadOnlyCollection<Rectangle> others, Rectangle screen, int gap)
+    {
+        foreach (bool onScreen in new[] { true, false })
+        {
+            Point? best = null;
+            int shortest = int.MaxValue;
+            foreach (var (x, y) in new[] { (0, -1), (0, 1), (-1, 0), (1, 0) })
+            {
+                for (int d = gap; d < shortest && d < 5000; d++)
+                {
+                    var moved = new Rectangle(window.X + x * d, window.Y + y * d, window.Width, window.Height);
+                    if (onScreen && !screen.Contains(moved))
+                        break;
+                    var room = Rectangle.Inflate(moved, gap, gap);
+                    if (others.Any(o => o.IntersectsWith(room)))
+                        continue;
+                    (best, shortest) = (moved.Location, d);
+                    break;
+                }
+            }
+            if (best is Point found)
+                return found;
+        }
+        return window.Location;
     }
 
     /// <summary>Moves the edge that's being dragged the last bit to an edge of another window.</summary>
@@ -92,6 +151,28 @@ internal static class Snapping
             }
         }
         return found;
+    }
+
+    /// <summary>
+    /// Where a window touches others it's attached to: on which side, and from where to where along it,
+    /// on the screen (x along the top and bottom, y along the sides).
+    /// </summary>
+    public static List<(Side Side, int From, int To)> Touching(Rectangle window, IEnumerable<Rectangle> others)
+    {
+        var touching = new List<(Side, int, int)>();
+        foreach (var o in others)
+        {
+            switch (Attached(window, o))
+            {
+                case Side side and (Side.Top or Side.Bottom):
+                    touching.Add((side, Math.Max(window.Left, o.Left), Math.Min(window.Right, o.Right)));
+                    break;
+                case Side side:
+                    touching.Add((side, Math.Max(window.Top, o.Top), Math.Min(window.Bottom, o.Bottom)));
+                    break;
+            }
+        }
+        return touching;
     }
 
     /// <summary>How far something on a side of a window moves when that window moves or changes size.</summary>

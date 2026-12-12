@@ -249,11 +249,16 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private Font NewGearFont() => new("Segoe UI Symbol", _gearSize * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
 
-    private int GearColumn => _minimal ? GearBox + S(2) : 0;
+    /// <summary>The Settings button is there: the Minimal design, and a type that's not None (a right-click does the same).</summary>
+    private bool HasGear => _minimal && _settings.Look.Gear.Type != GearType.None;
+
+    private int GearColumn => HasGear ? GearBox + S(2) : 0;
     private Rectangle GearButton
     {
         get
         {
+            if (!HasGear)
+                return Rectangle.Empty;
             int x = ContentRight - S(4) - GearBox, y = Around.Top + ListAbove + (_readout.OneLine ? Math.Max(0, (ClientSize.Height - Around.Top - Around.Bottom - ListHeight - GearBox) / 2) : S(4));
             // Where the user has moved it, but never out of reach.
             var move = _settings.Look.GearMove;
@@ -299,7 +304,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private Size ClientSizeFor(Size readout) => new(
         Around.Left + _heatLeft + PadX * 2 + readout.Width + GearColumn + _heatRight + Around.Right,
-        TitleHeight + Around.Top + Math.Max(PadTop + readout.Height + PadBottom, _minimal ? GearBox + S(4) : 0) + ListHeight + Around.Bottom);
+        TitleHeight + Around.Top + Math.Max(PadTop + readout.Height + PadBottom, HasGear ? GearBox + S(4) : 0) + ListHeight + Around.Bottom);
 
     private Rectangle ReadoutArea =>
         Rectangle.FromLTRB(ContentLeft + PadX, TitleHeight + Around.Top + ListAbove + PadTop, ContentRight - PadX - GearColumn,
@@ -894,6 +899,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _following = null;
         if (_modules.Count > 0)
             ModulePlaced(); // at least from the window's corner, they are somewhere else now
+        AfterMoved();
+    }
+
+    private void AfterMoved()
+    {
         var readout = BoundsWithoutList;
         bool above = BelongsAbove(readout);
         if (!_processesOpen || above == _listAbove)
@@ -1840,6 +1850,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private void PaintGear(Graphics g)
     {
+        if (!HasGear)
+            return;
         var color = _settings.Look[LookColor.Gear] is Color own ? (_gearHot ? Look.Mix(own, Look.IsLight(own) ? Color.Black : Color.White, 0.35) : own)
             : _gearHot ? (Look.IsLight(Palette.Background) ? Color.Black : GearHotColor) : GearColor;
         if (Behind is { } behind)
@@ -2104,7 +2116,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             ReadoutChanged();
         Invalidate();
         RedrawModules(onlyGraphs: false);
+        HasReadings = true; // from now on, a module that shows more or less gets larger or smaller
     }
+
+    /// <summary>The first readings have been shown: until then, what's shown isn't what will be.</summary>
+    internal bool HasReadings { get; private set; }
 
     // ---- layout and painting ---------------------------------------------------------------
 

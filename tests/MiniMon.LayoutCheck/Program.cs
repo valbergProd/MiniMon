@@ -221,7 +221,89 @@ for (int gray = 0; gray < 256; gray += 5)
     var adapted = Backdrop.Readable(text, behind);
     Check($"{Look.ToHex(text)} over {Look.ToHex(behind)} became {Look.ToHex(adapted)}", Look.Contrast(adapted, behind) >= Math.Max(3, Math.Min(Look.Contrast(text, behind), 5.5)));
 }
-Console.WriteLine("modules, snapping, graphs, formats and adapting colors checked");
+
+// Windows snapped together and dragged as one land as the one nearest another would; one that's
+// freed goes the shortest way out, a gap from all the others.
+{
+    var screen = new Rectangle(-2000, -2000, 6000, 6000);
+    var group = Snapping.MoveGroup(new[] { new Rectangle(0, 0, 100, 30), new Rectangle(0, 30, 100, 26) }, new[] { new Rectangle(105, 31, 50, 26) }, 10);
+    Check($"a group snapped by {group}, not 5,1", group == new Size(5, 1));
+    var freed = Snapping.Free(new Rectangle(0, 30, 100, 26), new[] { new Rectangle(0, 0, 200, 30) }, screen, 16);
+    Check($"one below was freed to {freed}, not 0,46", freed == new Point(0, 46));
+    var between = Snapping.Free(new Rectangle(100, 0, 50, 30), new[] { new Rectangle(0, 0, 100, 30), new Rectangle(150, 0, 100, 30) }, screen, 16);
+    Check($"one between two was freed to {between}, not 100,-46", between == new Point(100, -46));
+    var atTop = Snapping.Free(new Rectangle(0, 0, 100, 26), new[] { new Rectangle(0, 26, 200, 30) }, new Rectangle(0, 0, 1000, 1000), 16);
+    Check($"one at the top of the screen was freed to {atTop}, not 0,72 (down past the other, not up off the screen)", atTop == new Point(0, 72));
+}
+
+// Automatic colors: off for all, or for one; a color of its own still wins, and "—" stays gray.
+{
+    var all = new Look { AutoColors = false };
+    var one = new Look();
+    one.SetFixed(LookColor.CpuLoad, true);
+    one[LookColor.GpuTemp] = Color.FromArgb(0xFF, 0x00, 0xFF);
+    var dark = Palette.Dark;
+    Check("automatic colors off: a value isn't red", all.ColorOf(LookColor.GpuTemp, Tone.Hot, dark) == dark.Normal && all.InEffect(LookColor.GpuTemp, true) == dark.Normal);
+    Check("automatic colors off for CPU load only", one.ColorOf(LookColor.CpuLoad, Tone.Hot, dark) == dark.Normal && one.ColorOf(LookColor.GpuLoad, Tone.Hot, dark) == dark.Hot && one.InEffect(LookColor.GpuLoad, true) is null);
+    Check("a color of its own", one.ColorOf(LookColor.GpuTemp, Tone.Cool, dark) == Color.FromArgb(0xFF, 0x00, 0xFF));
+    Check("top temperatures and missing values keep theirs", all.ColorOf(LookColor.TopTemp, Tone.Peak, dark) == dark.Peak && all.ColorOf(LookColor.GpuTemp, Tone.Missing, dark) == dark.Missing);
+    var back = new Look();
+    foreach (var line in one.Save().Append("Look.AutoColors=False"))
+        back.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("automatic colors are saved", !back.AutoColors && back.IsFixed(LookColor.CpuLoad) && !back.IsFixed(LookColor.GpuLoad));
+}
+
+// Modules snapped together have one frame around them: none where they touch, and no gap at the corners.
+{
+    var wide = new Rectangle(0, 0, 200, 30);
+    var below = new Rectangle(0, 30, 100, 26);
+    var touching = Snapping.Touching(below, new[] { wide });
+    Check($"where one below touches: {string.Join(", ", touching)}", touching.Count == 1 && touching[0] == (Side.Top, 0, 100));
+    using var picture = new Bitmap(220, 70);
+    using (var g = Graphics.FromImage(picture))
+    {
+        g.Clear(Color.Black);
+        foreach (var (window, other) in new[] { (wide, below), (below, wide) })
+        {
+            var open = Snapping.Touching(window, new[] { other }).Select(t => (t.Side, t.From - (t.Side is Side.Top or Side.Bottom ? window.X : window.Y), t.To - (t.Side is Side.Top or Side.Bottom ? window.X : window.Y))).ToList();
+            var state = g.Save();
+            g.TranslateTransform(window.X, window.Y);
+            g.SetClip(new Rectangle(0, 0, window.Width, window.Height));
+            Chrome.PaintFrame(g, new Rectangle(0, 0, window.Width, window.Height), 1, Color.White, 0, open);
+            g.Restore(state);
+        }
+    }
+    bool Line(int x, int y) => picture.GetPixel(x, y).R > 128;
+    Check("no frame between modules that touch", !Line(50, 29) && !Line(50, 30));
+    Check("the frame goes on where they don't touch", Line(150, 29) && Line(199, 15));
+    Check("one line down the left side of both", Enumerable.Range(0, 56).All(y => Line(0, y)));
+    Check("the inner corner is closed", Line(99, 29) && Enumerable.Range(30, 26).All(y => Line(99, y)) && Line(50, 55));
+
+    // Three that meet in a T: two side by side on top of a wide one. Nothing at all where they meet.
+    var left = new Rectangle(0, 0, 100, 30);
+    var right = new Rectangle(100, 0, 100, 30);
+    var under = new Rectangle(0, 30, 200, 26);
+    using var t = new Bitmap(220, 70);
+    using (var g = Graphics.FromImage(t))
+    {
+        g.Clear(Color.Black);
+        var all = new[] { left, right, under };
+        foreach (var window in all)
+        {
+            var open = Snapping.Touching(window, all.Where(o => o != window)).Select(o => (o.Side, o.From - (o.Side is Side.Top or Side.Bottom ? window.X : window.Y), o.To - (o.Side is Side.Top or Side.Bottom ? window.X : window.Y))).ToList();
+            var state = g.Save();
+            g.TranslateTransform(window.X, window.Y);
+            g.SetClip(new Rectangle(0, 0, window.Width, window.Height));
+            Chrome.PaintFrame(g, new Rectangle(0, 0, window.Width, window.Height), 2, Color.White, 0, open);
+            g.Restore(state);
+        }
+    }
+    bool At(int x, int y) => t.GetPixel(x, y).R > 128;
+    var inside = Enumerable.Range(2, 196).SelectMany(x => Enumerable.Range(2, 52).Select(y => (x, y))).Where(p => At(p.x, p.y)).ToList();
+    Check($"nothing inside three modules that meet in a T ({inside.Count} px, first at {inside.FirstOrDefault()})", inside.Count == 0);
+    Check("one frame around the T", Enumerable.Range(0, 200).All(x => At(x, 0) && At(x, 55)) && Enumerable.Range(0, 56).All(y => At(0, y) && At(199, y)));
+}
+Console.WriteLine("modules, snapping, graphs, formats, colors and frames checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;

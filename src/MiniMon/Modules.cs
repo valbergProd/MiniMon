@@ -107,6 +107,27 @@ internal static class Modules
         _ => "CPU load",
     };
 
+    /// <summary>What a module is called, as in a window's title.</summary>
+    public static string TitleOf(ModuleId id) => id switch
+    {
+        ModuleId.Gpu => "GPU",
+        ModuleId.Ram => "RAM",
+        ModuleId.Cpu => "CPU",
+        ModuleId.GpuTemp => "GPU temperature",
+        ModuleId.GpuLoad => "GPU load",
+        ModuleId.GpuMemory => "VRAM used",
+        ModuleId.GpuFree => "VRAM free",
+        ModuleId.RamTemp => "RAM temperature",
+        ModuleId.RamMemory => "RAM used",
+        ModuleId.RamFree => "RAM free",
+        ModuleId.CpuTemp => "CPU temperature",
+        ModuleId.CpuLoad => "CPU load",
+        ModuleId.Top => "Top temperatures",
+        ModuleId.Fps => "FPS",
+        ModuleId.Status => "Status message",
+        _ => $"{NameOf(ValueOf(id))} graph",
+    };
+
     /// <summary>What a module shows, from left to right. One value has its component's name with it.</summary>
     public static IReadOnlyList<GridItem> Shown(ModuleId id) => id switch
     {

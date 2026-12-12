@@ -6,6 +6,9 @@ internal sealed partial class MainForm
     private readonly Dictionary<ModuleId, ModuleForm> _modules = new();
     private readonly List<ToolStripMenuItem> _snapItems = new();
     private ContextMenuStrip? _moduleMenu;
+    private ToolStripMenuItem? _freeItem;
+    private TextFrameForm? _moduleFrame; // a module's frame, while it's open
+    private ModuleId _moduleFrameOf;
     private ModuleForm? _menuModule; // the one that menu is for
     private bool _modulesOpen; // once the window has been shown
     private bool _modulesPop; // new ones are the user's doing, not those that were out already at the start
@@ -93,6 +96,9 @@ internal sealed partial class MainForm
                 continue;
             var module = new ModuleForm(this, id);
             module.StartWith(_readoutScale);
+            // The window first: when WinForms makes it, it sets the size it had before over the one it's given
+            // (with a see-through background, a smaller one).
+            _ = module.Handle;
             module.Bounds = PlaceFor(module);
             _modules[id] = module;
             module.Restyle();
@@ -161,17 +167,72 @@ internal sealed partial class MainForm
                 _settings.Save();
                 _appearance?.FillIn();
             };
+            _freeItem = new ToolStripMenuItem("Free from the others") { ShortcutKeyDisplayString = "Double-click" };
+            _freeItem.Click += (_, _) => _menuModule?.Free();
+            var frame = new ToolStripMenuItem("Frame…");
+            frame.Click += (_, _) => ShowModuleFrame(_menuModule!);
             var snap = new ToolStripMenuItem("Snappy modules");
             snap.Click += (_, _) => SetSnap(!_settings.SnapModules);
             _snapItems.Add(snap);
             var appearance = new ToolStripMenuItem("Appearance…");
             appearance.Click += (_, _) => ShowAppearance();
-            _moduleMenu.Items.AddRange(new ToolStripItem[] { back, all, new ToolStripSeparator(), snap, appearance });
+            _moduleMenu.Items.AddRange(new ToolStripItem[] { back, all, new ToolStripSeparator(), _freeItem, frame, snap, appearance });
         }
         _menuModule = module;
+        _freeItem!.Enabled = module.IsAttached;
         StyleMenu(_moduleMenu, _minimal ? new DarkMenuRenderer() : new ToolStripSystemRenderer(), _minimal ? Palette.Dark.Normal : Color.Black);
         SyncMenuChecks();
         _moduleMenu.Show(Cursor.Position);
+    }
+
+    /// <summary>A module's frame: its own, apart from the MiniMon window's (Window → Frame).</summary>
+    private void ShowModuleFrame(ModuleForm module)
+    {
+        _moduleFrameOf = module.Id;
+        string title = $"Frame: {Modules.TitleOf(module.Id)}";
+        if (_moduleFrame is null)
+        {
+            _moduleFrame = new TextFrameForm(_scale, module: true) { Icon = Icon, TopMost = _settings.HoverOver, StartPosition = FormStartPosition.Manual };
+            void Changed()
+            {
+                RefreshModules();
+                RedrawFrames();
+                // Part of the look: saved with it, or with what's being changed in Appearance.
+                if (_appearance is null)
+                    _settings.Save();
+                else
+                    _appearance.LookChanged();
+                _moduleFrame?.Show(default, $"Frame: {Modules.TitleOf(_moduleFrameOf)}", _settings.Look.ModuleFrameOf(_moduleFrameOf), Look.StandardFrame, _settings.Look.IsFramedAlone(_moduleFrameOf));
+            }
+            _moduleFrame.Changed += (_, frame) =>
+            {
+                // The whole group's frame, unless this one is framed on its own.
+                if (_modules.TryGetValue(_moduleFrameOf, out var framed))
+                {
+                    foreach (var module in FrameGroupOf(framed))
+                        _settings.Look.SetModuleFrame(module.Id, frame);
+                }
+                Changed();
+            };
+            _moduleFrame.AloneChanged += alone =>
+            {
+                _settings.Look.SetFramedAlone(_moduleFrameOf, alone);
+                if (!alone && _modules.TryGetValue(_moduleFrameOf, out var framed))
+                    JoinFrames(framed, Array.Empty<ModuleForm>()); // the group's again
+                Changed();
+            };
+            _moduleFrame.FormClosed += (_, _) => _moduleFrame = null;
+            var screen = Screen.FromRectangle(module.Bounds).WorkingArea;
+            var at = new Point(module.Right + S(8), module.Top);
+            if (at.X + _moduleFrame.Width > screen.Right)
+                at.X = module.Left - S(8) - _moduleFrame.Width;
+            _moduleFrame.Location = new Point(Math.Clamp(at.X, screen.Left, Math.Max(screen.Left, screen.Right - _moduleFrame.Width)), Math.Clamp(at.Y, screen.Top, Math.Max(screen.Top, screen.Bottom - _moduleFrame.Height)));
+            _moduleFrame.Show(default, title, _settings.Look.ModuleFrameOf(module.Id), Look.StandardFrame, _settings.Look.IsFramedAlone(module.Id));
+            _moduleFrame.Show(this);
+            return;
+        }
+        _moduleFrame.Show(default, title, _settings.Look.ModuleFrameOf(module.Id), Look.StandardFrame, _settings.Look.IsFramedAlone(module.Id));
+        _moduleFrame.Activate();
     }
 
     /// <summary>Settings → Module physics.</summary>
@@ -208,8 +269,71 @@ internal sealed partial class MainForm
         }
     }
 
-    internal IReadOnlyCollection<Rectangle> SnapTargets(ModuleForm except) =>
-        _modules.Values.Where(m => m != except && m.Visible).Select(m => m.VisibleBounds).Append(VisibleBounds).ToList();
+    /// <summary>What can be seen of the MiniMon window if it were somewhere else.</summary>
+    internal Rectangle VisibleAt(Point location)
+    {
+        var r = VisibleBounds;
+        r.Offset(location.X - Left, location.Y - Top);
+        return r;
+    }
+
+    internal IReadOnlyCollection<Rectangle> SnapTargets(ModuleForm except) => SnapTargets(new[] { except }, exceptMain: false);
+
+    /// <summary>What windows that are dragged can snap to: all the others.</summary>
+    internal IReadOnlyCollection<Rectangle> SnapTargets(IEnumerable<ModuleForm> except, bool exceptMain)
+    {
+        var skip = except.ToHashSet();
+        var others = _modules.Values.Where(m => !skip.Contains(m) && m.Visible).Select(m => m.VisibleBounds);
+        return (exceptMain ? others : others.Append(VisibleBounds)).ToList();
+    }
+
+    /// <summary>The modules snapped to one, directly or through others, and whether the MiniMon window is among them: what moves with it.</summary>
+    internal (List<ModuleForm> Modules, bool Main) GroupOf(ModuleForm module)
+    {
+        var windows = _modules.Values.Where(m => m != module && m.Visible).Select(m => ((object)m, m.VisibleBounds)).ToList();
+        if (Visible && WindowState == FormWindowState.Normal)
+            windows.Add((this, VisibleBounds));
+        var found = Snapping.AttachedTo(module.VisibleBounds, windows).Select(f => f.Window).ToList();
+        return (found.OfType<ModuleForm>().ToList(), found.Contains(this));
+    }
+
+    /// <summary>
+    /// Which side of a module stays where it is when it gets larger or smaller, so it grows away from
+    /// that: the side the MiniMon window is on, if it's snapped to that, directly or through others;
+    /// otherwise the side it's attached at. What's attached on the other side moves along.
+    /// </summary>
+    internal (bool Right, bool Bottom) AnchorOf(ModuleForm module)
+    {
+        var me = module.VisibleBounds;
+        if (GroupOf(module).Main)
+        {
+            var main = VisibleBounds;
+            return (main.Left >= me.Right - 2, main.Top >= me.Bottom - 2);
+        }
+        var sides = _modules.Values.Where(m => m != module && m.Visible).Select(m => (Main: false, Side: Snapping.Attached(me, m.VisibleBounds))).ToList();
+        if (Visible && WindowState == FormWindowState.Normal)
+            sides.Add((true, Snapping.Attached(me, VisibleBounds)));
+        bool Has(Side side, bool main = false) => sides.Any(s => s.Side == side && (!main || s.Main));
+        return (Has(Side.Right) && (!Has(Side.Left) || Has(Side.Right, main: true) && !Has(Side.Left, main: true)),
+                Has(Side.Bottom) && (!Has(Side.Top) || Has(Side.Bottom, main: true) && !Has(Side.Top, main: true)));
+    }
+
+    private bool _carried; // moved along with modules that are dragged, which move what's attached to it themselves
+
+    /// <summary>Moves the window along with modules that are dragged.</summary>
+    internal void CarryTo(Point location)
+    {
+        if (location == Location)
+            return;
+        _carried = true;
+        // Not through Location, after which WinForms makes the window at least a title bar tall.
+        try { SetWindowPos(Handle, IntPtr.Zero, location.X, location.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+        finally { _carried = false; }
+        _followed = VisibleBounds;
+    }
+
+    /// <summary>It has been moved along with modules: as after a drag of its own.</summary>
+    internal void Carried() => AfterMoved();
 
     private void RememberPlace(ModuleForm module)
     {
@@ -225,10 +349,67 @@ internal sealed partial class MainForm
     }
 
     /// <summary>The user has placed a module.</summary>
-    internal void ModulePlaced()
+    /// <param name="moved">The one that was dragged, if one was: it may have come to others, and gets their frame.</param>
+    /// <param name="carried">What came along with that.</param>
+    internal void ModulePlaced(ModuleForm? moved = null, IReadOnlyCollection<ModuleForm>? carried = null)
     {
         RememberPlaces();
+        if (moved is not null)
+            JoinFrames(moved, carried ?? Array.Empty<ModuleForm>());
         _settings.Save();
+        RedrawFrames();
+    }
+
+    // ---- frames: one around the modules that are snapped together --------------------------
+
+    private bool FramedAlone(ModuleForm module) => _settings.Look.IsFramedAlone(module.Id);
+
+    /// <summary>The modules framed together with one: snapped to it, directly or through others, and not framed on their own.</summary>
+    internal List<ModuleForm> FrameGroupOf(ModuleForm module)
+    {
+        if (FramedAlone(module) || !module.Visible)
+            return new List<ModuleForm> { module };
+        var others = _modules.Values.Where(m => m != module && m.Visible && !FramedAlone(m)).Select(m => (m, m.VisibleBounds));
+        return Snapping.AttachedTo(module.VisibleBounds, others).Select(f => f.Window).Prepend(module).ToList();
+    }
+
+    /// <summary>Where a module's frame is open, on the screen: where it touches others it's framed with.</summary>
+    internal List<(Side Side, int From, int To)> FrameOpenings(ModuleForm module)
+    {
+        if (!module.Visible || FramedAlone(module))
+            return new List<(Side, int, int)>();
+        var others = _modules.Values.Where(m => m != module && m.Visible && !FramedAlone(m) && _settings.Look.ModuleFrameOf(m.Id).IsOn).Select(m => m.VisibleBounds);
+        return Snapping.Touching(module.VisibleBounds, others);
+    }
+
+    /// <summary>
+    /// A module has come to others: they share one frame now. Theirs, if they have one, or else the one
+    /// it brought along. Those framed on their own keep theirs.
+    /// </summary>
+    private void JoinFrames(ModuleForm moved, IReadOnlyCollection<ModuleForm> carried)
+    {
+        var group = FrameGroupOf(moved);
+        var joined = group.Where(m => m != moved && !carried.Contains(m)).ToList();
+        if (joined.Count == 0)
+            return;
+        var look = _settings.Look;
+        var frame = joined.Select(m => look.ModuleFrameOf(m.Id)).FirstOrDefault(f => f.IsOn) is { IsOn: true } theirs ? theirs : look.ModuleFrameOf(moved.Id);
+        if (group.All(m => look.ModuleFrameOf(m.Id) == frame))
+            return;
+        foreach (var module in group)
+            look.SetModuleFrame(module.Id, frame);
+        RefreshModules();
+        _appearance?.LookChanged();
+    }
+
+    /// <summary>Draws the modules' frames again, as they're open or closed where modules touch.</summary>
+    internal void RedrawFrames()
+    {
+        foreach (var module in _modules.Values)
+        {
+            if (_settings.Look.ModuleFrameOf(module.Id).IsOn)
+                module.Redraw();
+        }
     }
 
     /// <summary>Where a module was last, or where there's room for it at the MiniMon window.</summary>
@@ -272,7 +453,7 @@ internal sealed partial class MainForm
             return;
         var (before, after) = (_followed, VisibleBounds);
         _followed = after;
-        if (before == after || before.IsEmpty)
+        if (before == after || before.IsEmpty || _carried)
             return;
         foreach (var (module, side) in _following ?? AttachedModules(before))
             module.MoveBy(Snapping.Along(side, before, after));

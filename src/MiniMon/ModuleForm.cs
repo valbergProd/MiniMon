@@ -30,6 +30,11 @@ internal sealed class ModuleForm : Form
     private Rectangle _start;
     private Point _startMouse;
 
+    // While it's being dragged: the windows snapped together with it, directly or through others, which
+    // come along, and where each of them was at first. The MiniMon window may be one of them.
+    private List<(ModuleForm Window, Point Start)> _group = new();
+    private Point? _mainStart;
+
     public ModuleId Id { get; }
 
     public ModuleForm(MainForm main, ModuleId id)
@@ -53,7 +58,12 @@ internal sealed class ModuleForm : Form
 
     private int S(int px) => (int)Math.Round(px * _dpi);
 
-    private Edges Around => Chrome.Around(CurrentLook, _main.IsMinimal, _dpi);
+    /// <summary>Its own frame: Window → Frame and Frame setup are the MiniMon window's only.</summary>
+    private TextFrame OwnFrame => CurrentLook.ModuleFrameOf(Id);
+
+    private WindowShape Shape => WindowShape.Of(OwnFrame);
+
+    private Edges Around => Chrome.Around(Shape, _main.IsMinimal, _dpi);
 
     private bool SeeThrough => _main.IsSeeThrough;
 
@@ -72,14 +82,14 @@ internal sealed class ModuleForm : Form
     }
 
     /// <summary>What can be seen of it, on the screen.</summary>
-    public Rectangle VisibleBounds
+    public Rectangle VisibleBounds => VisibleAt(Location);
+
+    /// <summary>What can be seen of it if it were somewhere else.</summary>
+    public Rectangle VisibleAt(Point location)
     {
-        get
-        {
-            var r = Chrome.Visible(CurrentLook, _main.IsMinimal, _dpi, Size);
-            r.Offset(Location);
-            return r;
-        }
+        var r = Chrome.Visible(Shape, _main.IsMinimal, _dpi, Size);
+        r.Offset(location);
+        return r;
     }
 
     // ---- layout ----------------------------------------------------------------------------
@@ -97,12 +107,12 @@ internal sealed class ModuleForm : Form
     {
         if (IsGraph)
             return SizeFor(new Size(S(170), S(CurrentLook.Graphs.Names ? 58 : 46)));
-        using var readout = new Readout(textScale, oneLine: true, _main.ContentsOf(Id), CurrentLook);
+        using var readout = new Readout(textScale, oneLine: true, _main.ContentsOf(Id), CurrentLook, useGrid: false);
         return SizeFor(readout.Size);
     }
 
     /// <summary>Whether there's anything to show: everything in it may be hidden.</summary>
-    public bool HasContent => IsGraph || _readout is { IsEmpty: false };
+    public bool HasContent => IsGraph ? CurrentLook.Graphs.Place != GraphPlace.Off : _readout is { IsEmpty: false };
 
     /// <summary>The look changed, or what's shown: fits the window to that, so the text keeps its size.</summary>
     public void Restyle()
@@ -112,12 +122,12 @@ internal sealed class ModuleForm : Form
             bool layered = (GetWindowLong(Handle, -20 /* GWL_EXSTYLE */) & WsExLayered) != 0;
             if (layered != SeeThrough)
                 UpdateStyles(); // see CreateParams
-            int corners = CurrentLook.Rounded && !SeeThrough /* rounds its own */ ? 2 /* round */ : 1;
+            int corners = Shape.Rounded && !SeeThrough /* rounds its own */ ? 2 /* round */ : 1;
             _ = DwmSetWindowAttribute(Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref corners, sizeof(int));
         }
         BackColor = _main.CurrentPalette.Background;
 
-        var now = (_main.ContentsOf(Id), CurrentLook.FontsKey, CurrentLook.Grid.Key, Around);
+        var now = (_main.ContentsOf(Id), CurrentLook.FontsKey, "", Around);
         if (!now.Equals(_laidOut))
         {
             _arrangements = Modules.Arrangements(Id, _main.IsShown).Select(FrameSetup.Arrangement).ToArray();
@@ -127,7 +137,7 @@ internal sealed class ModuleForm : Form
             size += new Size(around.Left + around.Right - before.Left - before.Right, around.Top + around.Bottom - before.Top - before.Bottom);
             if (_readout is { IsEmpty: false })
             {
-                using var next = new Readout(_textScale, oneLine: true, contents, CurrentLook, CurrentLook.Grid.On ? null : _arrangement);
+                using var next = new Readout(_textScale, oneLine: true, contents, CurrentLook, _arrangement, useGrid: false);
                 if (!next.IsEmpty)
                     size += next.Size - _readout.Size;
             }
@@ -135,12 +145,19 @@ internal sealed class ModuleForm : Form
             {
                 size = natural; // there was nothing in it
             }
-            bool first = _laidOut.Item2 is null;
+            // Until there are readings, what it shows isn't what it will: the text is fitted to the size it had.
+            bool first = _laidOut.Item2 is null || !_main.HasReadings;
             _laidOut = now;
             if (first || size == Size || size.Width < 1 || size.Height < 1)
+            {
                 LayoutContent();
+            }
             else
-                Size = size; // which lays it out
+            {
+                // Larger or smaller, such as the status message for another status: away from what it's at.
+                var (right, bottom) = Visible ? _main.AnchorOf(this) : default;
+                Bounds = new Rectangle(right ? Right - size.Width : Left, bottom ? Bottom - size.Height : Top, size.Width, size.Height); // which lays it out
+            }
         }
         Redraw();
     }
@@ -157,7 +174,7 @@ internal sealed class ModuleForm : Form
         if (area.Width <= 0 || area.Height <= 0)
             return;
         var contents = _main.ContentsOf(Id);
-        Readout Make(float scale, FrameSetup? arrangement) => new(scale, oneLine: true, contents, CurrentLook, arrangement);
+        Readout Make(float scale, FrameSetup? arrangement) => new(scale, oneLine: true, contents, CurrentLook, arrangement, useGrid: false);
         bool Fits(Size size) => size.Width <= area.Width && size.Height <= area.Height;
 
         var line = Make(_textScale > 0 ? _textScale : _dpi, null);
@@ -171,7 +188,7 @@ internal sealed class ModuleForm : Form
 
         FrameSetup? best = null;
         float zoom = 0;
-        foreach (var arrangement in CurrentLook.Grid.On ? new FrameSetup?[] { null } : _arrangements.Prepend(null))
+        foreach (var arrangement in _arrangements.Prepend(null))
         {
             using var probe = Make(_dpi, arrangement);
             float z = Math.Min(area.Width / (float)probe.Size.Width, area.Height / (float)probe.Size.Height);
@@ -244,8 +261,8 @@ internal sealed class ModuleForm : Form
         var layers = new (double, Action<Graphics>)[] { (1, PaintBelow), (_main.TextOpacity, PaintText), (1, PaintEdge) };
         if (_main.TextOpacity >= 1) // all the same: one layer will do
             layers = new (double, Action<Graphics>)[] { (1, g => { PaintBelow(g); PaintText(g); PaintEdge(g); }) };
-        _surface.Show(Handle, ClientSize, Chrome.Background(CurrentLook, _main.IsMinimal, _dpi, ClientSize), _main.CurrentPalette.Background, _main.BackgroundOpacity,
-            CurrentLook.Rounded ? S(8) : 0, layers);
+        _surface.Show(Handle, ClientSize, Chrome.Background(Shape, _main.IsMinimal, _dpi, ClientSize), _main.CurrentPalette.Background, _main.BackgroundOpacity,
+            Shape.Rounded ? S(8) : 0, layers);
     }
 
     private Backdrop? _backdrop;
@@ -338,12 +355,17 @@ internal sealed class ModuleForm : Form
 
     private void PaintEdge(Graphics g)
     {
-        var look = CurrentLook;
+        var frame = OwnFrame;
         bool minimal = _main.IsMinimal;
-        int radius = minimal && look.Rounded ? S(8) : 0;
-        if (look.BorderWidth > 0)
+        int radius = minimal && frame.Rounded ? S(8) : 0;
+        if (frame.IsOn)
         {
-            Chrome.PaintFrame(g, Chrome.Frame(look, minimal, _dpi, ClientSize), look.BorderWidth, _main.FrameColorOver(Behind), radius);
+            var color = frame.Color ?? Look.StandardFrame;
+            if (Behind is { } behind)
+                color = Backdrop.Readable(color, behind.Average, 3);
+            // Open where it touches the others it's framed with: one frame goes around them all.
+            var open = _main.FrameOpenings(this).Select(o => (o.Side, o.From - (o.Side is Side.Top or Side.Bottom ? Left : Top), o.To - (o.Side is Side.Top or Side.Bottom ? Left : Top))).ToList();
+            Chrome.PaintFrame(g, Chrome.Frame(Shape, minimal, _dpi, ClientSize), frame.Width, color, radius, open);
             return;
         }
         if (SeeThrough)
@@ -389,6 +411,12 @@ internal sealed class ModuleForm : Form
         _startMouse = MainForm.MouseAt();
         _dragged = false;
         _trail.Clear();
+        // What's snapped to it comes along: they move as one.
+        var (modules, main) = _main.GroupOf(this);
+        foreach (var module in modules)
+            module.StopGliding();
+        _group = modules.Select(m => (m, m.Location)).ToList();
+        _mainStart = main ? _main.Location : null;
     }
 
     protected override void OnResizeEnd(EventArgs e)
@@ -397,7 +425,78 @@ internal sealed class ModuleForm : Form
         if (_dragged && _main.Physics)
             Drop();
         else
-            _main.ModulePlaced();
+            LetGo();
+    }
+
+    /// <summary>The move is over: what came along stays where it is now.</summary>
+    private void LetGo()
+    {
+        bool carriedMain = _mainStart is Point start && start != _main.Location;
+        var carried = _group.Select(g => g.Window).ToList();
+        _group.Clear();
+        _mainStart = null;
+        if (carriedMain)
+            _main.Carried();
+        _main.ModulePlaced(this, carried);
+    }
+
+    /// <summary>What can be seen of it and of what comes along, that far from where the drag started.</summary>
+    private List<Rectangle> GroupAt(Size offset)
+    {
+        var all = new List<Rectangle> { VisibleAt(_start.Location + offset) };
+        all.AddRange(_group.Select(g => g.Window.VisibleAt(g.Start + offset)));
+        if (_mainStart is Point main)
+            all.Add(_main.VisibleAt(main + offset));
+        return all;
+    }
+
+    /// <summary>What it and what comes along can snap to: the others.</summary>
+    private IReadOnlyCollection<Rectangle> Targets => _main.SnapTargets(_group.Select(g => g.Window).Append(this), exceptMain: _mainStart is not null);
+
+    /// <summary>Puts what comes along that far from where it was.</summary>
+    private void CarryGroup(Size offset)
+    {
+        foreach (var (window, start) in _group)
+            window.Location = start + offset;
+        if (_mainStart is Point main)
+            _main.CarryTo(main + offset);
+    }
+
+    /// <summary>Moves what comes along by as much as it moved itself.</summary>
+    private void Carry(Size by)
+    {
+        if (by.IsEmpty)
+            return;
+        foreach (var (window, _) in _group)
+            window.Location += by;
+        if (_mainStart is not null)
+            _main.CarryTo(_main.Location + by);
+    }
+
+    /// <summary>Whether it's snapped to anything: the MiniMon window or another module.</summary>
+    public bool IsAttached => _main.GroupOf(this) is var (modules, main) && (modules.Count > 0 || main);
+
+    /// <summary>
+    /// Double-click, or the menu: comes loose from what it's snapped to, a small gap away, so it can be
+    /// dragged on its own.
+    /// </summary>
+    public void Free()
+    {
+        if (!Visible || !IsAttached)
+            return;
+        StopGliding();
+        _group.Clear();
+        _mainStart = null;
+        var visible = VisibleBounds;
+        var to = Snapping.Free(visible, _main.SnapTargets(this), Screen.FromRectangle(visible).WorkingArea, S(16)); // farther than it snaps when it's dropped
+        var rest = new Point(Left + to.X - visible.X, Top + to.Y - visible.Y);
+        if (_main.Physics)
+        {
+            Glide(rest, default);
+            return;
+        }
+        Location = rest;
+        LetGo();
     }
 
     // ---- weight ----------------------------------------------------------------------------
@@ -424,17 +523,31 @@ internal sealed class ModuleForm : Form
             velocity = new SizeF((_trail.Last().At.X - _trail.Peek().At.X) * 1000f / span, (_trail.Last().At.Y - _trail.Peek().At.Y) * 1000f / span);
         int On(float speed) => (int)Math.Clamp(speed * 0.045f, -S(26), S(26));
         var free = DraggedTo(pull: 0);
-        var to = new Rectangle(free.X + On(velocity.Width), free.Y + On(velocity.Height), Width, Height);
+        var to = free;
+        var others = Targets;
+        Size OffsetOf(Rectangle r) => new(r.X - _start.X, r.Y - _start.Y);
+        // Dropped where it snaps: it stays there. Otherwise it glides on, but not onto another window.
+        if (!_main.Snaps || Snapping.SnapGroup(GroupAt(OffsetOf(free)), others, S(12)) == (null, null))
+        {
+            foreach (float share in new[] { 1, 0.75f, 0.5f, 0.25f, 0 })
+            {
+                to = new Rectangle(free.X + (int)(On(velocity.Width) * share), free.Y + (int)(On(velocity.Height) * share), Width, Height);
+                var landed = GroupAt(OffsetOf(to));
+                if (!landed.Any(mine => others.Any(o => o.IntersectsWith(mine))))
+                    break;
+            }
+        }
         var wall = (X: false, Y: false);
         if (_main.Snaps)
         {
-            var visible = Chrome.Visible(CurrentLook, _main.IsMinimal, _dpi, Size);
-            var at = new Rectangle(to.X + visible.X, to.Y + visible.Y, visible.Width, visible.Height);
-            var others = _main.SnapTargets(this);
-            var snapped = Snapping.Move(at, others, S(12));
-            to.Offset(snapped.X - at.X, snapped.Y - at.Y);
-            foreach (var side in others.Select(o => Snapping.Attached(o, snapped)))
-                wall = (wall.X || side is Side.Left or Side.Right, wall.Y || side is Side.Top or Side.Bottom);
+            // What comes along may be what lands next to another.
+            var snap = Snapping.MoveGroup(GroupAt(OffsetOf(to)), others, S(12));
+            to.Offset(snap.Width, snap.Height);
+            foreach (var mine in GroupAt(OffsetOf(to)))
+            {
+                foreach (var side in others.Select(o => Snapping.Attached(o, mine)))
+                    wall = (wall.X || side is Side.Left or Side.Right, wall.Y || side is Side.Top or Side.Bottom);
+            }
         }
         Glide(to.Location, wall);
     }
@@ -444,6 +557,8 @@ internal sealed class ModuleForm : Form
     {
         if (!Visible)
             return;
+        _group.Clear();
+        _mainStart = null;
         var rest = Location;
         int hop = S(14);
         var away = Top >= from.Bottom - 2 ? new Size(0, -hop) : Bottom <= from.Top + 2 ? new Size(0, hop) : Left >= from.Right - 2 ? new Size(-hop, 0) : Right <= from.Left + 2 ? new Size(hop, 0) : new Size(0, -hop);
@@ -459,7 +574,7 @@ internal sealed class ModuleForm : Form
         _wall = wall;
         if (_away.IsEmpty)
         {
-            _main.ModulePlaced();
+            LetGo();
             return;
         }
         _glideStart = Environment.TickCount64;
@@ -467,14 +582,15 @@ internal sealed class ModuleForm : Form
         _gliding.Tick += (_, _) =>
         {
             double t = (Environment.TickCount64 - _glideStart) / 1000.0;
-            if (t > 0.5)
-            {
-                StopGliding();
-                Location = _rest;
-                _main.ModulePlaced();
+            bool done = t > 0.5;
+            var next = done ? _rest : new Point(_rest.X + Away(_away.Width, t, _wall.X), _rest.Y + Away(_away.Height, t, _wall.Y));
+            var before = Location;
+            Location = next;
+            Carry(new Size(next.X - before.X, next.Y - before.Y)); // what's snapped to it glides along
+            if (!done)
                 return;
-            }
-            Location = new Point(_rest.X + Away(_away.Width, t, _wall.X), _rest.Y + Away(_away.Height, t, _wall.Y));
+            StopGliding();
+            LetGo();
         };
         _gliding.Start();
     }
@@ -511,14 +627,13 @@ internal sealed class ModuleForm : Form
     private Rectangle DraggedTo(float pull)
     {
         var mouse = MainForm.MouseAt();
-        var window = new Rectangle(_start.X + mouse.X - _startMouse.X, _start.Y + mouse.Y - _startMouse.Y, Width, Height);
+        var offset = new Size(mouse.X - _startMouse.X, mouse.Y - _startMouse.Y);
+        var window = new Rectangle(_start.Location + offset, Size);
         if (!_main.Snaps || pull == 0)
             return window;
-        // What can be seen of it is what lands next to the others.
-        var visible = Chrome.Visible(CurrentLook, _main.IsMinimal, _dpi, Size);
-        var at = new Rectangle(window.X + visible.X, window.Y + visible.Y, visible.Width, visible.Height);
-        var snapped = Snapping.Move(at, _main.SnapTargets(this), S(10));
-        window.Offset((int)Math.Round((snapped.X - at.X) * pull), (int)Math.Round((snapped.Y - at.Y) * pull));
+        // What can be seen of it, and of what comes along, is what lands next to the others.
+        var snap = Snapping.MoveGroup(GroupAt(offset), Targets, S(10));
+        window.Offset((int)Math.Round(snap.Width * pull), (int)Math.Round(snap.Height * pull));
         return window;
     }
 
@@ -531,7 +646,7 @@ internal sealed class ModuleForm : Form
         var r = Rectangle.FromLTRB(_start.Left + (left ? dx : 0), _start.Top + (top ? dy : 0), _start.Right + (right ? dx : 0), _start.Bottom + (bottom ? dy : 0));
         if (_main.Snaps)
         {
-            var v = Chrome.Visible(CurrentLook, _main.IsMinimal, _dpi, r.Size);
+            var v = Chrome.Visible(Shape, _main.IsMinimal, _dpi, r.Size);
             var at = new Rectangle(r.X + v.X, r.Y + v.Y, v.Width, v.Height);
             var s = Snapping.Resize(at, left, top, right, bottom, _main.SnapTargets(this), S(10));
             r = Rectangle.FromLTRB(r.Left + s.Left - at.Left, r.Top + s.Top - at.Top, r.Right + s.Right - at.Right, r.Bottom + s.Bottom - at.Bottom);
@@ -555,7 +670,9 @@ internal sealed class ModuleForm : Form
                 _main.ShowModuleMenu(this);
                 return;
             case WM_CONTEXTMENU:
+                return;
             case WM_NCLBUTTONDBLCLK:
+                Free();
                 return;
             case WM_MOVING:
             case WM_SIZING:
@@ -569,6 +686,8 @@ internal sealed class ModuleForm : Form
                     _trail.Enqueue((Environment.TickCount64, MainForm.MouseAt()));
                     while (_trail.Count > 40)
                         _trail.Dequeue();
+                    CarryGroup(new Size(r.X - _start.X, r.Y - _start.Y));
+                    BeginInvoke(_main.RedrawFrames); // where it leaves others, or comes to them, their frames close or open
                 }
                 Marshal.Copy(new[] { r.Left, r.Top, r.Right, r.Bottom }, 0, m.LParam, 4);
                 m.Result = (IntPtr)1;

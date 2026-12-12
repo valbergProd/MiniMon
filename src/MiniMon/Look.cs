@@ -35,6 +35,22 @@ internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
     public const int MaxLength = 40;
 }
 
+/// <summary>
+/// A frame around one text: its thickness, px (0 is none), color (null is the window frame's), rounded
+/// corners, and how much larger than the text it is on each side, px (below 0 is smaller).
+/// </summary>
+internal readonly record struct TextFrame(int Width, Color? Color, bool Rounded, Edges Edges)
+{
+    public bool IsOn => Width > 0;
+
+    public string Save() => $"{Width}|{(Color is Color c ? Look.ToHex(c) : "")}|{Rounded}|{Edges.Save()}";
+
+    public static TextFrame? Parse(string value) =>
+        value.Split('|', 4) is [var width, var color, var rounded, var edges] && int.TryParse(width, out int w) && bool.TryParse(rounded, out bool r) // the edges have | in them too
+            ? new TextFrame(Math.Clamp(w, 0, Look.MaxBorder), Look.ParseColor(color), r, Edges.Parse(edges))
+            : null;
+}
+
 /// <summary>What the process list's arrow looks like.</summary>
 internal enum ArrowType
 {
@@ -77,6 +93,71 @@ internal sealed class Look
     // Graphs in another style than the rest.
     private readonly Dictionary<LookColor, GraphStyle> _graphStyles = new();
 
+    // Texts with a frame of their own, and modules.
+    private readonly Dictionary<LookColor, TextFrame> _frames = new();
+    private readonly Dictionary<ModuleId, TextFrame> _moduleFrames = new();
+
+    /// <summary>The color of a frame that hasn't been given one: a text's or a module's (the window's own is under Window → Frame).</summary>
+    public static readonly Color StandardFrame = Color.FromArgb(0x70, 0x70, 0x78);
+
+    private readonly HashSet<ModuleId> _framedAlone = new(); // modules framed on their own, not with those they're snapped to
+
+    /// <summary>Whether a module has a frame of its own, also when it's snapped to others; otherwise they share one frame around them.</summary>
+    public bool IsFramedAlone(ModuleId id) => _framedAlone.Contains(id);
+
+    public void SetFramedAlone(ModuleId id, bool alone)
+    {
+        if (alone)
+            _framedAlone.Add(id);
+        else
+            _framedAlone.Remove(id);
+    }
+
+    /// <summary>A released module's frame: its own, not the MiniMon window's.</summary>
+    public TextFrame ModuleFrameOf(ModuleId id) => _moduleFrames.TryGetValue(id, out var frame) ? frame : default;
+
+    public void SetModuleFrame(ModuleId id, TextFrame frame)
+    {
+        if (frame == default)
+            _moduleFrames.Remove(id);
+        else
+            _moduleFrames[id] = frame;
+    }
+
+    public TextFrame FrameOf(LookColor what) => _frames.TryGetValue(what, out var frame) ? frame : default;
+
+    public void SetFrame(LookColor what, TextFrame frame)
+    {
+        if (frame == default)
+            _frames.Remove(what);
+        else
+            _frames[what] = frame;
+    }
+
+    /// <summary>Everything one text has of its own back to how it was: color, font, frame and so on. Not whether it's released.</summary>
+    public void ResetText(LookColor what)
+    {
+        this[what] = null;
+        _texts.Remove(what);
+        _names.Remove(what);
+        _formats.Remove(what);
+        _fixed.Remove(what);
+        _frames.Remove(what);
+        if (IsReading(what))
+            _graphStyles.Remove(OneOf(what));
+        if (IsStatus(what))
+            SetMessage(what, "");
+    }
+
+    /// <summary>The graphs as they were: style, time, size and colors, but where they are and which readings have one stay.</summary>
+    public void ResetGraphs()
+    {
+        Graphs = GraphLook.Default with { Place = Graphs.Place, Readings = Graphs.Readings };
+        _graphStyles.Clear();
+        this[LookColor.GraphCool] = null;
+        this[LookColor.GraphHot] = null;
+    }
+
     public TextStyle Text { get; set; } = TextStyle.Default;
 
     public ArrowShape Arrow { get; set; } = ArrowShape.Default;
@@ -113,6 +194,25 @@ internal sealed class Look
     /// such as light or dark text. Not the user's choice itself, but follows from the transparency.
     /// </summary>
     public bool BackgroundHidden { get; set; }
+
+    /// <summary>Readings are colored by their value, low, medium or high, unless they have a color of their own. Stored as "Look.AutoColors".</summary>
+    public bool AutoColors { get; set; } = true;
+
+    private readonly HashSet<LookColor> _fixed = new(); // readings that keep one color, "Look.Fixed"
+
+    /// <summary>Whether a reading keeps one color whatever its value, as the user has chosen for it.</summary>
+    public bool IsFixed(LookColor what) => _fixed.Contains(what);
+
+    public void SetFixed(LookColor what, bool on)
+    {
+        if (on)
+            _fixed.Add(what);
+        else
+            _fixed.Remove(what);
+    }
+
+    /// <summary>Whether a reading's color follows its value now: automatic colors are on, for it too, and it has no color of its own.</summary>
+    public bool ColorsByValue(LookColor what) => AutoColors && !_fixed.Contains(what) && this[what] is null;
 
     /// <summary>Automatic colors (°C and %): below this the low color, from this the medium one.</summary>
     public int WarmFrom { get; set; } = DefaultWarmFrom;
@@ -157,8 +257,9 @@ internal sealed class Look
         return (own.OutlineWidth ?? OutlineWidth, own.OutlineColor ?? InEffect(LookColor.Outline, minimal)!.Value);
     }
 
-    /// <summary>Changes whenever any font does.</summary>
-    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize}"));
+    /// <summary>Changes whenever any font does, or the frame around a text: what the texts are laid out by.</summary>
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize}")
+        .Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}")));
 
     public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
 
@@ -279,6 +380,11 @@ internal sealed class Look
         _graphStyles.Clear();
         _formats.Clear();
         _released.Clear();
+        _fixed.Clear();
+        _frames.Clear();
+        _moduleFrames.Clear();
+        _framedAlone.Clear();
+        AutoColors = true;
         GearMove = Point.Empty;
         Adaptive = false;
         BackgroundEdges = FrameEdges = default;
@@ -350,7 +456,7 @@ internal sealed class Look
             LookColor.High => palette.Hot,
             LookColor.Background => palette.Background,
             LookColor.Outline => IsLight(palette.Background) ? Color.White : Color.Black,
-            LookColor.Border or LookColor.GridLine => Color.FromArgb(0x70, 0x70, 0x78),
+            LookColor.Border or LookColor.GridLine => StandardFrame,
             LookColor.GridFill => palette.Background,
             LookColor.GraphCool => IsLight(palette.Background) ? Color.FromArgb(0x00, 0x8C, 0x9C) : Color.FromArgb(0x38, 0xC6, 0xD9),
             LookColor.GraphHot => IsLight(palette.Background) ? Color.FromArgb(0xD0, 0x20, 0x10) : Color.FromArgb(0xFF, 0x5A, 0x45),
@@ -360,13 +466,17 @@ internal sealed class Look
             LookColor.StatusMedium => palette.Warm,
             LookColor.StatusHeavy => Mix(palette.Warm, palette.Hot, 0.5),
             LookColor.StatusWarning => IsLight(palette.Background) ? Color.FromArgb(0xC0, 0x00, 0x00) : Color.FromArgb(0xFF, 0x35, 0x35),
+            _ when IsReading(what) && !ColorsByValue(what) => palette.Normal, // one color, as other text
             _ => null,
         };
     }
 
-    /// <summary>A reading's color: the user's, or the one its value gives it. "—" stays gray.</summary>
+    /// <summary>A reading's color: the user's, the one its value gives it, or that of other text if it isn't colored by its value. "—" stays gray.</summary>
     public Color ColorOf(LookColor what, Tone tone, Palette palette) =>
-        tone != Tone.Missing && this[what] is Color own ? own : palette.Of(tone);
+        tone == Tone.Missing ? palette.Of(tone)
+        : this[what] is Color own ? own
+        : IsReading(what) && !ColorsByValue(what) ? palette.Normal
+        : palette.Of(tone);
 
     // ---- settings file ---------------------------------------------------------------------
 
@@ -456,6 +566,29 @@ internal sealed class Look
             case "Look.GearMove" when value.Split('|') is [var gx, var gy] && int.TryParse(gx, out int right) && int.TryParse(gy, out int down):
                 GearMove = new Point(Math.Clamp(right, -MaxGearMove, MaxGearMove), Math.Clamp(down, -MaxGearMove, MaxGearMove)); break;
             case "Look.Adaptive" when bool.TryParse(value, out bool adaptive): Adaptive = adaptive; break;
+            case "Look.AutoColors" when bool.TryParse(value, out bool auto): AutoColors = auto; break;
+            case "Look.FramedAlone":
+                foreach (var name in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (Enum.TryParse<ModuleId>(name, out var alone) && Enum.IsDefined(alone))
+                        _framedAlone.Add(alone);
+                }
+                break;
+            case var moduleFrame when moduleFrame.StartsWith("Look.ModuleFrame.", StringComparison.Ordinal):
+                if (Enum.TryParse<ModuleId>(moduleFrame["Look.ModuleFrame.".Length..], out var framedModule) && Enum.IsDefined(framedModule) && TextFrame.Parse(value) is TextFrame its)
+                    SetModuleFrame(framedModule, its);
+                break;
+            case var frame when frame.StartsWith("Look.Frame.", StringComparison.Ordinal):
+                if (Enum.TryParse<LookColor>(frame["Look.Frame.".Length..], out var framed) && IsText(framed) && TextFrame.Parse(value) is TextFrame parsed)
+                    SetFrame(framed, parsed);
+                break;
+            case "Look.Fixed":
+                foreach (var name in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (Enum.TryParse<LookColor>(name, out var reading) && IsReading(reading))
+                        _fixed.Add(reading);
+                }
+                break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
             case "Look.Shadow" when bool.TryParse(value, out bool shadow): Shadow = shadow; break;
@@ -487,6 +620,16 @@ internal sealed class Look
             yield return FormattableString.Invariant($"Look.GearMove={GearMove.X}|{GearMove.Y}");
         if (Adaptive)
             yield return "Look.Adaptive=True";
+        if (!AutoColors)
+            yield return "Look.AutoColors=False";
+        if (_fixed.Count > 0)
+            yield return $"Look.Fixed={string.Join(',', _fixed.Order())}";
+        foreach (var (what, frame) in _frames.OrderBy(f => f.Key))
+            yield return $"Look.Frame.{what}={frame.Save()}";
+        foreach (var (id, frame) in _moduleFrames.OrderBy(f => f.Key))
+            yield return $"Look.ModuleFrame.{id}={frame.Save()}";
+        if (_framedAlone.Count > 0)
+            yield return $"Look.FramedAlone={string.Join(',', _framedAlone.Order())}";
         foreach (var id in _released.Order())
             yield return $"Look.Release.{id}=True";
         if (BackgroundEdges != default)

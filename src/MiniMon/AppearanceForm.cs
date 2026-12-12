@@ -109,7 +109,10 @@ internal sealed class AppearanceForm : Form
     private readonly NumericUpDown _graphHeight, _gearX, _gearY;
     private readonly Label _formatCaption;
     private readonly ComboBox _format;
-    private readonly CheckBox _adaptive;
+    private readonly CheckBox _adaptive, _autoColors, _auto;
+    private readonly InfoIcon _releaseInfo;
+    private TextFrameForm? _frameWindow; // the frame of the text that's selected, while it's open
+    private const string ReleaseTip = "Released, it gets a window of its own.\n\u2022 Drag it anywhere. Next to MiniMon or another module it snaps into place.\n\u2022 Snapped together, they move as one when you drag any of them, MiniMon too.\n\u2022 Double-click it to free it from the others, then drag it on its own.\n\u2022 Drag its edges to resize it.\n\u2022 Right-click it for a frame (snapped together, they share one), or to put it back.";
     private readonly CheckBox _graphNames, _releaseGraphs, _release, _releaseGraph, _releaseAll;
     private readonly Label _ownGraphCaption;
     private readonly ComboBox _ownGraph;
@@ -210,6 +213,9 @@ internal sealed class AppearanceForm : Form
         _boldText.CheckedChanged += (_, _) => Change(() => _look.Text = _look.Text with { Bold = _boldText.Checked });
         _shadow = Put(Check("Shadow"), x + S(200), y, S(96), S(22));
         _shadow.CheckedChanged += (_, _) => Change(() => _look.Shadow = _shadow.Checked);
+        _autoColors = Put(Check("Automatic colors for all values"), x, y + S(76), w, S(22));
+        _autoColors.CheckedChanged += (_, _) => Change(() => _look.AutoColors = _autoColors.Checked);
+        Put(new Label { Text = "Low, medium or high by the value (see Automatic colors). Off: each value keeps one color.", ForeColor = Text2 }, x, y + S(100), w, S(34));
 
         // See-through (the minimal design only): not through Change, which would fill in all the
         // controls again on every step of a drag.
@@ -240,6 +246,14 @@ internal sealed class AppearanceForm : Form
         _pickOutline = Put(new Button { Text = "Outline" }, x + S(238), S(8), S(62), S(25));
         _pickText.Click += (_, _) => PickFor(outline: false);
         _pickOutline.Click += (_, _) => PickFor(outline: true);
+        // A reading: colored by its value, or one color (shown for readings only, see ShowSelected).
+        _auto = Put(Check("Automatic color: low, medium or high by the value"), x, S(300), w, S(22));
+        _auto.CheckedChanged += (_, _) => Change(() =>
+        {
+            _look.SetFixed(Selected, !_auto.Checked);
+            if (_auto.Checked)
+                _look[Selected] = null; // its own color would be in the way
+        });
         // A name: the hardware's own (shown for names only, see ShowSelected).
         _hardware = Put(Check("Show hardware name"), x, S(298), S(150), S(22));
         _hardware.CheckedChanged += (_, _) => ChangeName(n => n with { Hardware = _hardware.Checked });
@@ -270,7 +284,12 @@ internal sealed class AppearanceForm : Form
         _ownSize = Put(Number(TextLook.MinSize, TextLook.MaxSize), x + S(100), y, S(56), S(24));
         _ownSize.Increment = 5;
         _ownSize.ValueChanged += (_, _) => ChangeText(t => t with { Size = (int)_ownSize.Value });
+        var resetText = Put(new Button { Text = "Reset" }, x + S(240), y - S(1), S(60), S(26));
+        resetText.Click += (_, _) => Change(() => _look.ResetText(Selected));
+        _saveTip.SetToolTip(resetText, "Back to the standard look for this text: color, font, frame and the rest");
         Caption("Outline", y += S(29));
+        var frame = Put(new Button { Text = "Frame…" }, x + S(240), y - S(1), S(60), S(26));
+        frame.Click += (_, _) => ShowFrame();
         _ownOutline = Put(Combo(), x + S(100), y, S(130), S(24));
         _ownOutline.Items.AddRange(Enumerable.Range(1, Look.MaxOutline).Select(n => (object)$"{n} px").Prepend("None").Prepend(Same).ToArray());
         _ownOutline.SelectedIndexChanged += (_, _) => ChangeText(t => t with { OutlineWidth = _ownOutline.SelectedIndex > 0 ? _ownOutline.SelectedIndex - 1 : null });
@@ -286,6 +305,7 @@ internal sealed class AppearanceForm : Form
         _ownGraph.SelectedIndexChanged += (_, _) => Change(() => _look.SetGraphStyle(Selected, _ownGraph.SelectedIndex > 0 ? (GraphStyle)(_ownGraph.SelectedIndex - 1) : null));
         _release = Put(Check("Release"), x, y += S(30), S(150), S(22));
         _release.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Selected)!.Value, _release.Checked));
+        _releaseInfo = Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + S(150), y + S(4), S(14), S(14)); // right after the text, see ShowSelected
         _releaseGraph = Put(Check("Release its graph"), x + S(160), y, S(140), S(22));
         _releaseGraph.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.GraphOf(Selected)!.Value, _releaseGraph.Checked));
         _releaseAll = Put(Check("Release all"), x, y + S(23), S(300), S(22)); // of its component
@@ -376,7 +396,9 @@ internal sealed class AppearanceForm : Form
         _graphGradient.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Gradient = _graphGradient.Checked });
         _graphFit = Put(Check("Zoom in on changes"), x + S(150), y, S(150), S(22));
         _graphFit.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Fit = _graphFit.Checked });
-        _releaseGraphs = Put(Check("Release all graphs"), x, y += S(25), S(140), S(22));
+        int releaseWidth = S(20) + TextRenderer.MeasureText("Release all graphs", _font).Width;
+        _releaseGraphs = Put(Check("Release all graphs"), x, y += S(25), releaseWidth, S(22));
+        Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + releaseWidth + S(2), y + S(4), S(14), S(14));
         _releaseGraphs.CheckedChanged += (_, _) => Change(() =>
         {
             foreach (var id in ShownGraphs)
@@ -386,6 +408,9 @@ internal sealed class AppearanceForm : Form
         _graphNames.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Names = _graphNames.Checked });
         _graphReadings = Put(new Button { Text = "Choose readings…" }, x + S(100), y + S(28), w - S(100), S(27));
         _graphReadings.Click += (_, _) => ChooseGraphs();
+        var resetGraphs = Put(new Button { Text = "Reset" }, x, y + S(28), S(92), S(27));
+        resetGraphs.Click += (_, _) => Change(() => _look.ResetGraphs());
+        _saveTip.SetToolTip(resetGraphs, "Back to the standard graphs: style, time, size and colors (where they are stays)");
         y = S(344);
 
         _making = Page.Arrow;
@@ -405,8 +430,8 @@ internal sealed class AppearanceForm : Form
         _making = Page.Gear;
         Caption("Type", y);
         _gear = Put(Combo(), x + S(100), y, S(150), S(24));
-        _gear.Items.AddRange(new object[] { "Gear", "Solid gear", "Menu lines", "Dots", "Vertical dots", "Sliders", "Ring", "Dot" }); // as GearType
-        _gear.SelectedIndexChanged += (_, _) => Change(() => _look.Gear = _look.Gear with { Type = (GearType)_gear.SelectedIndex });
+        _gear.Items.AddRange(new object[] { "None", "Gear", "Solid gear", "Menu lines", "Dots", "Vertical dots", "Sliders", "Ring", "Dot" }); // None, then as GearType
+        _gear.SelectedIndexChanged += (_, _) => Change(() => _look.Gear = _look.Gear with { Type = _gear.SelectedIndex == 0 ? GearType.None : (GearType)(_gear.SelectedIndex - 1) });
         Caption("Size", y + S(34), "px");
         _gearSize = Put(Number(GearShape.MinSize, GearShape.MaxSize), x + S(100), y + S(34), S(56), S(24));
         _gearSize.ValueChanged += (_, _) => Change(() => _look.Gear = _look.Gear with { Size = (int)_gearSize.Value });
@@ -661,6 +686,9 @@ internal sealed class AppearanceForm : Form
                 _format.SelectedIndex = Math.Min(_look.FormatOf(what), formats.Length - 1);
             _release.Text = name ? $"Release all of {row.Heading}" : reading ? "Release the number" : "Release";
             _release.Checked = _look.IsReleased(Modules.Of(what)!.Value);
+            // The explanation right after its text.
+            _release.Width = S(20) + TextRenderer.MeasureText(_release.Text, _release.Font).Width;
+            _releaseInfo.Left = _release.Right + S(2);
             if (reading)
             {
                 _ownGraph.SelectedIndex = _look.OwnGraphStyle(what) is GraphStyle style ? (int)style + 1 : 0;
@@ -679,17 +707,65 @@ internal sealed class AppearanceForm : Form
                 _ownName.Text = n.Own;
             _ownName.PlaceholderText = $"Own name instead of {_host.HardwareName(what, n.Short) ?? row.Heading}";
         }
-        _default.Text = ownOutline ? "Same as all text" : reading ? "Automatic (by value)" : "Use default color";
-        _default.Visible = colored && (ownOutline ? own.OutlineColor : _look[picked]) is not null;
-        _hint.Text = ownOutline ? "The outline of this text only." : reading ? "Automatic: low, medium or high, depending on the value."
+        _auto.Visible = colored && reading && !ownOutline && _look.AutoColors; // else a note instead, see _hint
+        // The frame window shows the frame of what's selected, if that's a text.
+        if (_frameWindow is not null)
+        {
+            if (text)
+                _frameWindow.Show(what, FrameTitle(what), _look.FrameOf(what), FrameColor);
+            else
+                _frameWindow.Close();
+        }
+        _releaseInfo.Visible = _release.Visible;
+        if (_auto.Visible)
+            ShowAuto(what);
+        _default.Text = ownOutline ? "Same as all text" : "Use default color";
+        _default.Visible = colored && (ownOutline ? own.OutlineColor : _look[picked]) is not null && !_auto.Visible;
+        _hint.Text = ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
             : what is LookColor.Low or LookColor.Medium or LookColor.High ? "Used by every value that's set to automatic."
             : what == LookColor.Outline ? "Picking a color turns the outline on."
             : what == LookColor.Arrow ? "The arrow that opens the process list."
-            : what == LookColor.Gear ? "The Settings button, in the Minimal design."
+            : what == LookColor.Gear ? "The Settings button, in the Minimal design. Without it, right-click MiniMon for the settings."
             : what == LookColor.Border ? "Picking a color turns the frame on." : "";
-        _hint.Visible = _hint.Text.Length > 0 && colored && !_message.Visible && !grid && !graphs && !name;
+        _hint.Visible = _hint.Text.Length > 0 && colored && !_message.Visible && !grid && !graphs && !name && !_auto.Visible;
         _updating = false;
         _list.Invalidate();
+    }
+
+    // ---- a text's own frame ----------------------------------------------------------------
+
+    private static Color FrameColor => Look.StandardFrame;
+
+    private string FrameTitle(LookColor what) => $"Frame: {_title.Text}";
+
+    /// <summary>Opens the small window with the selected text's frame, beside this one.</summary>
+    private void ShowFrame()
+    {
+        var what = Selected;
+        if (_frameWindow is null)
+        {
+            _frameWindow = new TextFrameForm(_scale) { Icon = Icon, TopMost = TopMost };
+            _frameWindow.Changed += (text, frame) => Change(() => _look.SetFrame(text, frame));
+            _frameWindow.FormClosed += (_, _) => _frameWindow = null;
+            var screen = Screen.FromControl(this).WorkingArea;
+            int left = Right + S(8) + _frameWindow.Width <= screen.Right ? Right + S(8) : Math.Max(screen.Left, Left - S(8) - _frameWindow.Width);
+            _frameWindow.StartPosition = FormStartPosition.Manual;
+            _frameWindow.Location = new Point(left, Math.Clamp(Top + S(40), screen.Top, Math.Max(screen.Top, screen.Bottom - _frameWindow.Height)));
+            _frameWindow.Show(what, FrameTitle(what), _look.FrameOf(what), FrameColor);
+            _frameWindow.Show(this);
+            return;
+        }
+        _frameWindow.Show(what, FrameTitle(what), _look.FrameOf(what), FrameColor);
+        _frameWindow.Activate();
+    }
+
+    /// <summary>Whether a reading is colored by its value (shown while that's on for all of them).</summary>
+    private void ShowAuto(LookColor what)
+    {
+        bool updating = _updating;
+        _updating = true;
+        _auto.Checked = _look.ColorsByValue(what);
+        _updating = updating;
     }
 
     private void SetSelected(Color? color, bool fromHex = false)
@@ -719,7 +795,10 @@ internal sealed class AppearanceForm : Form
         if (fromHex)
         {
             _picker.Color = color!.Value;
-            _default.Visible = true;
+            if (_auto.Visible)
+                ShowAuto(what); // a color of its own: no longer by value
+            else
+                _default.Visible = true;
             _list.Invalidate();
         }
         else
@@ -1004,6 +1083,13 @@ internal sealed class AppearanceForm : Form
     }
 
     /// <summary>Shows the look in all the controls (also after the design was switched).</summary>
+    /// <summary>The look was changed from outside, such as a module's frame: shown, and to be saved with the rest.</summary>
+    public void LookChanged()
+    {
+        FillIn();
+        ShowSaveState();
+    }
+
     public void FillIn()
     {
         _updating = true;
@@ -1014,9 +1100,11 @@ internal sealed class AppearanceForm : Form
         _arrow.SelectedIndex = (int)_look.Arrow.Type;
         _arrowWidth.Value = _look.Arrow.Width;
         _arrowHeight.Value = _look.Arrow.Height;
-        _gear.SelectedIndex = (int)_look.Gear.Type;
+        _gear.SelectedIndex = _look.Gear.Type == GearType.None ? 0 : (int)_look.Gear.Type + 1;
         _gearSize.Value = _look.Gear.Size;
         (_gearX.Value, _gearY.Value) = (_look.GearMove.X, _look.GearMove.Y);
+        _gearSize.Enabled = _gearX.Enabled = _gearY.Enabled = _look.Gear.Type != GearType.None;
+        _autoColors.Checked = _look.AutoColors;
         _adaptive.Checked = _look.Adaptive;
         _outline.Value = _look.OutlineWidth;
         _border.Value = _look.BorderWidth;
