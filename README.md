@@ -15,6 +15,25 @@ A tiny, **highly customizable** hardware monitor for Windows. It shows temperatu
 - **Installer:** [`MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing. [More](#get-started)
 - **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click. [More](#updates)
 
+## New in 1.6.0
+
+- **Modules move as one:** drag any module that's snapped to others, and the rest come along, MiniMon too. Double-click one to free it.
+- **One frame around a group:** snapped modules share one frame, with no lines where they meet. A module that joins a framed group gets its frame, and any module can have a frame of its own instead.
+- **Frames of their own:** right-click a module, or press **Frame…** on a text's page in **Appearance…**, for a frame with its own thickness, color, corners and size on each side.
+- **Reset** for each text, and for the graphs.
+- **Automatic colors** can be turned off for all values, or for one.
+- **No gear:** choose **None** under Gear, and right-click MiniMon for the settings.
+- **A ? beside Release** explains how modules work.
+- **The released status message** gets wider or narrower with each status, away from MiniMon.
+
+### Fixed
+
+- Graphs set to **Off** now also hide the graphs that are released.
+- A released status message no longer grows into the MiniMon window when the status changes.
+- Modules no longer take the MiniMon window's frame (**Window → Frame**, its edges included) or its **Frame setup** boxes.
+- Modules keep their size after a restart: with a see-through background they came back a little smaller.
+- A thrown module no longer lands on top of another window.
+
 ## Make it yours
 
 Click the ⚙ and choose **Appearance…**. Pick something in the list and change it. You see the result at once, and nothing is kept until you press **Save**.
