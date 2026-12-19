@@ -121,6 +121,7 @@ foreach (var scale in new[] { 1.0f, 1.5f })
 
 // With readings hidden: everything left stays inside the measured size, whichever are hidden, and
 // nothing is drawn for the hidden ones (the readout can't be wider or taller than the full one).
+// 1 px on the right, too: the last letter in italics leans out of its room, into the window's margin.
 int combinations = 0;
 foreach (bool oneLine in new[] { false, true })
 foreach (bool withFps in new[] { false, true })
@@ -130,10 +131,10 @@ foreach (var left in new[] { reading, Reading.All & ~reading })
     using var some = new Readout(1, oneLine, Contents.Everything with { Readings = left, Fps = withFps });
     using var all = new Readout(1, oneLine, Contents.Everything with { Fps = withFps });
     var ink = Ink(some, full with { GpuFree = mostFree.GpuFree, RamFree = mostFree.RamFree, Fps = withFps ? View.FpsOf(999) : b }, Palette.Dark, 20);
-    bool pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width && some.Size.Width < all.Size.Width && some.Size.Height <= all.Size.Height;
+    bool pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width + 1 && some.Size.Width < all.Size.Width && some.Size.Height <= all.Size.Height;
     // Leaving a reading that others share a column with doesn't make the table narrower.
     if (!oneLine && left != reading)
-        pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width && some.Size.Width <= all.Size.Width;
+        pass = ink.Left - 20 >= -1 && ink.Right - 20 <= some.Size.Width + 1 && some.Size.Width <= all.Size.Width;
     ok &= pass;
     combinations++;
     if (!pass)
@@ -155,7 +156,7 @@ foreach (var id in Enum.GetValues<ModuleId>().Where(id => !Modules.IsGraph(id)))
     using var rest = new Readout(1, true, withExtra with { Without = Modules.Mask(Modules.Taken(id)) });
     using var all = new Readout(1, true, withExtra);
     Check($"{id} as a module", !module.IsEmpty && module.Size.Width < all.Size.Width);
-    Check($"MiniMon without {id}", !rest.IsEmpty && rest.Size.Width < all.Size.Width);
+    Check($"MiniMon without {id}", !rest.IsEmpty && (id == ModuleId.StatusWord /* which has no place of its own in it */ || rest.Size.Width < all.Size.Width));
 }
 using (var nothing = new Readout(1, true, Contents.Everything with { Without = -1 }))
     Check("MiniMon with everything released", nothing.IsEmpty && nothing.Size == new Size(1, 1));
@@ -196,14 +197,27 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     var wide = View.From(longest with { Extra = most }, new Peaks(100, 100, 100));
     wide = wide with { Fps = View.FpsOf(999), Extra = wide.Extra.With(LookColor.LowFps, Extras.Show(Extras.Of(LookColor.LowFps)!, 999, null, 0)).With(LookColor.FrameTime, Extras.Show(Extras.Of(LookColor.FrameTime)!, 99, null, 0)) };
     int arranged = 0;
-    foreach (int spacing in new[] { 100, 0, 200 })
+    foreach (int spacing in new[] { 100, 0, 200, -1, -2 }) // below 0: each component has its own
     foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single" })
     foreach (var label in new[] { StatusLabel.Default, new StatusLabel(true, "Status:", 0, 0), new StatusLabel(true, "Status:", -20, -18), new StatusLabel(true, "Status:", 90, 25) })
+    foreach (bool names in new[] { true, false }) // without them, the label has a look of its own too
     foreach (var some in new[] { Reading.All | Reading.Extra, Reading.Extra, Reading.GpuTemp | Reading.CpuTemp | Reading.LowFps | Reading.FrameTime | Reading.NetDown })
     {
-        var look = new Look { StatusLabel = label, Spacing = spacing };
+        var look = new Look { StatusLabel = label, Spacing = spacing < 0 ? 100 : spacing };
+        if (spacing < 0)
+        {
+            foreach (var (part, own) in new[] { (Part.Gpu, 0), (Part.Ram, 200), (Part.Cpu, 60), (Part.Network, 200) })
+                look.SetSpacing(part, spacing == -1 ? own : 200 - own);
+        }
+        foreach (var name in names ? Array.Empty<LookColor>() : new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
+            look.SetName(name, new NameLook(true, false, "Not seen") { Hidden = true });
+        if (!names)
+        {
+            look.SetText(LookColor.StatusWord, new TextLook("Arial", false, 70, null, null));
+            look.SetFrame(LookColor.StatusWord, new TextFrame(2, null, false, default));
+        }
         var contents = withExtra with { Readings = some, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal };
-        using var readout = Way.Named(way, item => Enum.TryParse<Reading>(item.ToString(), out var r) ? (some & r) != 0 : item is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) || some != Reading.Extra).Make(1, contents, look);
+        using var readout = Way.Named(way, item => Enum.TryParse<Reading>(item.ToString(), out var r) ? (some & r) != 0 : item is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) || names && some != Reading.Extra).Make(1, contents, look);
         var ink = Ink(readout, wide with { Status = Status.Optimal }, Palette.Dark, 60);
         Check($"{way} with {some}, label {label}: ink {ink.Left - 60}..{ink.Right - 60} of {readout.Size.Width}", ink.Left - 60 >= -2 && ink.Right - 60 <= readout.Size.Width + 1);
         for (int y = 0; y < ink.Mask.GetLength(1); y++)
@@ -222,6 +236,105 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
     Console.WriteLine($"extra readings: {arranged} arrangements checked");
 
+    // A spacing of its own that's the same as the general one changes nothing; another changes only what's the component's.
+    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single" })
+    {
+        List<Rectangle> Areas(int? gpu, Size more)
+        {
+            var look = new Look { Spacing = 80 };
+            if (gpu is int own)
+                look.SetSpacing(Part.Gpu, own);
+            using var readout = Way.Named(way, _ => true).Make(2, withExtra with { Readings = Reading.All, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, look);
+            readout.SpreadTo(readout.Size + more);
+            var all = readout.TextAreas.ToList();
+            Check($"{way}: spread no further than there's room", all.Max(a => a.Right) <= readout.Extent.Width + 2 && readout.Extent.Width <= readout.Size.Width + more.Width + 1 && readout.Extent.Height <= readout.Size.Height + more.Height + 1);
+            return all;
+        }
+        foreach (var more in new[] { Size.Empty, new Size(300, 200) })
+        {
+            Check($"{way}: the same spacing as all text changes nothing", Areas(null, more).SequenceEqual(Areas(80, more)));
+            Check($"{way}: the GPU's spacing does something", !Areas(null, more).SequenceEqual(Areas(200, more)) && !Areas(null, more).SequenceEqual(Areas(0, more)));
+        }
+    }
+
+    foreach (int own in new[] { 0, 200 })
+    {
+        var look = new Look();
+        look.SetSpacing(Part.Gpu, own);
+        using var list = Way.Named("list", _ => true).Make(1, withExtra with { Readings = Reading.GpuTemp | Reading.GpuLoad | Reading.GpuFree, Peaks = false, Fps = false, StatusMessage = null }, look);
+        var values = list.TextAreas.TakeLast(3).ToList(); // after the names
+        Check($"list, GPU spacing {own}: its values are below each other, not at {string.Join(", ", values.Select(v => v.Location))}", values.Select(v => v.X).Distinct().Count() == 1 && values.Select(v => v.Y).Distinct().Count() == 3);
+    }
+
+    // The status message, moved from its place.
+    foreach (string way in new[] { "line", "table", "stacked", "columns", "list" })
+    foreach (var move in new[] { new Point(40, 0), new Point(-60, 0), new Point(0, 30), new Point(0, -30), new Point(-300, -100) })
+    {
+        Readout With(Point place) => Way.Named(way, _ => true).Make(1, withExtra with { Readings = Reading.All, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, new Look { StatusMove = place });
+        using var unmoved = With(Point.Empty);
+        using var there = With(move);
+        var (old, now) = (unmoved.TextAreas, there.TextAreas);
+        var by = new Size(now[^1].X - old[^1].X - (now[0].X - old[0].X), now[^1].Y - old[^1].Y - (now[0].Y - old[0].Y));
+        Check($"{way}: the message moved by {by}, not {move}", by == new Size(move));
+        Check($"{way}, message moved {move}: all within the window", now.All(t => t.X >= 0 && t.Y >= 0 && t.Right <= there.Size.Width && t.Bottom <= there.Size.Height));
+    }
+
+    // The profiles MiniMon comes with: with any readings nothing overlaps or sticks out, all can be read, and the user's own words stay.
+    foreach (var (name, _) in ReadyMade.Names)
+    {
+        var mine = new Look { WarmFrom = 61 };
+        mine.SetName(LookColor.GpuLabel, new NameLook(true, true, "My card"));
+        mine.SetMessage(LookColor.StatusOptimal, "All | good");
+        mine.SetFormat(LookColor.GpuTemp, 1);
+        var look = new Look();
+        string profile = ReadyMade.Profile(name, mine);
+        look.Restore(profile);
+        Check($"{name}: it's the same once saved and read", profile.EndsWith(look.Snapshot(), StringComparison.Ordinal) && ReadyMade.Profile(name, look) == profile);
+        Check($"{name}: names, messages, formats and limits stay", look.NameOf(LookColor.GpuLabel) == mine.NameOf(LookColor.GpuLabel) && look.Messages[0] == "All | good" && look.FormatOf(LookColor.GpuTemp) == 1 && look.WarmFrom == 61);
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null) // the server that builds releases doesn't have all of Windows' fonts
+            Check($"{name}: its font is here", new FontFamily(look.Text.Font).Name == look.Text.Font);
+        var behind = look[LookColor.GridFill] ?? look[LookColor.Background]!.Value;
+        foreach (var color in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel, LookColor.Low, LookColor.Medium, LookColor.High, LookColor.Fps, LookColor.StatusOptimal, LookColor.StatusMedium, LookColor.StatusHeavy, LookColor.StatusWarning })
+            Check($"{name}: {color} can be read, contrast {Look.Contrast(look[color]!.Value, behind):0.0}", Look.Contrast(look[color]!.Value, behind) >= 4.5);
+        foreach (var some in new[] { Reading.All, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory), Reading.GpuTemp | Reading.CpuTemp, Reading.GpuLoad | Reading.CpuLoad, Reading.RamFree, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory | Reading.RamTemp), Reading.All | Reading.Extra })
+        foreach (bool peaks in new[] { false, true })
+        foreach (float scale in new[] { 1f, 1.5f })
+        {
+            var own = new Look();
+            own.Restore(profile);
+            bool Shows(GridItem item) => item switch
+            {
+                GridItem.GpuTemp => (some & Reading.GpuTemp) != 0,
+                GridItem.GpuTop => peaks && (some & Reading.GpuTemp) != 0,
+                GridItem.GpuLoad => (some & Reading.GpuLoad) != 0,
+                GridItem.GpuMemory => (some & Reading.GpuMemory) != 0,
+                GridItem.GpuFree => (some & Reading.GpuFree) != 0,
+                GridItem.RamTemp => (some & Reading.RamTemp) != 0,
+                GridItem.RamTop => peaks && (some & Reading.RamTemp) != 0,
+                GridItem.RamMemory => (some & Reading.RamMemory) != 0,
+                GridItem.RamFree => (some & Reading.RamFree) != 0,
+                GridItem.CpuTemp => (some & Reading.CpuTemp) != 0,
+                GridItem.CpuTop => peaks && (some & Reading.CpuTemp) != 0,
+                GridItem.CpuLoad => (some & Reading.CpuLoad) != 0,
+                >= GridItem.GpuHotSpot => (some & Extras.All.First(e => e.Box == item).Flag) != 0,
+                _ => true,
+            };
+            ReadyMade.Arrange(name, own, Shows);
+            Check($"{name} with {some}: it's arranged once", !ReadyMade.Arrange(name, own, Shows));
+            foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Shows(i)))
+                Check($"{name} with {some}, top {peaks}: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
+            using var readout = new Readout(scale, false, withExtra with { Readings = some, Peaks = peaks, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, own);
+            var areas = readout.TextAreas;
+            string which = $"{name} with {some}, top {peaks}, {scale}";
+            Check($"{which}: within the window", areas.Count > 0 && areas.All(a => a.X >= 0 && a.Y >= 0 && a.Right <= readout.Size.Width && a.Bottom <= readout.Size.Height));
+            for (int i = 0; i < areas.Count; i++)
+                for (int j = i + 1; j < areas.Count; j++)
+                    if (Rectangle.Intersect(areas[i], areas[j]) is { Width: > 1, Height: > 3 } both)
+                        Check($"{which}: {areas[i]} and {areas[j]} overlap by {both.Size}", false);
+        }
+    }
+
+    Check("the standard status messages", new Look().Messages.SequenceEqual(new[] { "LOW LOAD", "MEDIUM LOAD", "HEAVY LOAD", "WARNING" }));
     // The word and a look for all of a part are kept.
     var kept = new Look { Spacing = 35, StatusLabel = new StatusLabel(true, "Now | then:", -12, 7) };
     kept.SetPartText(Part.Gpu, new TextLook { Size = 150 });
@@ -229,7 +342,37 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     foreach (var line in kept.Save())
         again.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
     Check("the spacing is kept", again.Spacing == 35);
+    var spaced = new Look { StatusMove = new Point(-120, 35) };
+    spaced.SetSpacing(Part.Gpu, 0);
+    spaced.SetSpacing(Part.Network, 150);
+    spaced.SetPartText(Part.Status, new TextLook { Size = 130 });
+    var spaced2 = new Look();
+    foreach (var line in spaced.Save())
+        spaced2.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("each component's spacing and the message's place are kept", spaced2.SpacingKey == spaced.SpacingKey && spaced2.SpacingOf(Part.Gpu) == 0 && spaced2.SpacingOf(Part.Ram) == 100 && spaced2.StatusMove == spaced.StatusMove);
+    Check("a look for all status messages reaches each, and the label", spaced2.FontOf(LookColor.StatusWarning).Size == 130 && spaced2.FontOfWord(LookColor.StatusOptimal).Size == 130);
+    spaced2.ResetPart(Part.Gpu);
+    spaced2.ResetPart(Part.Network);
+    spaced2.ResetPart(Part.Status);
+    Check("reset, they're as before", spaced2.SpacingKey == new Look().SpacingKey && spaced2.StatusMove.IsEmpty);
     Check("the word beside the status message is kept", again.StatusLabel == kept.StatusLabel);
+    var labeled = new Look();
+    labeled[LookColor.StatusWord] = Color.Red;
+    labeled.SetText(LookColor.StatusOptimal, new TextLook { Size = 150 });
+    var label2 = new Look();
+    foreach (var line in labeled.Save())
+        label2.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("the label's own color is kept, and it's as large as the message", label2[LookColor.StatusWord] == Color.FromArgb(255, 0, 0) && label2.FontOfWord(LookColor.StatusOptimal).Size == 150 && new Look().InEffect(LookColor.StatusWord, true) is null);
+    using (var alone = new Readout(1, true, Contents.Everything with { Without = ~Modules.Mask(Modules.Shown(ModuleId.StatusWord)), IsWord = true, StatusMessage = "Status:" }, new Look { StatusLabel = new StatusLabel(true, "Status:", 0, 0) { Beside = true } }))
+        Check("the label's window has no label of its own, also while it's put back", !alone.IsEmpty && alone.TextAreas.Count == 1);
+    Check("that word is released by default", again.IsReleased(ModuleId.StatusWord) && !new Look().IsReleased(ModuleId.StatusWord));
+    again.Release(ModuleId.StatusWord, false);
+    again.SetName(LookColor.GpuLabel, new NameLook(true, true, "A | B") { Hidden = true });
+    var third = new Look();
+    foreach (var line in again.Save())
+        third.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("put back, it stays so", third.StatusLabel == again.StatusLabel && third.StatusLabel.On && !third.IsReleased(ModuleId.StatusWord));
+    Check("a hidden name is kept", third.NameOf(LookColor.GpuLabel) == again.NameOf(LookColor.GpuLabel) && third.IsHiddenName(GridItem.GpuName) && !third.IsHiddenName(GridItem.RamName));
     Check("what's chosen for all of the GPU is kept, and used", again.PartTextOf(Part.Gpu).Size == 150 && again.FontsKey != new Look().FontsKey);
 }
 

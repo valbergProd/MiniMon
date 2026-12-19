@@ -2,12 +2,13 @@ using System.Net.Http;
 
 namespace MiniMon;
 
-/// <summary>Newer versions (see <see cref="Updates"/>): checked now and then, and put in place when the user wants.</summary>
+/// <summary>Newer versions (see <see cref="Updates"/>): checked whenever MiniMon starts and every hour after that, and put in place when the user wants.</summary>
 internal sealed partial class MainForm
 {
-    private const double HoursBetweenChecks = 12;
+    private static readonly TimeSpan BetweenChecks = TimeSpan.FromHours(1), BeforeRetry = TimeSpan.FromMinutes(5);
 
     private Release? _newer; // a newer MiniMon, once one is found
+    private DateTime? _checkedAt; // when GitHub last answered, since MiniMon started
     private bool _toldAboutNewer;
     private bool _checkingUpdates;
     private UpdateForm? _updateWindow;
@@ -17,34 +18,32 @@ internal sealed partial class MainForm
 
     private ToolStripMenuItem BuildUpdateItem()
     {
-        var item = new ToolStripMenuItem("Check for updates…");
+        var item = new ToolStripMenuItem();
         item.Click += (_, _) => ShowUpdates(quietly: false);
         _updateItems.Add(item);
+        SyncUpdateItems();
         return item;
     }
 
-    /// <summary>The menu says when there's a newer MiniMon.</summary>
+    /// <summary>The menu says whether there's a newer MiniMon: a click updates to it. If MiniMon doesn't look by itself, a click looks.</summary>
     private void SyncUpdateItems()
     {
         foreach (var item in _updateItems)
         {
-            item.Text = _newer is { } newer ? $"Update to MiniMon {newer.Version}…" : "Check for updates…";
+            item.Text = _newer is not null ? "Update available" : _settings.CheckUpdates ? "No new updates available" : "Check for updates…";
+            item.Enabled = _newer is not null || !_settings.CheckUpdates;
+            item.ToolTipText = _newer is { } newer ? $"MiniMon {newer.Version} is out: see what's new, and update" : null;
             item.Font = new Font(_menuFont, _newer is null ? FontStyle.Regular : FontStyle.Bold);
         }
     }
 
-    /// <summary>Once MiniMon runs: soon after it starts, and then every half hour, whether it's time to look.</summary>
+    /// <summary>Once MiniMon runs: right after it starts, and then every hour; sooner if GitHub couldn't be asked, such as before the network is up.</summary>
     private void WatchForUpdates()
     {
-#if UPDATE_TEST
-        const int first = 2000;
-#else
-        const int first = 20_000;
-#endif
-        _updateTimer = new System.Windows.Forms.Timer { Interval = first };
+        _updateTimer = new System.Windows.Forms.Timer { Interval = 3000 };
         _updateTimer.Tick += async (_, _) =>
         {
-            _updateTimer.Interval = 30 * 60_000;
+            _updateTimer.Interval = (int)BeforeRetry.TotalMilliseconds; // whether it's time to look
             // Something extra, in the background: whatever goes wrong, MiniMon goes on.
             try { await LookForUpdates(); }
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -58,11 +57,11 @@ internal sealed partial class MainForm
     private async Task LookForUpdates()
     {
 #if UPDATE_TEST
-        Trace($"look: check {_settings.CheckUpdates}, last {_settings.UpdateCheckedAt}, newer {_newer?.Version}, told {_toldAboutNewer}");
+        Trace($"look: check {_settings.CheckUpdates}, last {_checkedAt}, newer {_newer?.Version}, told {_toldAboutNewer}");
 #endif
         if (!_settings.CheckUpdates || _closing)
             return;
-        bool due = _settings.UpdateCheckedAt is not DateTime last || DateTime.UtcNow - last >= TimeSpan.FromHours(HoursBetweenChecks);
+        bool due = _checkedAt is not DateTime last || DateTime.UtcNow - last >= BetweenChecks;
         if (due && !_checkingUpdates)
         {
             try { await CheckForUpdates(); }
@@ -94,7 +93,7 @@ internal sealed partial class MainForm
 #if UPDATE_TEST
             Trace($"found {release.Version}, exe {release.ExeUrl}, {release.ExeSize} bytes, sha {release.ExeSha256}");
 #endif
-            _settings.UpdateCheckedAt = DateTime.UtcNow; // kept when MiniMon closes
+            _checkedAt = DateTime.UtcNow;
             _newer = release.Version > Updates.Current ? release : null;
             SyncUpdateItems();
             return release;
@@ -125,6 +124,7 @@ internal sealed partial class MainForm
         {
             _settings.CheckUpdates = on;
             _settings.Save();
+            SyncUpdateItems();
         };
         window.FormClosed += (_, _) => _updateWindow = null;
         _updateWindow = window;

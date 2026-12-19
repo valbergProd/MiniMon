@@ -191,7 +191,7 @@ internal sealed partial class MainForm
             _overlayAppearance?.FillIn();
         }, () => CurrentOverlay.Setup.Corner == c.Corner)).ToArray());
 
-        var profile = Submenu("Profile", new ToolStripMenuItem("None yet")); // it needs something in it to open at all
+        var profile = Submenu("Overlay profile", new ToolStripMenuItem("None yet")); // it needs something in it to open at all
         var appearance = Item("Appearance…", ShowOverlayAppearance);
 
         // Games in a window: whether, and whether the app that was in front is one.
@@ -218,8 +218,10 @@ internal sealed partial class MainForm
     private void FillOverlayProfiles(ToolStripMenuItem menu)
     {
         string? program = _overlayHost is { } host ? host.Use.Program : FrontProgram;
+        // Claude isn't a game, nor is a browser: then they're for all games.
+        if (program is not null && _overlayHost is null && KnownGames.IsOrdinaryApp(program) && !KnownGames.IsGame(program, _settings) && !_settings.OverlayPerGame.ContainsKey(program))
+            program = null;
         string game = program is null ? "all games" : Path.GetFileNameWithoutExtension(program).Replace("&", "&&");
-        menu.Text = $"Profile for {game}";
         string? inUse = program is not null && _settings.OverlayPerGame.TryGetValue(program, out var own) ? own : null;
         menu.DropDownItems.Clear();
         void Add(string text, Action click, bool isChecked = false, bool enabled = true)
@@ -237,6 +239,7 @@ internal sealed partial class MainForm
                 Add("None yet: save one in the overlay's Appearance", () => { }, enabled: false);
             return;
         }
+        Add($"For {game}:", () => { }, enabled: false);
         Add("The same as all games", () => UseOverlayProfile(program, null), inUse is null);
         foreach (var name in names)
             Add(name.Replace("&", "&&"), () => UseOverlayProfile(program, name), name == inUse);

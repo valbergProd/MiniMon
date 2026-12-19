@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace MiniMon;
 
@@ -19,6 +20,9 @@ internal static class Updates
 {
     private const string Repository = "valbergProd/MiniMon";
     public const string ExeName = "MiniMon.exe";
+
+    /// <summary>Where the installer lists MiniMon for Windows: its AppId, in installer\MiniMon.iss.</summary>
+    private const string InstalledKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0C2C1B-5B7E-4D4B-9C3A-6C1D2F3A9B10}_is1";
 
     /// <summary>Where the latest release is told, and where its files may come from.</summary>
     internal static string LatestUrl = $"https://api.github.com/repos/{Repository}/releases/latest";
@@ -199,6 +203,25 @@ internal static class Updates
             if (TryDelete(running + ".old"))
                 return;
             Thread.Sleep(250);
+        }
+    }
+
+    /// <summary>After an update: Windows' list of installed apps shows the version that runs now, if the installer put it there.</summary>
+    public static void TellWindows(string running)
+    {
+        try
+        {
+            using var installed = Registry.CurrentUser.OpenSubKey(InstalledKey, writable: true);
+            if (installed?.GetValue("InstallLocation") is string folder &&
+                string.Equals(folder.TrimEnd('\\'), Path.GetDirectoryName(running), StringComparison.OrdinalIgnoreCase))
+            {
+                installed.SetValue("DisplayVersion", Current.ToString());
+                installed.SetValue("DisplayName", "MiniMon");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Only what the list says.
         }
     }
 

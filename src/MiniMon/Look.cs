@@ -13,21 +13,25 @@ internal enum LookColor
     Background, Outline, Border, Arrow, Gear,
     StatusOptimal, StatusMedium, StatusHeavy, StatusWarning,
     GridLine, GridFill, GraphCool, GraphHot,
+    StatusWord,
     GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
 }
 
-/// <summary>A word that goes with the status message, whichever it is; it looks as the message does.</summary>
+/// <summary>A word that goes with the status message, whichever it is; it looks as the message does, but for what <see cref="LookColor.StatusWord"/> has of its own.</summary>
 /// <param name="X">How far it's moved to the right from just before the message, px; below 0 is to the left.</param>
 /// <param name="Y">The same downward.</param>
 internal readonly record struct StatusLabel(bool On, string Text, int X, int Y)
 {
+    /// <summary>It stays beside the message, instead of in a window of its own; in an overlay it always does.</summary>
+    public bool Beside { get; init; }
+
     public const string Standard = "Status:";
     public const int MaxLength = 30, MaxMove = 300;
     public static readonly StatusLabel Default = new(false, Standard, 0, 0);
 }
 
 /// <summary>The parts of the PC that are watched, whose texts can be changed together.</summary>
-internal enum Part { Gpu, Ram, Cpu, Ssd, Network }
+internal enum Part { Gpu, Ram, Cpu, Ssd, Network, Status }
 
 /// <summary>
 /// How one text differs from the rest; null (or size 100) is like the rest. Size is in percent of
@@ -45,6 +49,9 @@ internal readonly record struct TextLook(string? Font, bool? Bold, int Size, int
 /// </summary>
 internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
 {
+    /// <summary>It isn't shown at all, only the values.</summary>
+    public bool Hidden { get; init; }
+
     public static readonly NameLook Default = new(false, false, "");
     public const int MaxLength = 40;
 }
@@ -162,6 +169,8 @@ internal sealed class Look
             _graphStyles.Remove(OneOf(what));
         if (IsStatus(what))
             SetMessage(what, "");
+        if (what == LookColor.StatusWord)
+            StatusLabel = StatusLabel with { Text = "" };
     }
 
     /// <summary>The graphs as they were: style, time, size and colors, but where they are and which readings have one stay.</summary>
@@ -193,6 +202,27 @@ internal sealed class Look
     /// <summary>The space between the texts, in percent of the usual: at 0 they're as close as they can be read.</summary>
     public int Spacing { get; set; } = 100;
     public const int MaxSpacing = 200;
+
+    private readonly Dictionary<Part, int> _spacings = new();
+
+    /// <summary>The space between the values of one part of the PC: the same as between all texts, until it has its own.</summary>
+    public int SpacingOf(Part? part) => part is Part p && _spacings.TryGetValue(p, out int own) ? own : Spacing;
+
+    /// <param name="percent">Null to go by the spacing of all texts again.</param>
+    public void SetSpacing(Part part, int? percent)
+    {
+        if (percent is int own)
+            _spacings[part] = Math.Clamp(own, 0, MaxSpacing);
+        else
+            _spacings.Remove(part);
+    }
+
+    /// <summary>How far the status message is moved right and down from its place, in pixels at the standard size.</summary>
+    public Point StatusMove { get; set; }
+    public const int MaxStatusMoveX = 300, MaxStatusMoveY = 100;
+
+    /// <summary>Changes whenever any of the spacing does.</summary>
+    public string SpacingKey => string.Join(',', _spacings.OrderBy(s => s.Key).Select(s => $"{s.Key} {s.Value}").Prepend($"{Spacing}"));
 
     /// <summary>Thickness of the outline around the text, px; 0 is none.</summary>
     public int OutlineWidth { get; set; }
@@ -248,7 +278,7 @@ internal sealed class Look
     public static bool IsStatus(LookColor what) => what is >= LookColor.StatusOptimal and <= LookColor.StatusWarning;
 
     public static bool IsText(LookColor what) => IsReading(what) || IsStatus(what)
-        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps
+        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps or LookColor.StatusWord
         || what >= LookColor.GpuHotSpot;
 
     public TextLook TextOf(LookColor what) => _texts.TryGetValue(what, out var text) ? text : TextLook.Default;
@@ -271,6 +301,7 @@ internal sealed class Look
         <= LookColor.CpuLoad or LookColor.CpuPower or LookColor.CpuClock => Part.Cpu,
         LookColor.SsdTemp => Part.Ssd,
         LookColor.NetDown or LookColor.NetUp => Part.Network,
+        >= LookColor.StatusOptimal and <= LookColor.StatusWarning => Part.Status, // the label goes by the message anyway
         _ => null,
     };
 
@@ -294,6 +325,9 @@ internal sealed class Look
     public void ResetPart(Part part)
     {
         _parts.Remove(part);
+        _spacings.Remove(part);
+        if (part == Part.Status)
+            StatusMove = Point.Empty;
         foreach (var what in TextsOf(part))
             ResetText(what);
     }
@@ -316,13 +350,36 @@ internal sealed class Look
         return (own.OutlineWidth ?? part.OutlineWidth ?? OutlineWidth, own.OutlineColor ?? part.OutlineColor ?? InEffect(LookColor.Outline, minimal)!.Value);
     }
 
+    /// <summary>The same for the word that goes with a status message: like the message, but for what it has of its own.</summary>
+    public (string Font, bool Bold, bool Italic, int Size) FontOfWord(LookColor message)
+    {
+        var (own, its) = (TextOf(LookColor.StatusWord), FontOf(message));
+        return (own.Font ?? its.Font, own.Bold ?? its.Bold, own.Italic ?? its.Italic, Math.Max(10, own.Size * its.Size / 100));
+    }
+
+    public (int Width, Color Color) OutlineOfWord(LookColor message, bool minimal)
+    {
+        var (own, its) = (TextOf(LookColor.StatusWord), OutlineOf(message, minimal));
+        return (own.OutlineWidth ?? its.Width, own.OutlineColor ?? its.Color);
+    }
+
     /// <summary>Changes whenever any font does, or the frame around a text: what the texts are laid out by.</summary>
-    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {Spacing} {(StatusLabel.On ? StatusLabel : "")}")
-        .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}")));
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {SpacingKey} {StatusMove} {(StatusLabel.On ? StatusLabel : "")}")
+        .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}"))
+        .Concat(_names.Where(n => n.Value.Hidden).Select(n => n.Key).Order().Select(n => $"no {n}")));
 
     public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
 
     public NameLook NameOf(LookColor label) => _names.TryGetValue(label, out var name) ? name : NameLook.Default;
+
+    /// <summary>Whether something is a name that isn't to be shown.</summary>
+    public bool IsHiddenName(GridItem item) => item switch
+    {
+        GridItem.GpuName => NameOf(LookColor.GpuLabel).Hidden,
+        GridItem.RamName => NameOf(LookColor.RamLabel).Hidden,
+        GridItem.CpuName => NameOf(LookColor.CpuLabel).Hidden,
+        _ => false,
+    };
 
     public void SetName(LookColor label, NameLook name)
     {
@@ -385,7 +442,9 @@ internal sealed class Look
 
     public void Release(ModuleId id, bool on)
     {
-        if (on)
+        if (id == ModuleId.StatusWord) // released unless it's been put back, right before the message
+            StatusLabel = StatusLabel with { Beside = !on, X = 0, Y = 0 };
+        else if (on)
             _released.Add(id);
         else
             _released.Remove(id);
@@ -400,7 +459,7 @@ internal sealed class Look
 
     public const int MaxMessage = 60;
 
-    private static readonly string[] StandardMessages = { "WE GOOD", "FEELSGOODMAN", "WE COOKIN", "WTF IS GOING ON TURN ME OFF" };
+    private static readonly string[] StandardMessages = { "LOW LOAD", "MEDIUM LOAD", "HEAVY LOAD", "WARNING" };
     private readonly string[] _messages = (string[])StandardMessages.Clone();
 
     /// <summary>The status messages, from <see cref="Status.Optimal"/> on.</summary>
@@ -412,11 +471,18 @@ internal sealed class Look
     public StatusLabel StatusLabel
     {
         get => _statusLabel;
-        set => _statusLabel = value with
+        set
         {
-            Text = Cut(value.Text, StatusLabel.MaxLength) is { Length: > 0 } text ? text : StatusLabel.Standard,
-            X = Math.Clamp(value.X, -StatusLabel.MaxMove, StatusLabel.MaxMove), Y = Math.Clamp(value.Y, -StatusLabel.MaxMove, StatusLabel.MaxMove),
-        };
+            _statusLabel = value with
+            {
+                Text = Cut(value.Text, StatusLabel.MaxLength) is { Length: > 0 } text ? text : StatusLabel.Standard,
+                X = Math.Clamp(value.X, -StatusLabel.MaxMove, StatusLabel.MaxMove), Y = Math.Clamp(value.Y, -StatusLabel.MaxMove, StatusLabel.MaxMove),
+            };
+            if (value.On && !value.Beside)
+                _released.Add(ModuleId.StatusWord);
+            else
+                _released.Remove(ModuleId.StatusWord);
+        }
     }
 
     private StatusLabel _statusLabel = StatusLabel.Default;
@@ -465,6 +531,8 @@ internal sealed class Look
         StatusLabel = StatusLabel.Default;
         Text = TextStyle.Default;
         TextSize = Spacing = 100;
+        _spacings.Clear();
+        StatusMove = Point.Empty;
         Arrow = ArrowShape.Default;
         Gear = GearShape.Default;
         OutlineWidth = BorderWidth = 0;
@@ -581,11 +649,17 @@ internal sealed class Look
                 SetPartText(part, partLook);
             return;
         }
+        if (key.StartsWith("Look.Spacing.", StringComparison.Ordinal))
+        {
+            if (Enum.TryParse<Part>(key["Look.Spacing.".Length..], out var spaced) && Enum.IsDefined(spaced) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int percent))
+                SetSpacing(spaced, percent);
+            return;
+        }
         if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
         {
             var parts = value.Split('|', 3);
             if (parts.Length == 3 && Enum.TryParse<LookColor>(key["Look.Name.".Length..], out var label) && IsName(label))
-                SetName(label, new NameLook(parts[0] == "True", parts[1] == "True", Cut(parts[2], NameLook.MaxLength)));
+                SetName(label, new NameLook(parts[0] is "True" or "Hidden,True", parts[1] == "True", Cut(parts[2], NameLook.MaxLength)) { Hidden = parts[0].StartsWith("Hidden", StringComparison.Ordinal) });
             return;
         }
         if (key.StartsWith("Look.Release.", StringComparison.Ordinal) && Enum.TryParse<ModuleId>(key["Look.Release.".Length..], out var module) && Enum.IsDefined(module))
@@ -625,7 +699,7 @@ internal sealed class Look
             // On|X|Y|the word
             var parts = value.Split('|', 4);
             if (parts.Length == 4 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int labelX) && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int labelY))
-                StatusLabel = new StatusLabel(parts[0] == "True", parts[3], Math.Clamp(labelX, -1000, 1000), Math.Clamp(labelY, -1000, 1000));
+                StatusLabel = new StatusLabel(parts[0] is "True" or "Beside", parts[3], Math.Clamp(labelX, -1000, 1000), Math.Clamp(labelY, -1000, 1000)) { Beside = parts[0] == "Beside" };
             return;
         }
         if (key.StartsWith("Look.Status", StringComparison.Ordinal))
@@ -669,6 +743,9 @@ internal sealed class Look
                         _fixed.Add(reading);
                 }
                 break;
+            case "Look.MoveStatus" when value.Split('|') is { Length: 2 } move && int.TryParse(move[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int right) && int.TryParse(move[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int down):
+                StatusMove = new Point(Math.Clamp(right, -MaxStatusMoveX, MaxStatusMoveX), Math.Clamp(down, -MaxStatusMoveY, MaxStatusMoveY));
+                break;
             case "Look.Spacing": Spacing = Number(MaxSpacing); break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
@@ -703,13 +780,17 @@ internal sealed class Look
     private IEnumerable<string> SaveContent()
     {
         foreach (var (what, n) in _names.OrderBy(n => n.Key))
-            yield return $"Look.Name.{what}={n.Hardware}|{n.Short}|{n.Own}";
+            yield return $"Look.Name.{what}={(n.Hidden ? "Hidden," : "")}{n.Hardware}|{n.Short}|{n.Own}";
         foreach (var line in Grid.Save())
             yield return line;
         if (StatusLabel != StatusLabel.Default)
-            yield return FormattableString.Invariant($"Look.StatusLabel={StatusLabel.On}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
+            yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)
             yield return FormattableString.Invariant($"Look.Spacing={Spacing}");
+        foreach (var (part, percent) in _spacings.OrderBy(s => s.Key))
+            yield return FormattableString.Invariant($"Look.Spacing.{part}={percent}");
+        if (StatusMove != Point.Empty)
+            yield return FormattableString.Invariant($"Look.MoveStatus={StatusMove.X}|{StatusMove.Y}");
         if (TextSize != 100)
             yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
         if (Graphs != GraphLook.Default)
@@ -732,7 +813,7 @@ internal sealed class Look
             yield return $"Look.ModuleFrame.{id}={frame.Save()}";
         if (_framedAlone.Count > 0)
             yield return $"Look.FramedAlone={string.Join(',', _framedAlone.Order())}";
-        foreach (var id in _released.Order())
+        foreach (var id in _released.Where(id => id != ModuleId.StatusWord).Order()) // that one goes with the word itself
             yield return $"Look.Release.{id}=True";
         if (BackgroundEdges != default)
             yield return $"Look.BackgroundEdges={BackgroundEdges.Save()}";

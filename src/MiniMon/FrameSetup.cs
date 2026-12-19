@@ -53,13 +53,22 @@ internal sealed class FrameSetup
 
     public GridAlign Align { get; set; }
 
+    /// <summary>All columns are as wide as the widest, unless that's much wider than the rest.</summary>
+    public bool Even { get; set; }
+
+    /// <summary>There's as much room to the left as the gear has to the right: what's in the middle is in the middle of the window.</summary>
+    public bool Balanced { get; set; }
+
+    /// <summary>Boxes below each other are one: a tile with a line for each. A wide box is still one of its own.</summary>
+    public bool Tiles { get; set; }
+
     public FrameSetup() => Reset();
 
     public void Reset()
     {
         On = false;
         Clear(1, 1);
-        (Line, Padding, Gap, Corner, Fill, Align) = (1, 8, 0, 0, 100, GridAlign.Center);
+        (Line, Padding, Gap, Corner, Fill, Align, Even, Tiles, Balanced) = (1, 8, 0, 0, 100, GridAlign.Center, false, false, false);
     }
 
     private void Clear(int rows, int columns)
@@ -203,7 +212,7 @@ internal sealed class FrameSetup
                 c += box.Span;
             }
         }
-        On = true;
+        (On, Even, Tiles, Balanced) = (true, false, false, false);
     }
 
     /// <summary>Texts arranged like this, without any boxes around them.</summary>
@@ -251,10 +260,12 @@ internal sealed class FrameSetup
         else if (key == "Look.GridStyle")
         {
             var n = Numbers();
-            if (n.Length == 6)
+            if (n.Length is 6 or 7)
             {
                 (Line, Padding, Gap) = (Math.Clamp(n[0], 0, MaxLine), Math.Clamp(n[1], 0, MaxPadding), Math.Clamp(n[2], 0, MaxGap));
                 (Corner, Fill, Align) = (Math.Clamp(n[3], 0, MaxCorner), Math.Clamp(n[4], 0, 100), (GridAlign)Math.Clamp(n[5], 0, 2));
+                int more = n.Length == 7 ? n[6] : 0;
+                (Even, Tiles, Balanced) = ((more & 1) != 0, (more & 2) != 0, (more & 4) != 0);
             }
         }
         else if (key.Split('.') is ["Look", "Box", var r, var c] && int.TryParse(r, out int row) && int.TryParse(c, out int column)
@@ -281,7 +292,7 @@ internal sealed class FrameSetup
         if (!On && IsEmpty)
             yield break; // never used
         yield return FormattableString.Invariant($"Look.Grid={(On ? 1 : 0)}|{Rows}|{Columns}");
-        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}");
+        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}") + (Even || Tiles || Balanced ? $"|{(Even ? 1 : 0) + (Tiles ? 2 : 0) + (Balanced ? 4 : 0)}" : "");
         foreach (var box in SaveBoxes())
             yield return box;
     }

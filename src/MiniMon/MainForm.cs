@@ -302,11 +302,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     private Size ClientSizeFor(Size readout) => new(
-        Around.Left + _heatLeft + PadX * 2 + readout.Width + GearColumn + _heatRight + Around.Right,
+        Around.Left + _heatLeft + PadX * 2 + GearBalance + readout.Width + GearColumn + _heatRight + Around.Right,
         TitleHeight + Around.Top + Math.Max(PadTop + readout.Height + PadBottom, HasGear ? GearBox + S(4) : 0) + ListHeight + Around.Bottom);
 
+    /// <summary>As much room to the left as the gear has to the right, for a design with a middle.</summary>
+    private int GearBalance => _settings.Look.Grid is { On: true, Balanced: true } ? GearColumn : 0;
+
     private Rectangle ReadoutArea =>
-        Rectangle.FromLTRB(ContentLeft + PadX, TitleHeight + Around.Top + ListAbove + PadTop, ContentRight - PadX - GearColumn,
+        Rectangle.FromLTRB(ContentLeft + PadX + GearBalance, TitleHeight + Around.Top + ListAbove + PadTop, ContentRight - PadX - GearColumn,
                            ClientSize.Height - Around.Bottom - ListBelow - PadBottom);
 
     /// <summary>The colors in effect: the design's, with the user's own (see <see cref="Look"/>).</summary>
@@ -442,27 +445,59 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         profiles.DropDownOpening += (_, _) => FillProfiles(profiles);
         if (profiles.DropDown is ToolStripDropDownMenu profilesMenu)
         {
-            profilesMenu.ShowImageMargin = false;
+            profilesMenu.ShowImageMargin = true; // for their pictures
+            profilesMenu.ImageScalingSize = new Size(S(46), S(20));
             profilesMenu.ShowCheckMargin = true;
         }
 
+        var advanced = new ToolStripMenuItem("Advanced MiniMon") { ToolTipText = "Everything MiniMon can do, in this menu. Off, it has the profiles and the basics." };
+        advanced.Click += (_, _) => SetAdvanced(!_settings.Advanced, advanced.Owner);
+        _advancedChecks.Add(advanced);
+
+        // Only in the menu when it's the advanced one. The rest are the basics.
+        ToolStripItem Advanced(ToolStripItem item)
+        {
+            _advancedItems.Add(item);
+            return item;
+        }
         return new ToolStripItem[]
         {
-            // what's shown
-            readings, nerdy, topTemp, unit, showStatus, sounds, processes,
-            new ToolStripSeparator(),
-            showFps, overlay, games,
-            new ToolStripSeparator(),
             // how it looks
-            appearance, profiles,
+            profiles, Advanced(appearance),
             new ToolStripSeparator(),
+            // what's shown
+            readings, Advanced(nerdy), Advanced(topTemp), showFps, showStatus, processes, unit,
+            new ToolStripSeparator(),
+            Advanced(overlay), Advanced(games), Advanced(sounds),
+            Advanced(new ToolStripSeparator()),
             // how its windows behave
-            hover, BuildLockItem(), snap, physics, hotkeys,
+            hover, Advanced(BuildLockItem()), Advanced(snap), Advanced(physics), Advanced(hotkeys),
+            Advanced(new ToolStripSeparator()),
+            Advanced(BuildLoggingMenu()), Advanced(BuildTrayMenu()),
             new ToolStripSeparator(),
-            BuildLoggingMenu(), BuildTrayMenu(),
+            advanced,
             new ToolStripSeparator(),
             BuildUpdateItem(), minimize, exit,
         };
+    }
+
+    private readonly List<ToolStripItem> _advancedItems = new();
+    private readonly List<ToolStripMenuItem> _advancedChecks = new();
+
+    /// <summary>Settings → Advanced MiniMon: the whole menu, or just the basics. What's been set up stays as it is.</summary>
+    /// <param name="menu">The menu it was clicked in: it opens again, to see what changed.</param>
+    private void SetAdvanced(bool on, ToolStrip? menu)
+    {
+        _settings.Advanced = on;
+        _settings.Save();
+        SyncMenuChecks();
+        BeginInvoke(() =>
+        {
+            if (menu is ToolStripDropDown { OwnerItem: ToolStripMenuItem title })
+                title.ShowDropDown();
+            else if (menu is ToolStripDropDown dropDown)
+                dropDown.Show(Cursor.Position);
+        });
     }
 
     /// <summary>Menus close when an item in them, or in a submenu, is clicked, unless that item asked them not to.</summary>
@@ -491,6 +526,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         foreach (var (item, reading) in _readingItems) item.Checked = (_settings.Hidden & reading) == 0;
         foreach (var sync in _extraItems) sync();
         foreach (var (item, fahrenheit) in _unitItems) item.Checked = fahrenheit == _settings.Fahrenheit;
+        foreach (var item in _advancedItems) item.Available = _settings.Advanced;
+        foreach (var item in _advancedChecks) item.Checked = _settings.Advanced;
         foreach (var item in _hoverItems) item.Checked = _settings.HoverOver;
         foreach (var item in _snapItems) item.Checked = _settings.SnapModules;
         foreach (var item in _physicsItems) item.Checked = _settings.ModulePhysics;
@@ -768,18 +805,21 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return _gameCheck.Game;
     }
 
-    /// <summary>FPS overlay → "… is a game": for the app that was in front before MiniMon was clicked.</summary>
+    /// <summary>
+    /// Game overlay → "Show over …": for what was in front before MiniMon was clicked, if it's a game, or may be
+    /// one: not a browser or the like, nor something that doesn't draw frames of its own.
+    /// </summary>
     private void ShowGameItem(ToolStripMenuItem item)
     {
         GetWindowThreadProcessId(_fpsWindow, out uint pid);
         var program = pid != 0 && pid != Environment.ProcessId ? SessionRecorder.ProgramOf((int)pid) : null;
-        bool shell = program is not null && Path.GetFileName(program).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
-        bool show = program is not null && !shell;
+        bool show = program is not null && (KnownGames.IsChosen(program, _settings) || KnownGames.IsGame(program, _settings)
+            || !KnownGames.IsOrdinaryApp(program) && (_fpsMeter is null || DrawsOwnFrames((int)pid)));
         item.Visible = show; // reads back false until the menu is shown
         if (!show)
             return;
         item.Tag = program;
-        item.Text = $"{Path.GetFileNameWithoutExtension(program)} is a game"; // as it's kept: by its file name
+        item.Text = $"Show over {Path.GetFileNameWithoutExtension(program)}"; // as it's kept: by its file name
         item.Checked = KnownGames.IsGame(program!, _settings);
         item.Enabled = _settings.FpsOverlayWindowed;
     }
@@ -984,6 +1024,23 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     /// <summary>
+    /// The smallest size of the window, told to Windows in <see cref="WndProc"/>. Not WinForms' own
+    /// property: setting that activates the window, which took the focus from a name being typed in Appearance.
+    /// </summary>
+    private new Size MinimumSize
+    {
+        get => _minimumSize;
+        set
+        {
+            _minimumSize = value;
+            if (Width < value.Width || Height < value.Height)
+                Size = new Size(Math.Max(Width, value.Width), Math.Max(Height, value.Height));
+        }
+    }
+
+    private Size _minimumSize;
+
+    /// <summary>
     /// The smallest window: as narrow and as low as any way to arrange the texts allows. Not both at
     /// once; see <see cref="KeepReadable"/>. However few readings are shown, the process list and the
     /// classic title line need some width.
@@ -999,7 +1056,18 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// Measures the ways to arrange the texts, which depend on what's shown (peaks, FPS, 100 GB of memory
     /// or more). The smallest sizes are measured too: text doesn't shrink exactly proportionally (hinting).
     /// </summary>
-    private void MeasureReadouts() => _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, item => IsShown(item) && (ReleasedItems >> (int)item & 1) == 0);
+    private void MeasureReadouts()
+    {
+        // One of the profiles MiniMon comes with arranges what's shown now; not while the user changes it.
+        if (_settings.ReadyProfile is string ready && !_applyingProfile && _appearance is null)
+            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow);
+        _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, IsInWindow);
+    }
+
+    private bool _rearranged, _applyingProfile;
+
+    /// <summary>Whether something is shown, and not released from the window.</summary>
+    private bool IsInWindow(GridItem item) => IsShown(item) && (ReleasedItems >> (int)item & 1) == 0;
 
     /// <summary>A readout in one of the ways: the one with that name, or the table if it isn't there (any more).</summary>
     private Readout NewReadout(float scale, string? way) => (_ways.Find(w => w.Name == way) ?? _ways[0]).Make(scale, ReadoutContents, _settings.Look);
@@ -1013,6 +1081,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         Graphs = ReadoutGraphs,
         Without = ReleasedItems,
+        WordAway = _settings.Look.IsReleased(ModuleId.StatusWord),
         Formats = _settings.Look.FormatsKey,
         Names = (NameOf(LookColor.GpuLabel), NameOf(LookColor.RamLabel), NameOf(LookColor.CpuLabel)),
     };
@@ -1045,7 +1114,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             GridItem.Fps => _settings.ShowFps,
             GridItem.Status => _settings.ShowStatus,
             >= GridItem.GpuHotSpot => (_settings.Nerdy & Array.Find(Extras.All, e => e.Box == item)!.Flag) != 0,
-            _ => true,
+            _ => !_settings.Look.IsHiddenName(item),
         };
     }
 
@@ -1060,6 +1129,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _wayBeforeGrid = _way?.Name;
         float scale = _fitScale ?? _readoutScale;
         _fitScale = scale;
+        _rearranged = false;
         MinimumSize = Size.Empty;
         MeasureReadouts();
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
@@ -1082,6 +1152,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void ReadoutChanged()
     {
         MeasureReadouts();
+        if (_rearranged)
+        {
+            FitToReadout(); // just large enough for the new arrangement
+            RefreshModules();
+            return;
+        }
         UpdateMinimumSize();
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
             GrowToFit();
@@ -1095,17 +1171,18 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     private void MessageChanged()
     {
-        int change;
+        Size change;
         using (var next = NewReadout(_readoutScale, _way?.Name))
-            change = next.Size.Width - _readout.Size.Width;
-        if (change != 0 && IsHandleCreated && WindowState == FormWindowState.Normal)
+            change = next.Size - _readout.Size;
+        if (change != Size.Empty && IsHandleCreated && WindowState == FormWindowState.Normal)
         {
             MinimumSize = Size.Empty;
             MeasureReadouts();
             var screen = Screen.FromControl(this).WorkingArea;
-            int width = Math.Min(Width + change, screen.Width);
+            int width = Math.Min(Width + change.Width, screen.Width), height = Math.Min(Height + change.Height, screen.Height);
             int left = Left + Width / 2 > screen.Left + screen.Width / 2 ? Right - width : Left;
-            Bounds = new Rectangle(Math.Clamp(left, screen.Left, screen.Right - width), Top, width, Height);
+            int top = change.Height != 0 && Top + Height / 2 > screen.Top + screen.Height / 2 ? Bottom - height : Top;
+            Bounds = new Rectangle(Math.Clamp(left, screen.Left, screen.Right - width), top, width, height);
         }
         ReadoutChanged();
     }
@@ -1464,8 +1541,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     void IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile);
 
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
-    private void KeepAppearance(bool inProfile)
+    /// <param name="ready">The ready-made profile it's just been given, if that's what it is.</param>
+    private void KeepAppearance(bool inProfile, string? ready = null)
     {
+        _settings.ReadyProfile = ready;
         _settings.Minimal = _minimal;
         RememberPlaces();
         _settings.Save();
@@ -1528,6 +1607,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 case "TextTransparency": text = Math.Clamp(number, 0, AppSettings.MaxTextTransparency); break;
             }
         }
+        _applyingProfile = true; // it's arranged as it says
         _settings.Look.Restore(profile);
         GiveRoom(Extras.All.Select(e => e.Box).ToArray());
         (_settings.Transparency, _settings.TextTransparency) = (background, text);
@@ -1545,28 +1625,97 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 module.PlaceAt(PlaceFor(module));
         }
         _modulesPop = pop;
+        _applyingProfile = false;
         _appearance?.FillIn();
     }
 
-    /// <summary>Settings → Profiles: the saved ones, as they are when the menu opens.</summary>
+    private const string StandardLook = "MiniMon standard", MyLook = "My look";
+
+    /// <summary>Makes MiniMon look like one of the profiles it comes with, or as it does from the start (null).</summary>
+    private void UseReadyMade(string? name)
+    {
+        KeepMyLook();
+        if (_settings.ReadyProfile is null)
+            _ownScale = _fitScale ?? _readoutScale;
+        _fitScale = Math.Max(_scale, _fitScale ?? _readoutScale); // easy to read, however small the last one was
+        string profile = ReadyMade.Profile(name, _settings.Look, IsInWindow);
+        _settings.ReadyProfile = name; // not the last one any more: that would arrange this
+        ApplyProfile(profile);
+        FitToReadout(); // just large enough for it
+        RememberWindow();
+        _settings.Profile = null;
+        KeepAppearance(inProfile: false, ready: name);
+        _appearance?.ProfileChanged();
+    }
+
+    private float? _ownScale; // the text size of the user's own look, before the first ready-made one
+
+    /// <summary>A look the user has made but not saved as a profile would be gone with another: it becomes one.</summary>
+    private void KeepMyLook()
+    {
+        if (_settings.Profile is not null || _settings.ReadyProfile is not null || IsStandardLook)
+            return;
+        string look = CaptureProfile();
+        try
+        {
+            for (int i = 1; i < 100; i++)
+            {
+                string name = i == 1 ? MyLook : $"{MyLook} {i}";
+                bool taken = Profiles.OfWindow.Exists(name);
+                if (taken && Profiles.OfWindow.Load(name) != look)
+                    continue;
+                if (!taken)
+                    Profiles.OfWindow.Save(name, look);
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* then it can't be kept */ }
+    }
+
+    private bool IsStandardLook => CaptureLook() == ReadyMade.Profile(null, _settings.Look);
+
+    /// <summary>Settings → Profiles: those MiniMon comes with, and the saved ones as they are when the menu opens.</summary>
     private void FillProfiles(ToolStripMenuItem menu)
     {
+        foreach (var old in menu.DropDownItems.Cast<ToolStripItem>().ToList())
+        {
+            old.Image?.Dispose();
+            old.Dispose(); // which takes it out
+        }
         menu.DropDownItems.Clear();
+        foreach (var (name, about) in ReadyMade.Names)
+        {
+            var item = new ToolStripMenuItem(name, ReadyMade.Picture(name, _scale))
+            {
+                ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = about,
+                Checked = _settings.Profile is null && name == _settings.ReadyProfile,
+            };
+            item.Click += (_, _) => UseReadyMade(name);
+            menu.DropDownItems.Add(item);
+        }
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        var standard = new ToolStripMenuItem(StandardLook) { ForeColor = menu.ForeColor, Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsStandardLook };
+        standard.Click += (_, _) => UseReadyMade(null);
+        menu.DropDownItems.Add(standard);
         foreach (var name in Profiles.OfWindow.Names())
         {
             var item = new ToolStripMenuItem(name.Replace("&", "&&")) { ForeColor = menu.ForeColor, Checked = name == _settings.Profile };
             item.Click += (_, _) =>
             {
-                try { ApplyProfile(Profiles.OfWindow.Load(name)); }
+                string saved;
+                try { saved = Profiles.OfWindow.Load(name); }
                 catch (IOException) { return; } // deleted meanwhile
+                KeepMyLook();
+                if (_settings.ReadyProfile is not null && _ownScale is float own)
+                    _fitScale = own; // as large as it was
+                _settings.ReadyProfile = null; // or it would arrange this
+                ApplyProfile(saved);
                 _settings.Profile = name;
                 KeepAppearance(inProfile: false);
                 _appearance?.ProfileChanged();
             };
             menu.DropDownItems.Add(item);
         }
-        if (menu.DropDownItems.Count == 0)
-            menu.DropDownItems.Add(new ToolStripMenuItem("None yet: save one in Appearance") { Enabled = false });
     }
 
     /// <summary>Shows the look as it is now in the settings.</summary>
@@ -1594,9 +1743,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var contents = ReadoutContents;
         if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs)
             FitToReadout();
-        else if (_readout.Spacing != look.Spacing && IsSnug)
+        else if (_readout.SpacingKey != look.SpacingKey && IsSnug)
             FitToReadout(); // it goes on being just large enough
-        else if (_readout.Contents != ReadoutContents) // the status message or a name
+        else if (_readout.Contents != ReadoutContents || _readout.StatusMove != look.StatusMove) // the status message or a name
             MessageChanged();
         else if (otherGear || _readout.FontsKey != look.FontsKey)
             ReadoutChanged();
@@ -1691,6 +1840,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     protected override void SetBoundsCore(int x, int y, int width, int height, BoundsSpecified specified)
     {
+        if (WindowState == FormWindowState.Normal)
+            (width, height) = (Math.Max(width, _minimumSize.Width), Math.Max(height, _minimumSize.Height));
         base.SetBoundsCore(x, y, width, height, specified);
         if (_minimal && IsHandleCreated && WindowState == FormWindowState.Normal && (specified & BoundsSpecified.Height) != 0 && Height > height)
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, Width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1720,6 +1871,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == WM_GETMINMAXINFO && !_minimumSize.IsEmpty)
+        {
+            base.WndProc(ref m);
+            const int smallest = 6 * sizeof(int); // ptMinTrackSize in MINMAXINFO, after three points
+            Marshal.WriteInt32(m.LParam, smallest, _minimumSize.Width);
+            Marshal.WriteInt32(m.LParam, smallest + sizeof(int), _minimumSize.Height);
+            return;
+        }
         if (m.Msg == ShowMessage)
         {
             ShowAgain();
@@ -1985,7 +2144,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_started)
             return;
         _started = true;
-        _settings.Profile = _settings.Profile is string used && Profiles.OfWindow.Exists(used) ? used : ProfileLikeThis();
+        _settings.Profile = _settings.Profile is string used && Profiles.OfWindow.Exists(used) ? used : _settings.ReadyProfile is null ? ProfileLikeThis() : null;
+        if (_rearranged) // saved by an older MiniMon
+            FitToReadout();
         _modulesOpen = true;
         _followed = VisibleBounds;
         SyncModules();
@@ -2000,6 +2161,17 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             Priority = ThreadPriority.BelowNormal,
         };
         _worker.Start();
+    }
+
+    /// <summary>The window's own size and place, for the next start: without overheat panels or the open process list.</summary>
+    private void RememberWindow()
+    {
+        if (WindowState != FormWindowState.Normal)
+            return;
+        _settings.Location = new Point(Left + _heatLeft, Top + ListAbove);
+        _settings.Size = new Size(Width - _heatLeft - _heatRight, Height - ListHeight);
+        _settings.LayoutVersion = LayoutVersion;
+        _settings.SizeStatus = _view.Status;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -2017,14 +2189,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _fpsTimer.Stop();
         _fpsMeter?.Dispose();
         _fpsMeter = null;
-        if (WindowState == FormWindowState.Normal)
-        {
-            // Save the window's own size and place: without overheat panels or the open process list.
-            _settings.Location = new Point(Left + _heatLeft, Top + ListAbove);
-            _settings.Size = new Size(Width - _heatLeft - _heatRight, Height - ListHeight);
-            _settings.LayoutVersion = LayoutVersion;
-            _settings.SizeStatus = _view.Status;
-        }
+        RememberWindow();
         RememberPlaces();
         _settings.Save();
 
@@ -2436,7 +2601,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF), DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
     private const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010,
                        SWP_FRAMECHANGED = 0x0020, SWP_NOOWNERZORDER = 0x0200;
-    private const int WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCRBUTTONUP = 0x00A5,
+    private const int WM_GETMINMAXINFO = 0x0024, WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCRBUTTONUP = 0x00A5,
                       WM_SIZING = 0x0214, WM_MOVING = 0x0216, WM_NCMOUSEMOVE = 0x00A0;
     private const int WS_CAPTION = 0x00C00000, WS_POPUP = unchecked((int)0x80000000);
     private const int WMSZ_TOP = 3, WMSZ_TOPLEFT = 4, WMSZ_TOPRIGHT = 5;

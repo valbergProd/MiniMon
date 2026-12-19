@@ -27,6 +27,7 @@ internal static class Program
         {
             WaitForExit(pid);
             Updates.CleanUp(Environment.ProcessPath!);
+            Updates.TellWindows(Environment.ProcessPath!);
         }
 
         // Started without admin rights (e.g. double-clicked) while the admin task exists:

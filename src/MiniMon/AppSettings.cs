@@ -98,6 +98,15 @@ internal sealed class AppSettings
     /// <summary>The profile in use, if any: Save in Appearance saves to it. Stored as "Profile".</summary>
     public string? Profile { get; set; }
 
+    /// <summary>Which of the profiles MiniMon comes with is in use, if one is (see <see cref="ReadyMade"/>). Stored as "ReadyProfile".</summary>
+    public string? ReadyProfile { get; set; }
+
+    /// <summary>
+    /// The menus have everything, instead of only the profiles and the basics. Off for who's new; whoever had
+    /// MiniMon before there was a choice keeps what they're used to. Stored as "Advanced".
+    /// </summary>
+    public bool Advanced { get; set; }
+
     /// <summary>Modules click into place next to each other and MiniMon. On by default. Stored as "SnapModules".</summary>
     public bool SnapModules { get; set; } = true;
 
@@ -137,12 +146,11 @@ internal sealed class AppSettings
 
     public void SetSound(Alert alert, AlertSound sound) => _sounds[alert] = sound;
 
-    /// <summary>Whether MiniMon asks GitHub for a newer version now and then. On by default. Stored as "CheckUpdates".</summary>
+    /// <summary>Whether MiniMon asks GitHub for a newer version when it starts, and every hour. On by default. Stored as "CheckUpdates".</summary>
     public bool CheckUpdates { get; set; } = true;
 
-    /// <summary>A newer version the user doesn't want to hear about, and when GitHub was last asked (UTC). Stored as "SkipUpdate" and "UpdateChecked".</summary>
+    /// <summary>A newer version the user doesn't want to hear about. Stored as "SkipUpdate".</summary>
     public string? SkipUpdate { get; set; }
-    public DateTime? UpdateCheckedAt { get; set; }
 
     private static string FilePath => PathFor("MiniMon");
 
@@ -163,6 +171,7 @@ internal sealed class AppSettings
 
             int? x = null, y = null, w = null, h = null;
             var oldCorner = FpsCorner.Off;
+            settings.Advanced = true; // unless it says otherwise
             bool oldOverlay = true; // from before 1.8, when it was only the FPS in a corner
             foreach (var line in File.ReadAllLines(path))
             {
@@ -200,9 +209,10 @@ internal sealed class AppSettings
                         settings.Look.Load(look, parts[1]); break;
                     case "GpuName" when parts[1].Length > 0: settings.GpuName = parts[1]; break;
                     case "Profile" when parts[1].Length > 0: settings.Profile = parts[1]; break;
+                    case "ReadyProfile" when parts[1].Length > 0: settings.ReadyProfile = parts[1]; break;
+                    case "Advanced" when bool.TryParse(parts[1], out var av): settings.Advanced = av; break;
                     case "CheckUpdates" when bool.TryParse(parts[1], out var cu): settings.CheckUpdates = cu; break;
                     case "SkipUpdate" when parts[1].Length > 0: settings.SkipUpdate = parts[1]; break;
-                    case "UpdateChecked" when DateTime.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var uc): settings.UpdateCheckedAt = uc.ToUniversalTime(); break;
                     case "ModulePhysics" when bool.TryParse(parts[1], out var mp): settings.ModulePhysics = mp; break;
                     case "LogFolder" when parts[1].Length > 0: settings.LogFolder = parts[1]; break;
                     case "TrayIcon" when bool.TryParse(parts[1], out var ti): settings.TrayIcon = ti; break;
@@ -273,6 +283,7 @@ internal sealed class AppSettings
                 lines.Add(FormattableString.Invariant($"Layout={LayoutVersion}"));
             }
             lines.Add($"HoverOver={HoverOver}");
+            lines.Add($"Advanced={Advanced}");
             lines.Add($"Design={(Minimal ? "Minimal" : "Classic")}");
             lines.Add(FormattableString.Invariant($"PeakHours={PeakHours}"));
             lines.Add($"Hidden={Hidden}");
@@ -300,8 +311,6 @@ internal sealed class AppSettings
             lines.Add($"CheckUpdates={CheckUpdates}");
             if (SkipUpdate is not null)
                 lines.Add($"SkipUpdate={SkipUpdate}");
-            if (UpdateCheckedAt is DateTime checkedAt)
-                lines.Add($"UpdateChecked={checkedAt.ToString("o", CultureInfo.InvariantCulture)}");
             if (LogFolder is not null)
                 lines.Add($"LogFolder={LogFolder}");
             lines.Add($"TrayIcon={TrayIcon}");
@@ -322,6 +331,8 @@ internal sealed class AppSettings
                 lines.Add(FormattableString.Invariant($"Sound.{alert}={sound.Above}|{sound.Sound}"));
             if (Profile is not null)
                 lines.Add($"Profile={Profile}");
+            if (ReadyProfile is not null)
+                lines.Add($"ReadyProfile={ReadyProfile}");
             if (GpuName is not null)
                 lines.Add($"GpuName={GpuName}");
             lines.AddRange(Look.Save());

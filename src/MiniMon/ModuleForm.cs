@@ -214,6 +214,8 @@ internal sealed class ModuleForm : Form
         _origin = new Point(area.Left + (area.Width - next.Extent.Width) / 2, area.Top + (area.Height - next.Extent.Height) / 2);
     }
 
+    public float TextScale => _textScale;
+
     /// <summary>The size of the text before the window was first laid out: it's known when that's made for it.</summary>
     public void StartWith(float textScale) => _textScale = textScale;
 

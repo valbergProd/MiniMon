@@ -42,6 +42,8 @@ internal sealed partial class MainForm
     internal Contents ContentsOf(ModuleId id)
     {
         int shown = Modules.Mask(Modules.Shown(id));
+        if (id == ModuleId.StatusWord) // wherever the message itself is
+            return ReadoutContents with { Without = ~shown, IsWord = true, StatusMessage = ReadoutContents.StatusMessage is null ? null : _settings.Look.StatusLabel.Text };
         foreach (var other in _settings.Look.Released)
         {
             if (other != id && !Modules.IsComponent(other))
@@ -177,6 +179,7 @@ internal sealed partial class MainForm
             var appearance = new ToolStripMenuItem("Appearance…");
             appearance.Click += (_, _) => ShowAppearance();
             _moduleMenu.Items.AddRange(new ToolStripItem[] { back, all, new ToolStripSeparator(), _freeItem, frame, snap, appearance });
+            _advancedItems.AddRange(new ToolStripItem[] { frame, snap, appearance });
         }
         _menuModule = module;
         _freeItem!.Enabled = module.IsAttached;
@@ -425,6 +428,20 @@ internal sealed partial class MainForm
             // On a screen that's still there?
             if (Screen.AllScreens.Any(s => Rectangle.Intersect(s.Bounds, last) is { Width: >= 20, Height: >= 10 }))
                 return last;
+        }
+
+        // The word that goes with the status message: at the message, if that has a window too, and as large.
+        if (module.Id == ModuleId.StatusWord && _modules.TryGetValue(ModuleId.Status, out var message) && message.HasContent)
+        {
+            var at = message.VisibleBounds;
+            module.Size = module.NaturalSize(message.TextScale);
+            var its = module.VisibleAt(Point.Empty);
+            var beside = new Rectangle(at.Left - its.Right, at.Top + (at.Height - its.Height) / 2 - its.Y, module.Width, module.Height);
+            if (Screen.FromRectangle(at).WorkingArea.Contains(beside))
+            {
+                module.StartWith(message.TextScale);
+                return beside;
+            }
         }
 
         var size = module.NaturalSize(_readoutScale);

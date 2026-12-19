@@ -14,6 +14,8 @@ internal enum ModuleId
     GraphGpuTemp, GraphGpuLoad, GraphGpuMemory, GraphRamTemp, GraphRamMemory, GraphCpuTemp, GraphCpuLoad,
     // all of "Extra nerdy monitoring"
     Extra,
+    // the word that goes with the status message
+    StatusWord,
 }
 
 /// <summary>Where a module is, from MiniMon's own top left corner, and its size; px.</summary>
@@ -61,6 +63,7 @@ internal static class Modules
         LookColor.TopTemp => ModuleId.Top,
         LookColor.Fps => ModuleId.Fps,
         >= LookColor.StatusOptimal and <= LookColor.StatusWarning => ModuleId.Status,
+        LookColor.StatusWord => ModuleId.StatusWord,
         >= LookColor.GpuHotSpot => ModuleId.Extra,
         _ => null,
     };
@@ -132,6 +135,7 @@ internal static class Modules
         ModuleId.Fps => "FPS",
         ModuleId.Status => "Status message",
         ModuleId.Extra => Extras.Title,
+        ModuleId.StatusWord => "Status label",
         _ => $"{NameOf(ValueOf(id))} graph",
     };
 
@@ -152,14 +156,14 @@ internal static class Modules
         ModuleId.CpuLoad => new[] { GridItem.CpuName, GridItem.CpuLoad },
         ModuleId.Top => new[] { GridItem.GpuName, GridItem.GpuTop, GridItem.RamName, GridItem.RamTop, GridItem.CpuName, GridItem.CpuTop },
         ModuleId.Fps => new[] { GridItem.Fps },
-        ModuleId.Status => new[] { GridItem.Status },
+        ModuleId.Status or ModuleId.StatusWord => new[] { GridItem.Status },
         ModuleId.Extra => Extras.All.Select(e => e.Box).ToArray(),
         _ => Array.Empty<GridItem>(),
     };
 
     /// <summary>What's no longer where it was when a module is released: what it shows, but one value leaves the name behind.</summary>
     public static IEnumerable<GridItem> Taken(ModuleId id) =>
-        IsComponent(id) ? Shown(id) : Shown(id).Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName));
+        id == ModuleId.StatusWord ? Array.Empty<GridItem>() : IsComponent(id) ? Shown(id) : Shown(id).Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName));
 
     public static int Mask(IEnumerable<GridItem> items) => items.Aggregate(0, (mask, item) => mask | 1 << (int)item);
 
@@ -180,13 +184,19 @@ internal static class Modules
         var shown = Shown(id).Where(isShown).ToList();
         if (shown.Count < 2)
             return Array.Empty<string>();
+        bool named = shown[0] is GridItem.GpuName or GridItem.RamName or GridItem.CpuName;
         var values = new List<string>();
-        foreach (var item in shown.Skip(1))
+        foreach (var item in shown.Skip(named ? 1 : 0))
         {
             if (item is GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop && values.Count > 0)
                 values[^1] += $",{item}";
             else
                 values.Add(item.ToString());
+        }
+        if (!named) // its name isn't shown
+        {
+            var rows = new[] { 1, 2 }.Where(columns => values.Count > columns).Select(columns => string.Join('/', values.Chunk(columns).Select(row => string.Join('|', row))));
+            return rows.ToArray();
         }
         var below = $"{shown[0]}/{string.Join('/', values)}"; // each below the last
         if (values.Count == 1)

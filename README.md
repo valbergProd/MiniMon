@@ -2,70 +2,60 @@
 
 # MiniMon
 
-A tiny, **highly customizable** hardware monitor for Windows. It shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else, and uses next to no resources.
+**A tiny hardware monitor for Windows that looks exactly the way you want it to.**
+
+MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else, and uses next to no resources. Every number, color, font, graph and frame in it is yours to change. Or pick a finished design and change nothing at all.
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
-![MiniMon with the process list open](docs/processes.png)
+![Nine ways MiniMon can look: see-through over a night sky, red speedometers, pink bubbles, green code, handwriting, flames, a city skyline, a blueprint and plain white](docs/looks.png)
 
-![Six ways MiniMon can look](docs/looks.png)
+*All of these are the same MiniMon, on different wallpapers. Nothing but its own settings was used to make them.*
 
-## New in 1.8.0
+## New in 1.8.1
 
-- **A real game overlay:** put any reading over your game, with graphs, in the corner and arrangement you like. It has an **Appearance** window of its own, with the same choices as MiniMon's. [More](#the-game-overlay)
-- **An overlay for each game:** a profile of its own for one game, while the rest share one.
-- **Extra nerdy monitoring:** GPU hot spot, memory temperature, power, clocks and fan, CPU power and clock, SSD temperature, network speed, 1% low and frame time. Off until you choose them.
-- **Video memory per app:** the process list has a VRAM column.
-- **Lock:** clicks go straight through MiniMon to what's below it.
-- **Hotkeys** that work in games: show or hide the overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock it (Ctrl+Shift+F11). Change them under **Hotkeys…**.
-- **Graphs in Game sessions:** FPS and temperatures through the whole session, and two sessions on top of each other.
-- **FPS over games in a window,** not just full-screen ones.
-- **All of the GPU at once:** click **GPU**, **RAM**, **CPU**, **SSD** or **Network** in **Appearance…** to change the font, size and color of everything about it.
-- **Spacing:** a slider for how close the values are to each other, under **All text → Font**.
-- **Text that fills the window:** MiniMon arranges it to suit the window's shape.
-- **"Status:"** or a word of your own beside the status messages, placed where you like.
-- **Thicker outlines:** up to 50 px around the window, and 12 px around text. **Window → Frame** is now called **Window outline**.
+- **Twelve finished designs:** right-click MiniMon → **Profiles**, and pick one. Each arranges itself around the readings you show, and your own look is kept. [More](#start-with-a-finished-design)
+- **A simpler menu:** just the profiles and the basics, until you check **Advanced MiniMon**. Then you have everything.
+- **Updates in the menu:** **Update available** lights up when there's a new version: click it to see what's new, and update. MiniMon checks every time it starts, and then every hour. [More](#updates)
+- **Spacing for each component:** choose how close the values of the GPU, RAM, CPU and network are to each other.
+- **Move the status message** left, right, up or down, and change the look of all four messages at once.
+- **No names:** hide GPU, RAM and CPU, or the hardware's names, and leave only the numbers.
+- **"Status:" is a module:** drag it where you like, and give it a color of its own.
+- **Plainer status messages** from the start: LOW LOAD, MEDIUM LOAD, HEAVY LOAD and WARNING. Any you've written yourself stay.
+- **Fixed:** you can type a name of your own for the hardware without losing the text field after every letter.
 
-## New in 1.7.0
+The version before it brought the [game overlay](#the-game-overlay), extra nerdy monitoring, hotkeys and more: see the [changelog](#changelog).
 
-- **Installer:** [`MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing. [More](#get-started)
-- **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click. [More](#updates)
+## Make it look exactly how you want
 
-## New in 1.6.0
+Start with a finished design, or build your own from nothing. Whatever you can see in MiniMon, you can change.
 
-- **Modules move as one:** drag any module that's snapped to others, and the rest come along, MiniMon too. Double-click one to free it.
-- **One frame around a group:** snapped modules share one frame, with no lines where they meet. A module that joins a framed group gets its frame, and any module can have a frame of its own instead.
-- **Frames of their own:** right-click a module, or press **Frame…** on a text's page in **Appearance…**, for a frame with its own thickness, color, corners and size on each side.
-- **Reset** for each text, and for the graphs.
-- **Automatic colors** can be turned off for all values, or for one.
-- **No gear:** choose **None** under Gear, and right-click MiniMon for the settings.
-- **A ? beside Release** explains how modules work.
-- **The released status message** gets wider or narrower with each status, away from MiniMon.
+### Start with a finished design
 
-### Fixed
+Right-click MiniMon, open **Profiles** and pick one: **Slate**, **Cards**, **Daylight**, **Terminal**, **Neon**, **Clear**, **Zen**, **Cockpit**, **Ember**, **Blueprint**, **Bubblegum** or **Skyline**. That's all the setup there is. Each has its own layout, font, colors and graphs. Show or hide a reading, and the design arranges itself around what's left.
 
-- Graphs set to **Off** now also hide the graphs that are released.
-- A released status message no longer grows into the MiniMon window when the status changes.
-- Modules no longer take the MiniMon window's frame (**Window → Frame**, its edges included) or its **Frame setup** boxes.
-- Modules keep their size after a restart: with a see-through background they came back a little smaller.
-- A thrown module no longer lands on top of another window.
+![The twelve designs: Slate, Cards, Daylight, Terminal, Neon, Clear, Zen, Cockpit, Ember, Blueprint, Bubblegum and Skyline](docs/profiles.png)
 
-## Make it yours
+Want to change something about it? Check **Advanced MiniMon** in the same menu, and everything below is yours. Save your looks as profiles of your own to switch between them with two clicks, or export one to a file and share it.
 
-Click the ⚙ and choose **Appearance…**. Pick something in the list and change it. You see the result at once, and nothing is kept until you press **Save**.
+<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the twelve profiles, and the same menu with Advanced MiniMon on">
 
-<img src="docs/appearance.png" width="420" align="right" alt="The Appearance window">
+### Or change everything yourself
+
+Choose **Appearance…**, pick something in the list and change it. You see the result at once, and nothing is kept until you press **Save**.
+
+<img src="docs/appearance.png" width="420" align="right" alt="The Appearance window, with the color, font, size, outline and spacing of everything about the GPU">
 
 - **Colors:** every number, name and background, or a ready-made theme. Numbers change color with their value, unless you turn that off for all of them or just one.
-- **Text:** font, size, bold, italics and outline, for all text or just one number, and a frame of its own around any of them.
-- **Names and numbers:** show *RTX 4090* instead of *GPU*, and choose how each value is written.
-- **Transparency:** from solid to nothing but the text, which can adapt to what's behind it.
+- **Text:** any font on your PC, with the size, weight, italics and outline you like: for all text, for one component, or for just one number.
+- **Names and numbers:** show *RTX 4090* instead of *GPU*, a name of your own, or none at all, and choose how each value is written.
 - **Status message:** one line that sums up how your PC is doing, in your own words.
-- **Arrow, gear and frame:** other shapes, sizes and colors. Or no gear at all: right-click MiniMon for the settings.
-- **Show less:** hide any reading you don't need.
-- **°C or °F**, in any shape of window: the text fills it, in rows, on one long line, side by side or below each other.
-
-**Profiles** save a look under a name, so you can switch with two clicks. Export one to a file to share it, and import the ones you get from others.
+- **Transparency:** from solid to nothing but the text, which can adapt to what's behind it.
+- **Spacing:** how close the values are, for everything or for each component.
+- **Frames:** around the window or any text in it, with their own thickness, color and corners.
+- **Arrow and gear:** 21 arrows, from a chevron to cat ears, and eight gears. Or no gear at all: right-click MiniMon for the settings.
+- **Any shape of window:** the text fills it, in rows, on one long line, side by side or below each other.
+- **Show less:** hide any reading you don't need, and choose °C or °F.
 
 <br clear="right">
 
@@ -73,11 +63,11 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 
 Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other and to MiniMon, and once they're snapped together they move as one, whichever of them you drag, and share one frame. Double-click one to free it from the others, and right-click it for its frame or to put it back.
 
-![A number, three graphs and the status message released from MiniMon and snapped together, with one frame around them](docs/modules.png)
+![MiniMon with a temperature, three graphs and the status message released and snapped together below it](docs/modules.png)
 
-### Graphs
+### Choose your graphs
 
-Small graphs of the latest values, beside, above, below or behind the numbers, along an edge of the window, or on their own. Hold the mouse over one to see the value and the time.
+25 styles of small graphs of the latest values: lines, bars, speedometers, flames, a skyline and more. Put them beside, above, below or behind the numbers, along an edge of the window, or on their own. Hold the mouse over one to see the value and the time.
 
 ![All 25 graph styles](docs/graphs.png)
 
@@ -88,6 +78,8 @@ Small graphs of the latest values, beside, above, below or behind the numbers, a
 <img src="docs/frame-setup.png" width="560" alt="The Frame setup window">
 
 ## What else it does
+
+<img src="docs/processes.png" width="300" align="right" alt="MiniMon with the process list open">
 
 - **Processes:** the thin arrow opens a list of running apps with their CPU, VRAM and memory use. Right-click one to end it.
 - **Game overlay:** FPS, temperatures, graphs or anything else MiniMon reads, over your game, full-screen or in a window. Each game can have its own.
@@ -101,14 +93,16 @@ Small graphs of the latest values, beside, above, below or behind the numbers, a
 - **Updates:** MiniMon tells you when there's a new version, and updates itself with one click.
 - **Tray:** out of the way, with the numbers a hover away.
 
+<br clear="right">
+
 ### The game overlay
 
 Choose **Game overlay → Show over games** in Settings, and the game you're playing gets a small readout in a corner. Clicks go straight through it, and it never takes the focus.
 
 - **Shows** and **Extra nerdy monitoring** are the values in it. It starts with just the FPS.
 - **Appearance…** has the same choices as MiniMon's own window: colors, text, transparency, outline, boxes and graphs. The overlay is on the screen while you change it. **Where it is** sets the corner, the distance from it and how the values are arranged. An arrangement too wide for the game gives way to one that fits.
-- **Profile for …** is for the game that was in front. Choose **A new one for …** to give it an overlay of its own; the rest go on sharing one.
-- **Over a game in a window,** it sits in a corner of that window and follows it. A game is one Windows itself has recognized (the Game Bar keeps a list), one you've chosen under **Game sessions…**, or one you've marked: bring the game to the front, then choose **… is a game** in the same menu, which also says that an app isn't one. Only an app that draws its own frames counts, so a game's launcher doesn't get one. Turn off **Also over games in a window** to have it over full-screen games only.
+- **Overlay profile** is for the game that was in front, or for all games if none was. Choose **A new one for …** to give it an overlay of its own; the rest go on sharing one.
+- **Over a game in a window,** it sits in a corner of that window and follows it. A game is one Windows itself has recognized (the Game Bar keeps a list), one you've chosen under **Game sessions…**, or one you've marked: bring the game to the front, then check **Show over …** in the same menu; unchecked, it's never over that app. It's there only for what may be a game, not for browsers and the like. Only an app that draws its own frames counts, so a game's launcher doesn't get one. Turn off **Also over games in a window** to have it over full-screen games only.
 
 FPS, 1% low and frame time need MiniMon to run as administrator. The 1% low is the slowest hundredth of the frames in the last 30 seconds. A game in exclusive fullscreen can't be covered: use its borderless or windowed-fullscreen mode.
 
@@ -118,7 +112,7 @@ FPS, 1% low and frame time need MiniMon to run as administrator. The 1% low is t
 2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need.
 3. That's it. If the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) MiniMon runs on is missing, the installer gets it from Microsoft.
 
-Drag the window to move it, and drag its edges to resize it; the text follows. All settings are behind the ⚙, or right-click anywhere.
+Drag the window to move it, and drag its edges to resize it; the text follows. The settings are behind the ⚙, or right-click anywhere. They start with the basics: profiles, and what to show. Check **Advanced MiniMon** for everything else in this README.
 
 <details>
 <summary><b>What the installer does</b></summary>
@@ -177,10 +171,10 @@ Turn on **Status message** in Settings for one line that sums up the whole PC:
 
 | Message | When |
 |---|---|
-| WE GOOD | none of the below |
-| FEELSGOODMAN | GPU or CPU load from 50%, a temperature from 70 °C, or VRAM or RAM use from 75% |
-| WE COOKIN | GPU or CPU load from 80%, a temperature from 80 °C, or VRAM or RAM use from 90% |
-| WTF IS GOING ON TURN ME OFF | a component is overheating |
+| LOW LOAD | none of the below |
+| MEDIUM LOAD | GPU or CPU load from 50%, a temperature from 70 °C, or VRAM or RAM use from 75% |
+| HEAVY LOAD | GPU or CPU load from 80%, a temperature from 80 °C, or VRAM or RAM use from 90% |
+| WARNING | a component is overheating |
 
 Loads are averaged over about ten seconds, so a short spike doesn't change the message. The window gets wider or narrower to fit the message. You can change the wording and colors in **Appearance…**.
 
@@ -199,7 +193,7 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
 - **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot) or **None**, its size, and where it is, by the pixel. Without a gear, right-click MiniMon for the settings.
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
-- **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own.
+- **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save profile** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. While one is in use, **Save** saves to it. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
@@ -243,14 +237,15 @@ A module is a part of MiniMon in a window of its own:
 - **Extra nerdy monitoring:** GPU hot spot, GPU memory temperature, power, clocks and fan speed, CPU power and clock, SSD temperature (the warmest drive), network speed, 1% low and frame time. All off by default, and only read while they're shown somewhere. The CPU's, and the frames, need MiniMon to run as administrator. Choose them here or under **Extra nerdy monitoring** in Appearance. With a frame setup, they get boxes of their own below the rest.
 - **Top temp:** shows or hides the "(…°C top)" values, and their period: last 24h, 12h, 6h or 3h.
 - **Temperature unit:** °C (the default) or °F. The color limits are always in °C.
-- **Status message:** sums up how the PC is doing in one line. Off by default. Under a status message in **Appearance…**, **Text beside** adds a word such as "Status:" to all of them, which can be moved.
+- **Status message:** sums up how the PC is doing in one line. Off by default. **Status message → Label** in **Appearance…** adds a word such as "Status:" to all of them, with its own color, font, outline and frame if you like. It's released from the start: drag it where you like, and it snaps to the rest like any module. Uncheck **Release the label** to have it beside the message. In the overlay, it's placed with numbers.
 - **Sound alerts…:** a sound when a component gets too hot, and for each status message. Off until you choose a sound.
 - **Process list:** shows or removes the process list and its arrow. On by default (the list starts closed).
 - **Show FPS:** the frame rate of the app in front, next to CPU. Off by default.
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** switches between the looks you've saved.
+- **Profiles:** the twelve designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
+- **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, right-click MiniMon's icon by the clock, or press the hotkey.
 - **Hotkeys…:** the keys that show or hide the game overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock or unlock it (Ctrl+Shift+F11). They work in any program. Click one and press others, or choose **None**.
@@ -259,7 +254,7 @@ A module is a part of MiniMon in a window of its own:
 - **Logging:** starts and stops a log file, and opens or changes the folder it's in.
 - **Tray icon:** always shows MiniMon's icon by the clock, and whether it shows the highest temperature or the highest load.
 - **Minimize to tray:** leaves only that icon. Click it to bring MiniMon back, or right-click it for **Restore** and **Exit**.
-- **Check for updates…:** see [Updates](#updates). It says **Update to MiniMon …** when there's a newer one.
+- **Update available:** updates MiniMon, and shows what's new. Greyed out, with **No new updates available**, when you have the newest. See [Updates](#updates).
 - **Exit**
 
 </details>
@@ -268,11 +263,11 @@ A module is a part of MiniMon in a window of its own:
 <details>
 <summary><b>Updates</b></summary>
 
-MiniMon asks GitHub for the latest release soon after it starts, and then twice a day. When there's a newer version, a small window says so, with what's new. It doesn't take the focus, and waits while a game or film fills the screen.
+MiniMon asks GitHub for the latest release whenever it starts, and then every hour. When there's a newer version, a small window says so, with what's new, and the right-click menu has **Update available**. The window doesn't take the focus, and waits while a game or film fills the screen.
 
 - **Update now** downloads the new `MiniMon.exe`, checks it against the size and checksum GitHub has for it, puts it in place of the one that runs, and starts it, as administrator if MiniMon ran as administrator. Your settings stay as they are.
 - **Skip this version** waits for the next one; **Later** asks again next time MiniMon starts.
-- **Check for updates…** in Settings asks at once. Uncheck **Check for updates automatically** in that window to only ask yourself.
+- Uncheck **Check for updates automatically** in that window to only ask yourself: the menu then has **Check for updates…** instead.
 - Only GitHub is asked, and nothing is sent but the version you run. If MiniMon can't write to its own folder, such as in *Program Files*, get the new version from the release page instead.
 
 </details>
@@ -386,6 +381,22 @@ MiniMon is meant to run while you play:
 ## Changelog
 
 <details>
+<summary><b>1.8.1</b></summary>
+
+- **The status label** ("Status:") is a module now: drag it where you like, and it snaps to the rest. It has a page of its own in **Appearance…**, with its own color.
+- **No names:** hide GPU, RAM and CPU, or the hardware's names, under each one's **Name** in **Appearance…**.
+- **Game overlay:** browsers, chat apps and the like are no longer taken for something that may be a game, and the menu is clearer.
+- **Twelve finished designs:** right-click MiniMon → **Profiles**: Slate, Cards, Daylight, Terminal, Neon, Clear, Zen, Cockpit, Ember, Blueprint, Bubblegum and Skyline. Each arranges itself around the readings you show, and your own look is kept.
+- **A simpler menu:** just the profiles and the basics, until you check **Advanced MiniMon**.
+- **Update available** in the right-click menu: click it to see what's new, and update. It's greyed out when there's nothing new. MiniMon now checks every time it starts, and then every hour.
+- **Plainer status messages** from the start: LOW LOAD, MEDIUM LOAD, HEAVY LOAD and WARNING. Any you've written yourself stay.
+- **Spacing for each component:** click **GPU**, **RAM**, **CPU** or **Network** in **Appearance…** to choose how close its values are.
+- **All status messages at once:** click **Status message** to change them together, and move the message left, right, up or down with two sliders.
+- **Fixed:** typing a name of your own for the hardware no longer loses the text field after every letter.
+
+</details>
+
+<details>
 <summary><b>1.8.0</b></summary>
 
 - **A real game overlay:** put any reading over your game, with graphs, in the corner and arrangement you like. It has an **Appearance** window of its own, with the same choices as MiniMon's.
@@ -447,6 +458,8 @@ dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
 ```
 
 `tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+Every change to MiniMon on `main` is tested, built and released by itself (`.github/workflows/release.yml`), with the version in `MiniMon.csproj`, or the next one if that's released already. `tools\next-release.ps1` shows what the next release would be.
 
 ## Third-party software
 

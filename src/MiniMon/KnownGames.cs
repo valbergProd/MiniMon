@@ -52,6 +52,23 @@ internal static class KnownGames
         return Listed(settings.OverlayGames) || Listed(settings.Games) || RecognizedByWindows.Contains(name);
     }
 
+    /// <summary>Whether the user has said what a program is.</summary>
+    public static bool IsChosen(string program, AppSettings settings) =>
+        settings.OverlayGames.Concat(settings.NotGames).Contains(Path.GetFileName(program), StringComparer.OrdinalIgnoreCase);
+
+    // What's often in front, and never a game.
+    private static readonly HashSet<string> OrdinaryApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer", "ApplicationFrameHost", "SearchHost", "StartMenuExperienceHost", "ShellExperienceHost", "SystemSettings", "Taskmgr", "notepad", "WindowsTerminal", "cmd", "powershell", "pwsh",
+        "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc",
+        "claude", "ChatGPT", "Discord", "Slack", "ms-teams", "Teams", "WhatsApp", "Telegram", "Signal", "Zoom", "OUTLOOK", "olk", "Spotify", "obs64", "vlc",
+        "Code", "Cursor", "devenv", "rider64", "idea64", "WINWORD", "EXCEL", "POWERPNT", "ONENOTE",
+        "steam", "steamwebhelper", "EpicGamesLauncher", "Battle.net", "EADesktop", "UbisoftConnect", "GalaxyClient",
+    };
+
+    /// <summary>Whether a program is a browser, chat, launcher or the like.</summary>
+    public static bool IsOrdinaryApp(string program) => OrdinaryApps.Contains(Path.GetFileNameWithoutExtension(program));
+
     /// <summary>The user says a program is a game, or isn't.</summary>
     public static void Set(string program, bool game, AppSettings settings)
     {

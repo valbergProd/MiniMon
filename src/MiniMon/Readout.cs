@@ -220,6 +220,12 @@ internal readonly record struct Contents(Reading Readings, bool Peaks, bool Fps,
 
     public GraphLayout Graphs { get; init; }
 
+    /// <summary>The word that goes with the status message isn't here: it has a window of its own.</summary>
+    public bool WordAway { get; init; }
+
+    /// <summary>The status message is that word.</summary>
+    public bool IsWord { get; init; }
+
     /// <summary>The formats of the values (see <see cref="Look.FormatsKey"/>).</summary>
     public string? Formats { get; init; }
 
@@ -314,6 +320,12 @@ internal sealed class Readout : IDisposable
     /// <summary>The space between the texts it was laid out with (see <see cref="Look.Spacing"/>).</summary>
     public int Spacing { get; }
 
+    /// <summary>The same with each component's own (see <see cref="Look.SpacingKey"/>).</summary>
+    public string SpacingKey { get; }
+
+    /// <summary>How far the status message was moved (see <see cref="Look.StatusMove"/>).</summary>
+    public Point StatusMove { get; }
+
     /// <summary>The frame setup it was laid out with (see <see cref="FrameSetup.Key"/>).</summary>
     public string GridKey { get; }
 
@@ -338,6 +350,8 @@ internal sealed class Readout : IDisposable
         GridKey = _look.Grid.Key;
         TextSize = _look.TextSize;
         Spacing = _look.Spacing;
+        SpacingKey = _look.SpacingKey;
+        StatusMove = _look.StatusMove;
         _grid = arrangement ?? (useGrid && _look.Grid.On ? _look.Grid : null);
         _paintsBoxes = arrangement is null;
         _fps = contents.Fps && contents.Has(GridItem.Fps);
@@ -348,14 +362,14 @@ internal sealed class Readout : IDisposable
         Cell? Peak(GridItem item, Reading temp, Func<View, Display> value) => contents.Peaks ? If(item, temp, LookColor.TopTemp, value) : null;
         _components = new Component[]
         {
-            new(contents.Names.Gpu ?? "GPU", LookColor.GpuLabel, p => p.Gpu, contents.Has(GridItem.GpuName),
+            new(contents.Names.Gpu ?? "GPU", LookColor.GpuLabel, p => p.Gpu, contents.Has(GridItem.GpuName) && !_look.IsHiddenName(GridItem.GpuName),
                 If(GridItem.GpuTemp, Reading.GpuTemp, LookColor.GpuTemp, v => v.GpuTemp), Peak(GridItem.GpuTop, Reading.GpuTemp, v => v.GpuPeak),
                 If(GridItem.GpuLoad, Reading.GpuLoad, LookColor.GpuLoad, v => v.GpuLoad), If(GridItem.GpuMemory, Reading.GpuMemory, LookColor.GpuMemory, v => v.GpuMemory),
                 If(GridItem.GpuFree, Reading.GpuFree, LookColor.GpuFree, v => v.GpuFree)),
-            new(contents.Names.Ram ?? "RAM", LookColor.RamLabel, p => p.Ram, contents.Has(GridItem.RamName),
+            new(contents.Names.Ram ?? "RAM", LookColor.RamLabel, p => p.Ram, contents.Has(GridItem.RamName) && !_look.IsHiddenName(GridItem.RamName),
                 If(GridItem.RamTemp, Reading.RamTemp, LookColor.RamTemp, v => v.RamTemp), Peak(GridItem.RamTop, Reading.RamTemp, v => v.RamPeak),
                 null, If(GridItem.RamMemory, Reading.RamMemory, LookColor.RamMemory, v => v.RamMemory), If(GridItem.RamFree, Reading.RamFree, LookColor.RamFree, v => v.RamFree)),
-            new(contents.Names.Cpu ?? "CPU", LookColor.CpuLabel, p => p.Cpu, contents.Has(GridItem.CpuName),
+            new(contents.Names.Cpu ?? "CPU", LookColor.CpuLabel, p => p.Cpu, contents.Has(GridItem.CpuName) && !_look.IsHiddenName(GridItem.CpuName),
                 If(GridItem.CpuTemp, Reading.CpuTemp, LookColor.CpuTemp, v => v.CpuTemp), Peak(GridItem.CpuTop, Reading.CpuTemp, v => v.CpuPeak),
                 If(GridItem.CpuLoad, Reading.CpuLoad, LookColor.CpuLoad, v => v.CpuLoad), null, null),
         }.Where(c => !c.IsEmpty).ToArray();
@@ -374,7 +388,23 @@ internal sealed class Readout : IDisposable
         _edgeGraphs.Clear();
         _status = null;
         var size = (_grid is not null ? LayOutGrid(_grid) : null) ?? (OneLine || _components.Length == 0 ? LayOutLine() : LayOutTable());
-        return AddEdgeGraphs(size);
+        return AddEdgeGraphs(MoveStatus(size));
+    }
+
+    /// <summary>Moves the status message as far as the user wants it from its place, and makes the room it needs there.</summary>
+    private Size MoveStatus(Size size)
+    {
+        // With nothing but the message, there's nothing to move it from: in a window of its own it's dragged.
+        if (_status is not Point at || _message is null || StatusMove.IsEmpty || _components.Length == 0 && _extras.Length == 0 && !_fps)
+            return size;
+        at.Offset(S(StatusMove.X), S(StatusMove.Y));
+        _status = at;
+        var room = FrameRoom(StatusText);
+        var area = Rectangle.FromLTRB(at.X - room.Left, at.Y - room.Top, at.X + WidthOf(StatusText, _message) + room.Right, at.Y + FaceOf(StatusText).Font.Height + room.Bottom);
+        int left = Math.Max(0, -area.Left), top = Math.Max(0, -area.Top);
+        if (left > 0 || top > 0)
+            Shift(left, top);
+        return new Size(Math.Max(size.Width, area.Right) + left, Math.Max(size.Height, area.Bottom) + top);
     }
 
     /// <summary>
@@ -394,21 +424,33 @@ internal sealed class Readout : IDisposable
     private int LineHeight => FaceOf(LookColor.GpuTemp).Font.Height;
 
     /// <summary>The share of extra room each of some gaps gets, at most so many lines of text.</summary>
-    private int Share(int extra, float gaps, float mostLines) => gaps <= 0 ? 0 : (int)Math.Min(extra / gaps, mostLines * LineHeight * Spacing / 100);
+    private int Share(int extra, float gaps, float mostLines) => Share(extra, gaps, mostLines, Spacing);
+
+    /// <summary>The same for a gap with a spacing of its own: never more than its share, so that all fit.</summary>
+    private int Share(int extra, float gaps, float mostLines, int spacing) => gaps <= 0 ? 0 : (int)Math.Min(extra / gaps, mostLines * LineHeight * spacing / 100);
 
     private int S(int px) => (int)Math.Round(px * _scale);
 
     /// <summary>The space between two texts side by side, as close as chosen; they never touch.</summary>
-    private int Gap(int px) => Math.Max(S(2), (int)Math.Round(S(px) * Spacing / 100f));
+    private int Gap(int px) => Gap(px, Spacing);
+
+    private int Gap(int px, int spacing) => Math.Max(S(2), (int)Math.Round(S(px) * spacing / 100f));
 
     /// <summary>The same between two rows, which may touch: a line of text has some air of its own.</summary>
-    private int RowGap(int px) => (int)Math.Round(S(px) * Spacing / 100f);
+    private int RowGap(int px) => RowGap(px, Spacing);
+
+    private int RowGap(int px, int spacing) => (int)Math.Round(S(px) * spacing / 100f);
+
+    private int SpacingOf(Component c) => _look.SpacingOf(Look.PartOf(c.What));
+
+    /// <summary>The spacing between two things side by side: that of the part of the PC both are about, or the general one.</summary>
+    private int SpacingBetween(Part? a, Part? b) => a is not null && a == b ? _look.SpacingOf(a) : Spacing;
 
     // ---- fonts -----------------------------------------------------------------------------
 
     private Face FaceOf(LookColor what)
     {
-        var key = _look.FontOf(what);
+        var key = what == LookColor.StatusWord ? _look.FontOfWord(Message) : _look.FontOf(what);
         if (_faces.TryGetValue(key, out var face))
             return face;
         // 12px bold Tahoma, the standard, reads well on the gray.
@@ -496,7 +538,10 @@ internal sealed class Readout : IDisposable
         var room = frame.IsOn ? Edges.Larger(default, FrameOutside(frame)) : default;
         // The word that goes with the status message, wherever it is around it.
         if (_message is not null && what == StatusText && StatusLabelArea is Rectangle label)
-            room = Edges.Larger(room, new Edges(-label.Left, -label.Top, label.Right - WidthOf(what, _message), label.Bottom - FaceOf(what).Font.Height));
+        {
+            var its = FrameRoom(LookColor.StatusWord);
+            room = Edges.Larger(room, new Edges(its.Left - label.Left, its.Top - label.Top, label.Right + its.Right - WidthOf(what, _message), label.Bottom + its.Bottom - FaceOf(what).Font.Height));
+        }
         return room;
     }
 
@@ -506,16 +551,24 @@ internal sealed class Readout : IDisposable
         get
         {
             var label = _look.StatusLabel;
-            if (!label.On || _message is null)
+            if (!label.On || _message is null || Contents.WordAway || Contents.IsWord)
                 return null;
-            int width = WidthOf(StatusText, label.Text);
-            return new Rectangle(S(label.X) - width - S(5), S(label.Y), width, FaceOf(StatusText).Font.Height);
+            int width = WidthOf(LookColor.StatusWord, label.Text);
+            var (face, its, frame) = (FaceOf(LookColor.StatusWord), FaceOf(StatusText), _look.FrameOf(StatusText));
+            int between = S(5) + FrameRoom(LookColor.StatusWord).Right + (frame.IsOn ? Math.Max(0, FrameOutside(frame).Left) : 0);
+            return new Rectangle(S(label.X) - width - between, S(label.Y) + its.Ascent - face.Ascent, width, face.Font.Height);
         }
     }
 
     // ---- layout ----------------------------------------------------------------------------
 
-    private LookColor StatusText => LookColor.StatusOptimal + Math.Max(0, Contents.Status - Status.Optimal);
+    private LookColor StatusText => Contents.IsWord ? LookColor.StatusWord : Message;
+
+    /// <summary>Which status message it is now, also where only the word that goes with it is shown.</summary>
+    private LookColor Message => LookColor.StatusOptimal + Math.Max(0, Contents.Status - Status.Optimal);
+
+    private Color StatusColor(LookColor what, bool minimal, Palette palette) =>
+        (what == LookColor.StatusWord ? _look[what] : null) ?? _look.InEffect(Message, minimal) ?? palette.Normal;
 
     /// <summary>The room a value needs for a graph beside it.</summary>
     private int GraphRoom(LookColor what) =>
@@ -625,8 +678,8 @@ internal sealed class Readout : IDisposable
         int x = named.Count == 0 ? 0 : labelLeft + named.Max(c => RoomFor(c.What, c.Label)) + named.Max(c => FrameRoom(c.What).Right);
         // Extra room goes between the columns (not before a top temperature, which belongs to the temperature) and the rows.
         int gaps = new Func<Component, Cell?>[] { c => c.Temp, c => c.Load, c => c.Memory, c => c.Free }.Count(column => _components.Any(c => column(c) is not null)) - (x > 0 ? 0 : 1);
-        int wider = Share(_extra.Width, gaps, 3), rows = _components.Length + (_message is null ? 0 : 1) + ExtraRows, taller = Share(_extra.Height, rows - 1, 1.5f);
-        (int Left, int Right)? Column(Func<Component, Cell?> value, int gap)
+        int rows = _components.Length + (_message is null ? 0 : 1) + ExtraRows, taller = Share(_extra.Height, rows - 1, 1.5f);
+        (int Left, int Right, int End)? Column(Func<Component, Cell?> value, int gap)
         {
             var shown = _components.Select(value).OfType<Cell>().ToList();
             if (shown.Count == 0)
@@ -635,11 +688,13 @@ internal sealed class Readout : IDisposable
             int before = shown.Max(c => GraphRoomBefore(c.What)), left = x + (x > 0 ? gap : 0) + before + roomLeft;
             int right = left + shown.Max(c => SlotFor(c.What, large: true));
             x = right + roomRight + shown.Max(c => GraphRoom(c.What)) - before;
-            return (left, right);
+            return (left, right, x);
         }
 
-        int gap = Gap(14) + wider;
-        var columns = new (Func<Component, Cell?> Value, (int Left, int Right)? Place)[]
+        // Every column is as wide for all; how far it is from the last one is up to each component.
+        int WideGap(int spacing) => Gap(14, spacing) + Share(_extra.Width, gaps, 3, spacing);
+        int gap = WideGap(Spacing), names = x;
+        var columns = new (Func<Component, Cell?> Value, (int Left, int Right, int End)? Place)[]
         {
             (c => c.Temp, Column(c => c.Temp, gap)),
             (c => c.Peak, Column(c => c.Peak, Gap(6))), // the peak belongs to the temperature: a small gap
@@ -647,6 +702,31 @@ internal sealed class Readout : IDisposable
             (c => c.Memory, Column(c => c.Memory, gap)),
             (c => c.Free, Column(c => c.Free, gap)),
         };
+
+        // How far each component's columns are from where they'd be with the general spacing.
+        int[] ShiftsOf(Component c)
+        {
+            int spacing = SpacingOf(c), sum = 0;
+            var shifts = new int[columns.Length];
+            for (int i = 0; i < columns.Length; i++)
+            {
+                bool first = names == 0 && !columns.Take(i).Any(p => p.Place is not null); // nothing before it
+                if (columns[i].Place is not null && !first)
+                    sum += i == 1 ? Gap(6, spacing) - Gap(6) : WideGap(spacing) - gap;
+                shifts[i] = sum;
+            }
+            return shifts;
+        }
+        var moved = _components.Select(ShiftsOf).ToArray();
+        x = names;
+        for (int i = 0; i < _components.Length; i++)
+        {
+            for (int j = 0; j < columns.Length; j++)
+            {
+                if (columns[j].Place is { } place && columns[j].Value(_components[i]) is not null)
+                    x = Math.Max(x, place.End + moved[i][j]);
+            }
+        }
 
         // FPS goes in the CPU row, in a column the CPU doesn't use if it has room for it; otherwise
         // in one of its own at the end.
@@ -657,10 +737,12 @@ internal sealed class Readout : IDisposable
             int cpu = Array.FindIndex(_components, c => c.What == LookColor.CpuLabel), room = SlotFor(LookColor.Fps, large: true);
             var fpsFrame = FrameRoom(LookColor.Fps);
             fpsRow = cpu >= 0 ? cpu : _components.Length - 1;
-            var spare = cpu >= 0 ? columns[3].Place ?? columns[4].Place : null;
-            if (spare is (int l, int r) && r - l >= room && fpsFrame == default && GraphRoom(LookColor.Fps) == 0)
+            int unused = columns[3].Place is not null ? 3 : 4;
+            var spare = cpu >= 0 ? columns[unused].Place : null;
+            if (spare is (int l, int r, int end) && r - l >= room && fpsFrame == default && GraphRoom(LookColor.Fps) == 0)
             {
-                fps = (l, r);
+                fps = (l + moved[cpu][unused], r + moved[cpu][unused]);
+                x = Math.Max(x, end + moved[cpu][unused]);
             }
             else
             {
@@ -678,22 +760,36 @@ internal sealed class Readout : IDisposable
             if (c.Named)
                 _labels.Add((c.Label, c.What, c.Color, labelLeft, TopOf(c.What, row)));
             PlaceRowGraphs(c.Texts, new Rectangle(0, y, x, row.Height));
-            foreach (var (value, place) in columns)
+            for (int j = 0; j < columns.Length; j++)
             {
-                if (place is (int left, int right) && value(c) is { } shown)
-                    Place(shown, left, right, row);
+                if (columns[j].Place is { } place && columns[j].Value(c) is { } shown)
+                    Place(shown, place.Left + moved[i][j], place.Right + moved[i][j], row);
             }
             if (i == fpsRow)
                 Place(FpsCell, fps.Left, fps.Right, row);
             y += row.Height + RowGap(5) + taller;
         }
         // The extra values have no rows of their own: they go below, side by side as far as there's room.
-        foreach (var some in ExtraColumns(ref x, gap, out var lefts))
+        var extraRows = ExtraColumns(ref x, gap, out var lefts);
+        int[] ExtraShifts(Cell[] some)
+        {
+            var shifts = new int[some.Length];
+            for (int i = 1; i < some.Length; i++)
+                shifts[i] = shifts[i - 1] + WideGap(SpacingBetween(Look.PartOf(some[i - 1].What), Look.PartOf(some[i].What))) - gap;
+            return shifts;
+        }
+        foreach (var some in extraRows)
+        {
+            int last = some.Length - 1;
+            x = Math.Max(x, lefts[last] + ExtraShifts(some)[last] + ExtraRoom(some[last]));
+        }
+        foreach (var some in extraRows)
         {
             var row = BandOf(y, some.Select(c => c.What));
+            var shifts = ExtraShifts(some);
             for (int i = 0; i < some.Length; i++)
             {
-                int left = lefts[i] + FrameRoom(some[i].What).Left + GraphRoomBefore(some[i].What);
+                int left = lefts[i] + shifts[i] + FrameRoom(some[i].What).Left + GraphRoomBefore(some[i].What);
                 Place(some[i], left, left + SlotFor(some[i].What, large: true), row);
             }
             PlaceRowGraphs(some.Select(c => c.What), new Rectangle(0, y, x, row.Height));
@@ -712,12 +808,13 @@ internal sealed class Readout : IDisposable
     /// <summary>How many rows the extra values take at the least, for spreading the rows.</summary>
     private int ExtraRows => (_extras.Length + 2) / 3;
 
+    private int ExtraRoom(Cell c) => FrameRoom(c.What) is var room ? room.Left + SlotFor(c.What, large: true) + room.Right + GraphRoom(c.What) : 0;
+
     /// <summary>The extra values in rows of as many as there's room for, in columns that start at the same places.</summary>
     /// <param name="width">How wide the table is; it becomes wider if one value needs it.</param>
     private Cell[][] ExtraColumns(ref int width, int gap, out int[] lefts)
     {
-        int Room(Cell c) => FrameRoom(c.What) is var room ? room.Left + SlotFor(c.What, large: true) + room.Right + GraphRoom(c.What) : 0;
-        var rooms = _extras.Select(Room).ToArray();
+        var rooms = _extras.Select(ExtraRoom).ToArray();
         for (int columns = Math.Min(4, _extras.Length); columns > 0; columns--)
         {
             int n = columns;
@@ -749,7 +846,8 @@ internal sealed class Readout : IDisposable
         int parts = _components.Length + (_message is null ? 0 : 1);
         int between = _components.Sum(c => c.Cells.Count(v => v != c.Peak) - (c.Named ? 0 : 1)) + (_fps && _components.Length > 0 ? 1 : 0)
             + Math.Max(0, _extras.Length - (_fps || _components.Length > 0 ? 0 : 1));
-        int wider = Share(_extra.Width, between + 2 * (parts - 1), 2.5f);
+        int Wider(int spacing) => Share(_extra.Width, between + 2 * (parts - 1), 2.5f, spacing);
+        int wider = Wider(Spacing);
 
         int x = 0;
         void Add(Cell? cell, int gap)
@@ -778,17 +876,22 @@ internal sealed class Readout : IDisposable
                 x += room.Left + RoomFor(c.What, c.Label) + room.Right;
             }
             int First(int gap) => x == start ? 0 : gap; // nothing before it
-            Add(c.Temp, First(Gap(8) + wider));
-            Add(c.Peak, First(Gap(6)));
-            Add(c.Load, First(Gap(10) + wider));
-            Add(c.Memory, First(Gap(10) + wider));
-            Add(c.Free, First(Gap(10) + wider));
+            int own = SpacingOf(c);
+            Add(c.Temp, First(Gap(8, own) + Wider(own)));
+            Add(c.Peak, First(Gap(6, own)));
+            Add(c.Load, First(Gap(10, own) + Wider(own)));
+            Add(c.Memory, First(Gap(10, own) + Wider(own)));
+            Add(c.Free, First(Gap(10, own) + Wider(own)));
             PlaceRowGraphs(c.Texts, new Rectangle(start, 0, x - start, row.Height));
         }
         if (_fps)
             Add(FpsCell, x > 0 ? Gap(14) + wider : 0);
+        Part? last = null;
         foreach (var extra in _extras)
-            Add(extra, x > 0 ? Gap(14) + wider : 0);
+        {
+            int spacing = SpacingBetween(last, last = Look.PartOf(extra.What));
+            Add(extra, x > 0 ? Gap(14, spacing) + Wider(spacing) : 0);
+        }
         if (_message is not null)
         {
             if (x > 0)
@@ -804,7 +907,11 @@ internal sealed class Readout : IDisposable
     }
 
     /// <summary>One of a box's texts, with the room it needs. Neither a value nor a name: the status message.</summary>
-    private sealed record Placed(LookColor What, Cell? Value, Component? Name, int Width);
+    private sealed record Placed(LookColor What, Cell? Value, Component? Name, int Width)
+    {
+        /// <summary>The part of the PC it's about.</summary>
+        public Part? Part { get; init; }
+    }
 
     /// <summary>A frame setup: the texts in boxes. Null if nothing that's shown is in any of them.</summary>
     private Size? LayOutGrid(FrameSetup grid)
@@ -830,10 +937,10 @@ internal sealed class Readout : IDisposable
                 _ => null,
             };
             int Framed(LookColor what, int width) => FrameRoom(what) is var room ? room.Left + width + room.Right : width;
-            if (cell is not null)
-                return new Placed(cell.What, cell, null, Framed(cell.What, SlotFor(cell.What, Contents.LargeMemory)) + GraphRoom(cell.What));
+            if (cell is not null) // a top temperature has a look of its own, but belongs to its component
+                return new Placed(cell.What, cell, null, Framed(cell.What, SlotFor(cell.What, Contents.LargeMemory)) + GraphRoom(cell.What)) { Part = Look.PartOf(cell.What == LookColor.TopTemp ? label : cell.What) };
             if (item is GridItem.GpuName or GridItem.RamName or GridItem.CpuName && component is { Named: true })
-                return new Placed(component.What, null, component, Framed(component.What, WidthOf(component.What, component.Label)));
+                return new Placed(component.What, null, component, Framed(component.What, WidthOf(component.What, component.Label))) { Part = Look.PartOf(component.What) };
             if (item == GridItem.Status && _message is not null)
                 return new Placed(StatusText, null, null, Framed(StatusText, WidthOf(StatusText, _message)));
             return null; // hidden
@@ -860,14 +967,17 @@ internal sealed class Readout : IDisposable
         var columns = needed.Order().ToList();
         List<int> ColumnsOf(int column, int span) => columns.Where(c => c >= column && c < column + span).ToList();
 
-        int edgeX = grid.Line + S(grid.Padding), edgeY = grid.Line + Math.Max(grid.Line > 0 ? 1 : 0, S(grid.Padding) / 2), spacing = Gap(8);
+        int edgeX = grid.Line + S(grid.Padding), edgeY = grid.Line + Math.Max(grid.Line > 0 ? 1 : 0, S(grid.Padding) / 2);
         int gap = grid.Loose ? Gap(grid.Gap) : grid.Gap > 0 ? S(grid.Gap) : -grid.Line; // without a gap, two boxes share a line
-        int TextWidth(List<Placed> items) => items.Sum(i => i.Width) + spacing * Math.Max(0, items.Count - 1);
+        int Before(List<Placed> items, int i) => i == 0 ? 0 : Gap(8, SpacingBetween(items[i - 1].Part, items[i].Part));
+        int TextWidth(List<Placed> items) => items.Select((item, i) => Before(items, i) + item.Width).Sum();
+        // What a whole row or box is about; null if that's more than one part, or something else.
+        static Part? About(IEnumerable<Placed> items) => items.Select(i => i.Part).Distinct().ToList() is { Count: 1 } one ? one[0] : null;
 
         // Column widths: first for the boxes in just one column, then the wider ones get what they lack.
         var widths = columns.ToDictionary(c => c, _ => 2 * edgeX);
         // With only names in the first column, the values stay next to them.
-        bool namesFirst = grid.Loose && filled.Where(b => b.Column == columns[0] && b.Span == 1).All(b => b.Items.All(i => i.Name is not null));
+        bool namesFirst = (grid.Loose || grid.Line == 0 && grid.Align == GridAlign.Left && _look[LookColor.GridFill] is null) && filled.Where(b => b.Column == columns[0] && b.Span == 1).All(b => b.Items.All(i => i.Name is not null));
         foreach (var b in filled.OrderBy(b => b.Span))
         {
             var mine = ColumnsOf(b.Column, b.Span);
@@ -884,14 +994,21 @@ internal sealed class Readout : IDisposable
                 lacking -= share;
             }
         }
+        if (grid.Even)
+        {
+            int widest = widths.Values.Max(), usual = (int)widths.Values.Average();
+            foreach (int c in columns)
+                widths[c] = Math.Max(widths[c], widest <= usual * 1.7 ? widest : usual); // a long name doesn't make them all that wide
+        }
         // Extra room: boxes that can be seen fill all of it; texts that are only arranged are spread.
         bool StartsPart(int r) => grid.Loose && r > 0 && grid.Boxes(r - 1).All(b => b.Items.Count == 0);
         const float part = 2.5f; // the space between components, to that between rows
         int apart = grid.Loose ? RowGap(5) : 0, wider = 0, taller = 0;
+        int Taller(int spacing) => Share(_extra.Height, rows.Skip(1).Sum(r => StartsPart(r) ? part : 1), 0.8f, spacing);
         if (grid.Loose)
         {
             wider = Share(_extra.Width, columns.Count - 1, 2.5f);
-            taller = Share(_extra.Height, rows.Skip(1).Sum(r => StartsPart(r) ? part : 1), 0.8f);
+            taller = Taller(Spacing);
         }
         else
         {
@@ -905,6 +1022,26 @@ internal sealed class Readout : IDisposable
             lefts[c] = x;
             x += widths[c] + gap + wider;
         }
+        int wide = x - gap - wider;
+        // Texts that are only arranged: in a row about one component, that's how far its values are apart.
+        var shifts = new Dictionary<(int Row, int Column), int>();
+        if (grid.Loose)
+        {
+            wide = 0;
+            foreach (var row in filled.GroupBy(b => b.Row))
+            {
+                int own = _look.SpacingOf(About(row.SelectMany(b => b.Items)));
+                int further = Gap(grid.Gap, own) + Share(_extra.Width, columns.Count - 1, 2.5f, own) - gap - wider;
+                foreach (var b in row)
+                {
+                    // By the column, also with nothing before it in this row: values below each other stay so.
+                    var mine = ColumnsOf(b.Column, b.Span);
+                    int shift = further * columns.IndexOf(mine[0]);
+                    shifts[(b.Row, b.Column)] = shift;
+                    wide = Math.Max(wide, lefts[mine[^1]] + widths[mine[^1]] + shift);
+                }
+            }
+        }
 
         _valueFlags = grid.Align switch
         {
@@ -912,30 +1049,81 @@ internal sealed class Readout : IDisposable
             GridAlign.Center => Right & ~TextFormatFlags.Right | TextFormatFlags.HorizontalCenter,
             _ => Right,
         };
-        int y = 0, done = 0;
+        // Tiles: rows without wide boxes belong together, and each column of them is one box.
+        bool IsTiled(int i) => grid.Tiles && i >= 0 && i < rows.Count && filled.Where(b => b.Row == rows[i]).All(b => b.Span == 1);
+        var tiles = new Dictionary<int, (Rectangle Area, List<LookColor> Values)>();
+        void FinishTiles()
+        {
+            foreach (var (area, values) in tiles.Values)
+            {
+                if (_paintsBoxes)
+                    _boxes.Add(area);
+                PlaceRowGraphs(values, Rectangle.Inflate(area, -grid.Line, -grid.Line));
+            }
+            tiles.Clear();
+        }
+        int y = 0, done = 0, last = -1;
+        var bottoms = new Dictionary<Part, int>(); // where each component's last row ends, side by side with the others'
+        var tops = new Dictionary<Part, int>();
         foreach (int r in rows)
         {
+            tops.Clear();
             if (done > 0)
-                y += (grid.Loose ? RowGap(grid.Gap) : gap) + (StartsPart(r) ? apart + (int)(taller * part) : taller);
+            {
+                // Rows about the same components as the one above: each as close to its own as chosen.
+                var (over, here) = (filled.Where(b => b.Row == last).ToList(), filled.Where(b => b.Row == r).ToList());
+                if (grid.Loose && !StartsPart(r) && here.All(b => About(b.Items) is Part its && over.Where(o => o.Column < b.Column + b.Span && b.Column < o.Column + o.Span).Select(o => About(o.Items)).ToList() is { Count: > 0 } above && above.All(a => a == its)))
+                {
+                    foreach (var its in here.Select(b => About(b.Items)!.Value).Distinct())
+                        tops[its] = bottoms[its] + RowGap(grid.Gap, _look.SpacingOf(its)) + Taller(_look.SpacingOf(its));
+                }
+                bool sameTile = IsTiled(done - 1) && IsTiled(done);
+                y += (grid.Loose ? RowGap(grid.Gap) : sameTile ? 0 : gap) + (StartsPart(r) ? apart + (int)(taller * part) : taller);
+                if (!sameTile)
+                    FinishTiles();
+            }
+            bool tiled = IsTiled(done);
+            int end = S(grid.Padding) * 2 / 3 + grid.Line; // above a tile's first line and below its last
+            int lead = !tiled ? edgeY : IsTiled(done - 1) ? S(2) : end, tail = !tiled ? edgeY : IsTiled(done + 1) ? S(2) : end;
+            last = r;
             int more = grid.Loose ? 0 : _extra.Height * (done + 1) / rows.Count - _extra.Height * done / rows.Count;
             done++;
-            var row = BandOf(y + edgeY + more / 2, filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What));
-            int height = row.Height + 2 * edgeY + more;
+            var inRow = filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What).ToList();
+            int height = BandOf(0, inRow).Height + lead + tail + more, from = y, bottom = tops.Count == 0 ? y + height : 0;
+            if (tops.Count == 0)
+                bottoms.Clear();
             foreach (var b in boxes.Where(b => b.Row == r))
             {
                 var mine = ColumnsOf(b.Column, b.Span);
                 if (mine.Count == 0)
                     continue;
-                var area = Rectangle.FromLTRB(lefts[mine[0]], y, lefts[mine[^1]] + widths[mine[^1]], y + height);
-                if (_paintsBoxes)
+                int shift = shifts.GetValueOrDefault((b.Row, b.Column));
+                if (About(b.Items) is Part about)
+                {
+                    y = tops.GetValueOrDefault(about, from);
+                    bottoms[about] = y + height;
+                    bottom = Math.Max(bottom, y + height);
+                }
+                var row = BandOf(y + lead + more / 2, inRow);
+                var area = Rectangle.FromLTRB(lefts[mine[0]] + shift, y, lefts[mine[^1]] + widths[mine[^1]] + shift, y + height);
+                if (tiled)
+                {
+                    var tile = tiles.GetValueOrDefault(mine[0], (area, new List<LookColor>()));
+                    tile.Item2.AddRange(b.Items.Where(i => i.Value is not null).Select(i => i.What));
+                    tiles[mine[0]] = (Rectangle.Union(tile.Item1, area), tile.Item2);
+                }
+                else if (_paintsBoxes)
+                {
                     _boxes.Add(area);
+                }
                 // Behind the row: the box, or where there are none to see, all of it.
-                PlaceRowGraphs(b.Items.Where(i => i.Value is not null).Select(i => i.What),
-                    grid.Loose ? new Rectangle(0, y, x - gap - wider, height) : Rectangle.Inflate(area, -grid.Line, -grid.Line));
+                if (!tiled)
+                    PlaceRowGraphs(b.Items.Where(i => i.Value is not null).Select(i => i.What), grid.Loose ? new Rectangle(0, y, wide, height) : Rectangle.Inflate(area, -grid.Line, -grid.Line));
                 int free = area.Width - 2 * edgeX - TextWidth(b.Items);
                 int left = area.Left + edgeX + (grid.Align switch { GridAlign.Left => 0, GridAlign.Center => free / 2, _ => free });
-                foreach (var i in b.Items)
+                foreach (var (i, n) in b.Items.Select((item, n) => (item, n)))
                 {
+                    left += Before(b.Items, n);
                     int before = GraphRoomBefore(i.What), inside = left + FrameRoom(i.What).Left;
                     if (i.Value is not null)
                         Place(i.Value, inside + before, inside + before + SlotFor(i.What, Contents.LargeMemory), row);
@@ -943,12 +1131,14 @@ internal sealed class Readout : IDisposable
                         _labels.Add((i.Name.Label, i.What, i.Name.Color, inside, TopOf(i.What, row)));
                     else
                         _status = new Point(inside, TopOf(i.What, row));
-                    left += i.Width + spacing;
+                    left += i.Width;
                 }
             }
-            y += height;
+            // The next one is below all of this, also what's still ahead of it in a component without a value here.
+            y = bottoms.Values.Append(bottom).Max();
         }
-        return new Size(x - gap - wider, y);
+        FinishTiles();
+        return new Size(wide, y);
     }
 
     // ---- painting --------------------------------------------------------------------------
@@ -996,7 +1186,7 @@ internal sealed class Readout : IDisposable
         foreach (var (what, area) in _graphs)
         {
             var place = new Rectangle(area.X + origin.X, area.Y + origin.Y, area.Width, area.Height);
-            GraphPainter.Paint(g, place, _look.Graphs, _look.GraphStyleOf(what), history, what, colors.Against(behindWindow?.Behind(place)), mark?.TimeOf(what), behind);
+            GraphPainter.Paint(g, place, _look.Graphs, _look.GraphStyleOf(what), history, what, colors.Against(behindWindow?.Behind(place)), mark?.TimeOf(what), behind, number: _look.Graphs.Names || _look.Graphs.Place is not (GraphPlace.Above or GraphPlace.Beside));
         }
     }
 
@@ -1049,7 +1239,7 @@ internal sealed class Readout : IDisposable
             var font = FaceOf(what).Font;
             if (font.Italic)
                 flags |= TextFormatFlags.NoClipping; // the last letter leans out of its room
-            var (width, outline) = _look.OutlineOf(what, minimal);
+            var (width, outline) = what == LookColor.StatusWord ? _look.OutlineOfWord(Message, minimal) : _look.OutlineOf(what, minimal);
             // In small text an outline fills the gaps in and between the letters, so a color close to
             // the text's own would swallow it. Then an edge of the background goes in between, filling
             // the gaps instead. Decided by every color a value can get, or it would come and go with them.
@@ -1099,12 +1289,11 @@ internal sealed class Readout : IDisposable
         }
         if (v.Status != Status.None && _message is not null && _status is Point at)
         {
-            Draw(StatusText, _message, at.X, at.X + WidthOf(StatusText, _message), at.Y,
-                _look.InEffect(StatusText, minimal) ?? palette.Normal, Left);
+            Draw(StatusText, _message, at.X, at.X + WidthOf(StatusText, _message), at.Y, StatusColor(StatusText, minimal, palette), Left);
             if (StatusLabelArea is Rectangle label)
             {
-                Draw(StatusText, _look.StatusLabel.Text, at.X + label.Left, at.X + label.Right, at.Y + label.Top,
-                    _look.InEffect(StatusText, minimal) ?? palette.Normal, Left, framed: false);
+                Draw(LookColor.StatusWord, _look.StatusLabel.Text, at.X + label.Left, at.X + label.Right, at.Y + label.Top,
+                    StatusColor(LookColor.StatusWord, minimal, palette), Left);
             }
         }
 

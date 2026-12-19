@@ -15,6 +15,10 @@ internal sealed class PercentSlider : Control
     /// <summary>A value that's easy to hit with the mouse, if there is one.</summary>
     public int? Standard { get; init; }
 
+    /// <summary>The lowest value; below 0, the bar is filled from 0 to either side.</summary>
+    public int Minimum { get; init; }
+    public string Unit { get; init; } = "%";
+
     /// <summary>The user changes the value (while dragging, too).</summary>
     public event Action<int>? Changed;
 
@@ -35,7 +39,7 @@ internal sealed class PercentSlider : Control
         get => _value;
         set
         {
-            value = Math.Clamp(value, 0, _maximum);
+            value = Math.Clamp(value, Minimum, _maximum);
             if (value == _value)
                 return;
             _value = value;
@@ -57,7 +61,7 @@ internal sealed class PercentSlider : Control
     }
 
     private void FollowMouse(int x) =>
-        SetByUser((int)Math.Round((x - TrackLeft) * (double)_maximum / Math.Max(1, TrackRight - TrackLeft)) is var value && Standard is int s && Math.Abs(value - s) <= 4 ? s : value);
+        SetByUser((int)Math.Round(Minimum + (x - TrackLeft) * (double)(_maximum - Minimum) / Math.Max(1, TrackRight - TrackLeft)) is var value && Standard is int s && Math.Abs(value - s) <= 4 ? s : value);
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -95,18 +99,19 @@ internal sealed class PercentSlider : Control
     {
         var g = e.Graphics;
         g.Clear(BackColor);
-        float y = Height / 2f, x = TrackLeft + (TrackRight - TrackLeft) * _value / (float)_maximum;
+        float y = Height / 2f, x = At(_value), zero = At(Math.Max(0, Minimum));
+        float At(int value) => TrackLeft + (TrackRight - TrackLeft) * (value - Minimum) / (float)(_maximum - Minimum);
         float thin = Math.Max(2f, S(3)), knob = S(12);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using (var rest = new SolidBrush(Color.FromArgb(0x55, 0x55, 0x5A)))
             g.FillRectangle(rest, TrackLeft, y - thin / 2, TrackRight - TrackLeft, thin);
         using (var done = new SolidBrush(Palette.Dark.Gpu))
-            g.FillRectangle(done, TrackLeft, y - thin / 2, x - TrackLeft, thin);
+            g.FillRectangle(done, Math.Min(zero, x), y - thin / 2, Math.Abs(x - zero), thin);
         using (var brush = new SolidBrush(Palette.Dark.Normal))
             g.FillEllipse(brush, x - knob / 2, y - knob / 2, knob, knob);
         TextRenderer.DrawText(g, _caption, Font, new Rectangle(S(12), 0, TrackLeft - S(12), Height), Palette.Dark.Normal,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, $"{_value}%", Font, new Rectangle(TrackRight, 0, Width - TrackRight - S(10), Height), Palette.Dark.Normal,
+        TextRenderer.DrawText(g, $"{_value}{Unit}", Font, new Rectangle(TrackRight, 0, Width - TrackRight - S(10), Height), Palette.Dark.Normal,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 }

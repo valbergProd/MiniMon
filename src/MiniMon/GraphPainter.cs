@@ -32,11 +32,12 @@ internal static class GraphPainter
 
     /// <param name="marked">The time of the value the mouse is at, if it is.</param>
     /// <param name="behind">It's behind text, which must stay readable.</param>
-    public static void Paint(Graphics g, Rectangle area, GraphLook look, GraphStyle style, GraphHistory history, LookColor what, GraphColors colors, long? marked = null, bool behind = false)
+    /// <param name="number">A speedometer has its value in it; not needed where that's right beside.</param>
+    public static void Paint(Graphics g, Rectangle area, GraphLook look, GraphStyle style, GraphHistory history, LookColor what, GraphColors colors, long? marked = null, bool behind = false, bool number = true)
     {
         if (area.Width < 4 || area.Height < 4)
             return;
-        var sheet = new Sheet(g, area, look, history, what, colors, behind);
+        var sheet = new Sheet(g, area, look, history, what, colors, behind) { HasNumber = number };
         if (float.IsNaN(sheet.Latest))
             return;
         var state = g.Save();
@@ -93,6 +94,8 @@ internal static class GraphPainter
 
         /// <summary>The value now, or NaN if there's been none in all that time.</summary>
         public float Latest { get; } = float.NaN;
+
+        public bool HasNumber { get; init; }
 
         public Sheet(Graphics g, Rectangle area, GraphLook look, GraphHistory history, LookColor what, GraphColors colors, bool behind)
         {
@@ -678,7 +681,7 @@ internal static class GraphPainter
             using (var needle = new Pen(Faded(_colors.Text, 1), Math.Max(1.2f, radius * 0.06f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 _g.DrawLine(needle, cx, cy, cx + reach * (float)Math.Cos(angle), cy + reach * (float)Math.Sin(angle));
             Disc(Faded(_colors.Text, 1), cx, cy, Math.Max(1.5f, radius * 0.09f));
-            if (radius > 20)
+            if (HasNumber && radius > 20)
                 DrawNumber(radius * 0.32f, cx, cy + radius * 0.34f, At(Latest));
         }
 

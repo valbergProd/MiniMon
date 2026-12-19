@@ -60,7 +60,7 @@ internal sealed class OverlaySetup
         Look.Graphs = Look.Graphs with { Readings = Look.Graphs.Readings | Reading.Fps | Reading.FrameTime };
     }
 
-    public bool Has(GridItem item) => item switch
+    public bool Has(GridItem item) => !Look.IsHiddenName(item) && item switch
     {
         GridItem.GpuTop => Peaks && Has(GridItem.GpuTemp),
         GridItem.RamTop => Peaks && Has(GridItem.RamTemp),

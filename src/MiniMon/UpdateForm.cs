@@ -4,7 +4,7 @@ namespace MiniMon;
 
 /// <summary>
 /// A newer MiniMon: what's new in it, and a button that puts it in place of this one. Also what's found
-/// when the user asks (Settings → Check for updates…).
+/// when the user asks (in the menu).
 /// </summary>
 internal sealed class UpdateForm : DarkForm
 {
