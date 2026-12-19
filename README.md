@@ -10,6 +10,22 @@ A tiny, **highly customizable** hardware monitor for Windows. It shows temperatu
 
 ![Six ways MiniMon can look](docs/looks.png)
 
+## New in 1.8.0
+
+- **A real game overlay:** put any reading over your game, with graphs, in the corner and arrangement you like. It has an **Appearance** window of its own, with the same choices as MiniMon's. [More](#the-game-overlay)
+- **An overlay for each game:** a profile of its own for one game, while the rest share one.
+- **Extra nerdy monitoring:** GPU hot spot, memory temperature, power, clocks and fan, CPU power and clock, SSD temperature, network speed, 1% low and frame time. Off until you choose them.
+- **Video memory per app:** the process list has a VRAM column.
+- **Lock:** clicks go straight through MiniMon to what's below it.
+- **Hotkeys** that work in games: show or hide the overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock it (Ctrl+Shift+F11). Change them under **Hotkeys…**.
+- **Graphs in Game sessions:** FPS and temperatures through the whole session, and two sessions on top of each other.
+- **FPS over games in a window,** not just full-screen ones.
+- **All of the GPU at once:** click **GPU**, **RAM**, **CPU**, **SSD** or **Network** in **Appearance…** to change the font, size and color of everything about it.
+- **Spacing:** a slider for how close the values are to each other, under **All text → Font**.
+- **Text that fills the window:** MiniMon arranges it to suit the window's shape.
+- **"Status:"** or a word of your own beside the status messages, placed where you like.
+- **Thicker outlines:** up to 50 px around the window, and 12 px around text. **Window → Frame** is now called **Window outline**.
+
 ## New in 1.7.0
 
 - **Installer:** [`MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing. [More](#get-started)
@@ -47,7 +63,7 @@ Click the ⚙ and choose **Appearance…**. Pick something in the list and chang
 - **Status message:** one line that sums up how your PC is doing, in your own words.
 - **Arrow, gear and frame:** other shapes, sizes and colors. Or no gear at all: right-click MiniMon for the settings.
 - **Show less:** hide any reading you don't need.
-- **°C or °F**, in rows or on one long line.
+- **°C or °F**, in any shape of window: the text fills it, in rows, on one long line, side by side or below each other.
 
 **Profiles** save a look under a name, so you can switch with two clicks. Export one to a file to share it, and import the ones you get from others.
 
@@ -73,15 +89,28 @@ Small graphs of the latest values, beside, above, below or behind the numbers, a
 
 ## What else it does
 
-- **Processes:** the thin arrow opens a list of running apps with their CPU and memory use. Right-click one to end it.
-- **FPS:** the frame rate of the game in front, in MiniMon or in a corner of the game.
-- **Game sessions:** a summary of each time you play a game you've chosen, and what changed between two of them.
+- **Processes:** the thin arrow opens a list of running apps with their CPU, VRAM and memory use. Right-click one to end it.
+- **Game overlay:** FPS, temperatures, graphs or anything else MiniMon reads, over your game, full-screen or in a window. Each game can have its own.
+- **Extra nerdy monitoring:** watts, clocks, hot spot, fan, SSD, network, 1% low and frame time.
+- **Lock and hotkeys:** let clicks go through MiniMon, or hide it all with a key.
+- **Game sessions:** a summary and graphs of each time you play a game you've chosen, and what changed between two of them.
 - **Overheat warning:** a component above 90 °C is shown in large red numbers.
 - **Sound alerts:** a sound of your choice for each component and each status message.
 - **Top temperatures:** the highest of the last 3 to 24 hours.
 - **Logging:** the readings every 5 seconds, in a file for Excel.
 - **Updates:** MiniMon tells you when there's a new version, and updates itself with one click.
 - **Tray:** out of the way, with the numbers a hover away.
+
+### The game overlay
+
+Choose **Game overlay → Show over games** in Settings, and the game you're playing gets a small readout in a corner. Clicks go straight through it, and it never takes the focus.
+
+- **Shows** and **Extra nerdy monitoring** are the values in it. It starts with just the FPS.
+- **Appearance…** has the same choices as MiniMon's own window: colors, text, transparency, outline, boxes and graphs. The overlay is on the screen while you change it. **Where it is** sets the corner, the distance from it and how the values are arranged. An arrangement too wide for the game gives way to one that fits.
+- **Profile for …** is for the game that was in front. Choose **A new one for …** to give it an overlay of its own; the rest go on sharing one.
+- **Over a game in a window,** it sits in a corner of that window and follows it. A game is one Windows itself has recognized (the Game Bar keeps a list), one you've chosen under **Game sessions…**, or one you've marked: bring the game to the front, then choose **… is a game** in the same menu, which also says that an app isn't one. Only an app that draws its own frames counts, so a game's launcher doesn't get one. Turn off **Also over games in a window** to have it over full-screen games only.
+
+FPS, 1% low and frame time need MiniMon to run as administrator. The 1% low is the slowest hundredth of the frames in the last 30 seconds. A game in exclusive fullscreen can't be covered: use its borderless or windowed-fullscreen mode.
 
 ## Get started
 
@@ -137,7 +166,7 @@ RAM temperature only appears if your memory modules have a thermal sensor. Most 
 - GPU load uses Windows' GPU engine counters, like Task Manager: the busiest engine (3D, copy, video, ...) of your graphics card. The driver's own "utilization" figure is a different metric that often reads 100% at partial load, so MiniMon only falls back to it when those counters aren't available.
 - It refreshes every 2 seconds. The columns are fixed, so values don't jump around as they change.
 - Hide any reading you don't want with **Readings** in Settings. Rows and columns with nothing left to show disappear.
-- Drag the window wide and low to get everything on one long line. MiniMon uses the rows or the line, whichever gives the larger text in the window's current shape.
+- The text follows the window's size and shape. MiniMon arranges it the way that gives the largest text: in rows, on one long line in a wide and low window, with GPU, RAM and CPU side by side, or with the values below each other in a tall and narrow one. What room is left goes between the rows and columns. With a **Frame setup**, your boxes stay as you made them, and grow to fill the window.
 
 </details>
 
@@ -162,8 +191,9 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 
 - **Colors:** every reading, the GPU, RAM and CPU names, top temperatures, FPS, the status messages, background, text outline, frame, the arrow, and the gear. A reading is colored automatically by its value unless you give it a color of its own.
 - **Automatic colors:** the low, medium and high colors, and the limits between them. Turn them off for all values with **Automatic colors for all values** under **Font**, or for one value on its page; a value that isn't colored by its value has the color of other text, or one you pick for it.
-- **All text:** font, size (50–200%; the window grows or shrinks with it), bold, shadow, and an outline of 1–3 px. With the background see-through, an outline keeps the text readable over anything.
-- **Window:** a frame of 1–5 px, and rounded corners. The background and the frame can each be made larger or smaller on every side, by the pixel (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
+- **All text:** font, size (50–200%; the window grows or shrinks with it), **Spacing** (how close the values are to each other, 0–200%), bold, shadow, and an outline of 1–12 px. With the background see-through, an outline keeps the text readable over anything.
+- **All of one component:** click a heading in the list (**GPU**, **RAM**, **CPU**, **SSD** or **Network**) to change the font, weight, size, outline and color of everything about it. What one text has of its own comes first.
+- **Window:** an outline of 1–50 px (1–5 px in the Classic design), and rounded corners. The background and the outline can each be made larger or smaller on every side, by the pixel (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
 - **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
 - **Adapt text and frame to what's behind the window**, under **Background**: with a see-through background, MiniMon looks at what's behind it about once a second, and makes its text, frame, arrow and gear lighter or darker so they can be told apart from it. It only looks at the colors; nothing of your screen is saved.
 - **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
@@ -200,7 +230,7 @@ A module is a part of MiniMon in a window of its own:
 - Modules that are snapped together, to each other or to MiniMon, move as one: drag any of them, or MiniMon, and the rest come along.
 - **Double-click** one (or right-click it and choose **Free from the others**) to free it: it moves a little away from the others, and can be dragged on its own.
 - With **Module physics** on, they come to rest with a little glide or bounce when you drop them, and stop at what they meet.
-- Right-click one for **Frame…**: a frame with the same choices as the window's (thickness, color, rounded corners, and size on each side). A module isn't affected by **Window → Frame** or **Frame setup**, which are the MiniMon window's.
+- Right-click one for **Frame…**: a frame with the same choices as the window's (thickness, color, rounded corners, and size on each side). A module isn't affected by **Window → Window outline** or **Frame setup**, which are the MiniMon window's.
 - Modules that are snapped together share one frame around them all, with no lines where they meet. Changing it on one changes it on all of them, and a module that's snapped to a framed group gets the group's frame. Check **Its own frame, not the group's** in a module's **Frame…** window for a frame around that one only.
 - Right-click one to put it back, or to put them all back.
 
@@ -210,17 +240,20 @@ A module is a part of MiniMon in a window of its own:
 <summary><b>Everything in Settings</b></summary>
 
 - **Readings:** shows or hides each reading: GPU temperature and load, VRAM used and free, RAM temperature, used and free, CPU temperature and load. All shown by default. The overheat warning still works for a hidden temperature.
+- **Extra nerdy monitoring:** GPU hot spot, GPU memory temperature, power, clocks and fan speed, CPU power and clock, SSD temperature (the warmest drive), network speed, 1% low and frame time. All off by default, and only read while they're shown somewhere. The CPU's, and the frames, need MiniMon to run as administrator. Choose them here or under **Extra nerdy monitoring** in Appearance. With a frame setup, they get boxes of their own below the rest.
 - **Top temp:** shows or hides the "(…°C top)" values, and their period: last 24h, 12h, 6h or 3h.
 - **Temperature unit:** °C (the default) or °F. The color limits are always in °C.
-- **Status message:** sums up how the PC is doing in one line. Off by default.
+- **Status message:** sums up how the PC is doing in one line. Off by default. Under a status message in **Appearance…**, **Text beside** adds a word such as "Status:" to all of them, which can be moved.
 - **Sound alerts…:** a sound when a component gets too hot, and for each status message. Off until you choose a sound.
 - **Process list:** shows or removes the process list and its arrow. On by default (the list starts closed).
 - **Show FPS:** the frame rate of the app in front, next to CPU. Off by default.
-- **FPS overlay:** *Off* (the default), or the corner (*Top left*, *Top right*, *Bottom left*, *Bottom right*) for the small FPS counter over full-screen games.
+- **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
 - **Profiles:** switches between the looks you've saved.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
+- **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, right-click MiniMon's icon by the clock, or press the hotkey.
+- **Hotkeys…:** the keys that show or hide the game overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock or unlock it (Ctrl+Shift+F11). They work in any program. Click one and press others, or choose **None**.
 - **Snappy modules:** released parts of MiniMon click into place next to each other. On by default.
 - **Module physics:** they have a little weight when you drop them. On by default.
 - **Logging:** starts and stops a log file, and opens or changes the folder it's in.
@@ -262,11 +295,12 @@ Under **Game sessions…** in Settings, add the games you want to follow. MiniMo
 
 - average FPS, 1% low (the slowest hundredth of the time) and the lowest second,
 - the highest GPU and CPU temperatures, and the GPU load,
-- how long you played, and which graphics driver you had.
+- how long you played, and which graphics driver you had,
+- graphs of the FPS and the temperatures from start to end. Hold the mouse over them to see the values.
 
-Select two sessions to see what changed between them, such as *FPS 80 → 98 (+22%)*, and write a note on each about the settings you used. **Save as table…** saves them for Excel.
+Select two sessions to see their graphs on top of each other and what changed between them, such as *FPS 80 → 98 (+22%)*, and write a note on each about the settings you used. **Save as table…** saves them for Excel.
 
-Sessions under a minute aren't kept. FPS is counted while the game is in front. It needs MiniMon to run as administrator, and so does the CPU temperature (see [CPU and RAM temperatures](#cpu-and-ram-temperatures)). Everything stays on your PC.
+Sessions under a minute aren't kept, and those from before 1.8.0 have no graphs. FPS is counted while the game is in front. It needs MiniMon to run as administrator, and so does the CPU temperature (see [CPU and RAM temperatures](#cpu-and-ram-temperatures)). Everything stays on your PC.
 
 </details>
 
@@ -299,6 +333,7 @@ Sessions under a minute aren't kept. FPS is counted while the game is in front. 
 The thin arrow just below MiniMon's window opens a list of running processes; the window grows downward to show it. The arrow stays where it is, now pointing up, and closes the list again. Near the bottom of the screen, where there's no room for the list below, the arrow sits above the window instead and the list opens upward. It sits outside the window, so the window itself takes no extra room for it.
 
 - CPU and memory (private working set) per app, updated every 2 seconds. Processes are grouped like Task Manager's Processes tab, so the numbers match it: a Store app's processes are one row, and so are a program and the copies it starts (a browser's tabs: "chrome (12)").
+- VRAM is the graphics card's own memory each app uses, Task Manager's "Dedicated GPU memory". In a narrow window the column is left out, to make room for the names.
 - Click a column header (Name, CPU, Memory) to sort by it; click it again to reverse. Sorted by memory by default.
 - Type in the search field, which hangs below the window's bottom-left corner while the list is open, to filter by name; Esc clears it. Scroll with the mouse wheel or the thin scroll bar.
 - Right-click a row to end it, with all its processes. Critical Windows processes and MiniMon itself are protected.
@@ -310,7 +345,7 @@ Processes are only read while the list is open, so the closed list costs nothing
 <details>
 <summary><b>The FPS counter</b></summary>
 
-Turn on **Show FPS** in Settings to see the frame rate of the app in front (your game) next to CPU, as "144 FPS". **FPS overlay** adds a small "144 FPS" counter in a corner of your choice over the game itself. The overlay only appears over a window that fills its screen (a full-screen or borderless game), clicks go straight through it, and it never takes the focus.
+Turn on **Show FPS** in Settings to see the frame rate of the app in front (your game) next to CPU, as "144 FPS". To see it over the game, use the [game overlay](#the-game-overlay).
 
 - MiniMon counts the frames each program hands to Windows to show, the same way PresentMon does, from Windows' own event tracing. Nothing is injected into or hooked into the game.
 - Direct3D 9, 10, 11 and 12 games are counted from their own present calls. Vulkan and OpenGL games are counted from the graphics kernel's events instead.
@@ -342,13 +377,32 @@ MiniMon is meant to run while you play:
 <details>
 <summary><b>Limitations</b></summary>
 
-- A game in exclusive fullscreen can't be covered by any window, the FPS overlay included. Use the game's borderless or windowed-fullscreen mode, or put MiniMon on a second monitor.
+- A game in exclusive fullscreen can't be covered by any window, the game overlay included. Use the game's borderless or windowed-fullscreen mode, or put MiniMon on a second monitor.
 - AMD and Intel GPUs are read through LibreHardwareMonitor, and what's available depends on the card and driver.
 - Top temperatures are tracked in 10-minute steps and saved once an hour and on exit, so a crash can lose up to the last hour of peaks.
 
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>1.8.0</b></summary>
+
+- **A real game overlay:** put any reading over your game, with graphs, in the corner and arrangement you like. It has an **Appearance** window of its own, with the same choices as MiniMon's.
+- **An overlay for each game:** a profile of its own for one game, while the rest share one.
+- **Extra nerdy monitoring:** GPU hot spot, memory temperature, power, clocks and fan, CPU power and clock, SSD temperature, network speed, 1% low and frame time. Off until you choose them.
+- **Video memory per app:** the process list has a VRAM column.
+- **Lock:** clicks go straight through MiniMon to what's below it.
+- **Hotkeys** that work in games: show or hide the overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock it (Ctrl+Shift+F11). Change them under **Hotkeys…**.
+- **Graphs in Game sessions:** FPS and temperatures through the whole session, and two sessions on top of each other.
+- **FPS over games in a window,** not just full-screen ones.
+- **All of the GPU at once:** click **GPU**, **RAM**, **CPU**, **SSD** or **Network** in **Appearance…** to change the font, size and color of everything about it.
+- **Spacing:** a slider for how close the values are to each other, under **All text → Font**.
+- **Text that fills the window:** MiniMon arranges it to suit the window's shape.
+- **"Status:"** or a word of your own beside the status messages, placed where you like.
+- **Thicker outlines:** up to 50 px around the window, and 12 px around text. **Window → Frame** is now called **Window outline**.
+
+</details>
 
 <details>
 <summary><b>1.7.0</b></summary>
