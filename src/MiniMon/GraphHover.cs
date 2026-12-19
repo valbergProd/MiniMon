@@ -54,13 +54,13 @@ internal sealed class GraphHover : IDisposable
         if (graphs.Count == 0)
             _timer.Stop();
 
-        int seconds = _look.Graphs.Seconds, marked = 0;
-        long markedTime = 0;
+        int seconds = _look.Graphs.Seconds;
+        long marked = 0, markedTime = 0;
         var lines = new List<string>();
         foreach (var (what, area) in graphs)
         {
             bool timeline = GraphPainter.IsTimeline(_look.GraphStyleOf(what));
-            long time = _history.Latest;
+            long time = _history.LatestOf(what);
             if (timeline)
                 time -= (long)((area.Right - 1 - mouse.X) / (double)Math.Max(1, area.Width - 1) * seconds * 1000);
             if (_history.Nearest(what, seconds, time) is not var (at, value))
@@ -68,16 +68,16 @@ internal sealed class GraphHover : IDisposable
                 lines.Add(Modules.NameOf(what));
                 continue;
             }
-            string text = what is LookColor.GpuTemp or LookColor.RamTemp or LookColor.CpuTemp ? View.Degrees(value) : $"{value:0}%";
+            string text = _history.TextOf(what, value);
             string when = timeline ? $" at {DateTime.Now.AddMilliseconds(at - Environment.TickCount64):HH:mm:ss}" : "";
             lines.Add($"{Modules.NameOf(what)}: {text}{when}");
             if (timeline)
             {
-                marked |= 1 << (int)what;
+                marked |= 1L << (int)what;
                 markedTime = at;
             }
         }
-        lines.AddRange(graphs.Select(g => _hardware(Modules.ComponentOf(g.What))).OfType<string>().Distinct());
+        lines.AddRange(graphs.Where(g => g.What is < LookColor.TopTemp or (>= LookColor.GpuHotSpot and <= LookColor.CpuClock)).Select(g => _hardware(Modules.ComponentOf(g.What))).OfType<string>().Distinct());
 
         GraphMark? mark = marked != 0 ? new GraphMark(marked, markedTime) : null;
         if (mark != Mark)

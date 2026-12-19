@@ -12,6 +12,9 @@ internal sealed class PercentSlider : Control
     private int _value;
     private bool _dragging;
 
+    /// <summary>A value that's easy to hit with the mouse, if there is one.</summary>
+    public int? Standard { get; init; }
+
     /// <summary>The user changes the value (while dragging, too).</summary>
     public event Action<int>? Changed;
 
@@ -54,7 +57,7 @@ internal sealed class PercentSlider : Control
     }
 
     private void FollowMouse(int x) =>
-        SetByUser((int)Math.Round((x - TrackLeft) * (double)_maximum / Math.Max(1, TrackRight - TrackLeft)));
+        SetByUser((int)Math.Round((x - TrackLeft) * (double)_maximum / Math.Max(1, TrackRight - TrackLeft)) is var value && Standard is int s && Math.Abs(value - s) <= 4 ? s : value);
 
     protected override void OnMouseDown(MouseEventArgs e)
     {

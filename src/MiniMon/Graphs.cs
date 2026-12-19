@@ -59,7 +59,8 @@ internal readonly record struct GraphLook(GraphPlace Place, GraphStyle Style, in
         LookColor.RamFree => Reading.RamFree,
         LookColor.CpuTemp => Reading.CpuTemp,
         LookColor.CpuLoad => Reading.CpuLoad,
-        _ => Reading.None,
+        LookColor.Fps => Reading.Fps,
+        _ => Extras.Of(value)?.Flag ?? Reading.None,
     };
 
     public string Save() => FormattableString.Invariant($"{Place}|{Style}|{Seconds}|{Width}|{Line}|{Opacity}|{Gradient}|{Fit}|{Readings}|{Height}|{Names}");
@@ -75,7 +76,7 @@ internal readonly record struct GraphLook(GraphPlace Place, GraphStyle Style, in
         int seconds = Number(p[2], 0, 600, d.Seconds), height = p.Length > 9 ? Number(p[9], 0, MaxHeight, d.Height) : d.Height;
         return new GraphLook(Choice(p[0], d.Place), Choice(p[1], d.Style), Periods.Any(x => x.Seconds == seconds) ? seconds : d.Seconds,
             Number(p[3], MinWidth, MaxWidth, d.Width), Number(p[4], 1, MaxLine, d.Line), Number(p[5], 5, 100, d.Opacity), p[6] != "False", p[7] == "True",
-            Enum.TryParse<Reading>(p[8], out var r) ? r & Reading.All : d.Readings, height < MinHeight ? 0 : height, p.Length <= 10 || p[10] != "False");
+            Enum.TryParse<Reading>(p[8], out var r) ? r & (Reading.All | Reading.Extra | Reading.Fps) : d.Readings, height < MinHeight ? 0 : height, p.Length <= 10 || p[10] != "False");
     }
 }
 
@@ -87,26 +88,36 @@ internal readonly record struct GraphLayout(GraphPlace Place, Reading Readings, 
 
 /// <summary>The value the mouse is at, in some graphs.</summary>
 /// <param name="Values">Whose, a bit each.</param>
-internal readonly record struct GraphMark(int Values, long Time)
+internal readonly record struct GraphMark(long Values, long Time)
 {
     public long? TimeOf(LookColor value) => (Values >> (int)value & 1) != 0 ? Time : null;
 }
 
 /// <summary>
-/// The values of the last ten minutes, in a ring: its memory is all taken at once and never grows.
+/// The values of the last ten minutes, in rings: their memory is all taken at once and never grows.
+/// Graphs get them from 0 to 100: °C and percent as they are, and the rest (W, MHz, MB/s, FPS, ms) as
+/// part of the most there can be, or has been.
 /// </summary>
 internal sealed class GraphHistory
 {
     // 10 minutes at a value every 2 seconds, and a bit.
-    private const int Size = 320, Kinds = 7;
+    private const int Size = 320, FirstExtra = 7;
+    private static readonly int Kinds = FirstExtra + Extras.All.Length;
     private const long SoonestMs = 1500; // extra readings, such as when the process list opens, don't fill it up
 
     private readonly long[] _times = new long[Size];
     private readonly float[] _values = new float[Size * Kinds];
+    private readonly float[] _most = new float[Extras.All.Length]; // as the part says itself; 0 if it doesn't
     private int _next, _count;
+
+    // Frames come faster than the sensors' values do: FPS twice a second, and the slowest frame of every tenth.
+    private readonly Ring _fps = new(1240), _low = new(1240), _frameTimes = new(6200);
 
     /// <summary>When the latest values came (Environment.TickCount64).</summary>
     public long Latest { get; private set; }
+
+    /// <summary>The time at the right edge of something's graph.</summary>
+    public long LatestOf(LookColor what) => RingOf(what) is Ring ring ? ring.Latest : Latest;
 
     public void Add(Readings r)
     {
@@ -122,35 +133,109 @@ internal sealed class GraphHistory
         _values[at + 4] = r.CpuLoad ?? float.NaN;
         _values[at + 5] = r.RamTemp ?? float.NaN;
         _values[at + 6] = r.RamLoad ?? float.NaN;
+        for (int i = 0; i < Extras.All.Length; i++)
+        {
+            var extra = Extras.All[i];
+            _values[at + FirstExtra + i] = extra.Read?.Invoke(r.Extra) ?? float.NaN;
+            if (Extras.MostOf(extra.What, r.Extra) is float most)
+                _most[i] = most;
+        }
         _next = (_next + 1) % Size;
         _count = Math.Min(_count + 1, Size);
     }
 
-    private float ValueAt(int i, LookColor what) => what switch
+    /// <summary>The frame rates now, null when nothing draws, and the slowest frame of each tenth of a second since the last time.</summary>
+    public void AddFrames(float? fps, float? low, IEnumerable<(long Time, float Milliseconds)> slowest)
     {
-        LookColor.GpuTemp => _values[i * Kinds],
-        LookColor.GpuLoad => _values[i * Kinds + 1],
-        LookColor.GpuMemory or LookColor.GpuFree => _values[i * Kinds + 2],
-        LookColor.CpuTemp => _values[i * Kinds + 3],
-        LookColor.CpuLoad => _values[i * Kinds + 4],
-        LookColor.RamTemp => _values[i * Kinds + 5],
-        LookColor.RamMemory or LookColor.RamFree => _values[i * Kinds + 6],
-        _ => float.NaN,
+        long now = Environment.TickCount64;
+        _fps.Add(now, fps ?? float.NaN);
+        _low.Add(now, low ?? float.NaN);
+        bool any = false;
+        foreach (var (time, milliseconds) in slowest)
+        {
+            _frameTimes.Add(time, milliseconds);
+            any = true;
+        }
+        if (!any && now - _frameTimes.Latest > 2500) // events come up to a second late
+            _frameTimes.Add(now - 1000, float.NaN);
+    }
+
+    private Ring? RingOf(LookColor what) => what switch
+    {
+        LookColor.Fps => _fps,
+        LookColor.LowFps => _low,
+        LookColor.FrameTime => _frameTimes,
+        _ => null,
     };
+
+    private static int KindOf(LookColor what) => what switch
+    {
+        LookColor.GpuTemp => 0,
+        LookColor.GpuLoad => 1,
+        LookColor.GpuMemory or LookColor.GpuFree => 2,
+        LookColor.CpuTemp => 3,
+        LookColor.CpuLoad => 4,
+        LookColor.RamTemp => 5,
+        LookColor.RamMemory or LookColor.RamFree => 6,
+        >= LookColor.GpuHotSpot => FirstExtra + (what - LookColor.GpuHotSpot),
+        _ => -1,
+    };
+
+    /// <summary>What's 100 in something's graph, in its own unit.</summary>
+    private float Full(LookColor what)
+    {
+        if (RingOf(what) is Ring ring)
+            return what == LookColor.FrameTime ? Math.Clamp(ring.Highest * 1.1f, 20, 100) : Math.Max(60, Math.Max(_fps.Highest, _low.Highest));
+        if (Extras.Of(what) is not Extra { IsTemperature: false } extra)
+            return 100;
+        int kind = KindOf(what);
+        float most = _most[kind - FirstExtra];
+        if (most <= 0)
+            most = extra.Full;
+        for (int i = 0; i < _count; i++)
+            most = Math.Max(most, _values[i * Kinds + kind] is var v && float.IsNaN(v) ? 0 : v);
+        return most;
+    }
+
+    /// <summary>Whether a value has cool and hot in it; a clock or a speed doesn't.</summary>
+    public static bool IsHeat(LookColor what) => what != LookColor.Fps && Extras.Of(what) is not { ByValue: false };
+
+    /// <summary>A value out of a graph as text, as "45°C" or "312 W".</summary>
+    public string TextOf(LookColor what, float value) =>
+        what is LookColor.GpuTemp or LookColor.RamTemp or LookColor.CpuTemp ? View.Degrees(value)
+        : what == LookColor.Fps ? $"{value * Full(what) / 100:0} FPS"
+        : Extras.Of(what) is Extra extra ? extra.Value(value * Full(what) / 100)
+        : $"{value:0}%";
 
     /// <summary>The values of the last seconds, oldest first; NaN where there was none.</summary>
     public IEnumerable<(long Time, float Value)> Since(LookColor what, int seconds)
     {
+        float scale = 100 / Full(what);
+        if (RingOf(what) is Ring ring)
+        {
+            foreach (var (time, value) in ring.Since(seconds, slowest: what == LookColor.FrameTime))
+                yield return (time, Math.Min(100, value * scale));
+            yield break;
+        }
+        int kind = KindOf(what);
+        if (kind < 0)
+            yield break;
         for (int n = _count; n > 0; n--)
         {
             int i = (_next - n + Size) % Size;
             if (Latest - _times[i] <= seconds * 1000L)
-                yield return (_times[i], ValueAt(i, what));
+                yield return (_times[i], _values[i * Kinds + kind] * scale);
         }
     }
 
     /// <summary>The latest value, or NaN.</summary>
-    public float Now(LookColor what) => _count == 0 ? float.NaN : ValueAt((_next - 1 + Size) % Size, what);
+    public float Now(LookColor what)
+    {
+        float value = float.NaN;
+        foreach (var sample in Since(what, 5))
+            value = sample.Value;
+        return value;
+    }
 
     /// <summary>The value nearest a time, if there's one close to it.</summary>
     public (long Time, float Value)? Nearest(LookColor what, int seconds, long time)
@@ -162,5 +247,70 @@ internal sealed class GraphHistory
                 best = s;
         }
         return best is { } b && Math.Abs(b.Time - time) <= Math.Max(3000, seconds * 1000L / 15) ? best : null;
+    }
+
+    /// <summary>One series of values that come often.</summary>
+    private sealed class Ring
+    {
+        private const int MostPoints = 240; // more than a small graph has pixels for
+
+        private readonly long[] _times;
+        private readonly float[] _values;
+        private int _next, _count;
+
+        public long Latest { get; private set; }
+
+        public Ring(int size) => (_times, _values) = (new long[size], new float[size]);
+
+        public void Add(long time, float value)
+        {
+            Latest = _times[_next] = time;
+            _values[_next] = value;
+            _next = (_next + 1) % _times.Length;
+            _count = Math.Min(_count + 1, _times.Length);
+        }
+
+        public float Highest
+        {
+            get
+            {
+                float highest = 0;
+                for (int i = 0; i < _count; i++)
+                {
+                    if (_values[i] > highest) // never for NaN
+                        highest = _values[i];
+                }
+                return highest;
+            }
+        }
+
+        /// <summary>The values of the last seconds; several as one where there are many: the largest, or their average.</summary>
+        public IEnumerable<(long Time, float Value)> Since(int seconds, bool slowest)
+        {
+            // By the clock, so each point stays the same while the graph moves.
+            long step = seconds * 1000L / MostPoints, part = -1, last = 0;
+            float value = float.NaN, sum = 0;
+            int values = 0;
+            for (int n = _count; n > 0; n--)
+            {
+                int i = (_next - n + _times.Length) % _times.Length;
+                if (Latest - _times[i] > seconds * 1000L)
+                    continue;
+                long its = step > 0 ? _times[i] / step : _times[i];
+                if (its != part && part != -1)
+                {
+                    yield return (last, value);
+                    (value, sum, values) = (float.NaN, 0, 0);
+                }
+                (part, last) = (its, _times[i]);
+                if (!float.IsNaN(_values[i]))
+                {
+                    (sum, values) = (sum + _values[i], values + 1);
+                    value = slowest ? float.IsNaN(value) ? _values[i] : Math.Max(value, _values[i]) : sum / values;
+                }
+            }
+            if (part != -1)
+                yield return (last, value);
+        }
     }
 }

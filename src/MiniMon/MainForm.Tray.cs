@@ -36,7 +36,7 @@ internal sealed partial class MainForm
     /// <summary>Shows the icon, with the latest readings, if it should be there.</summary>
     private void UpdateTray()
     {
-        if (_closing || !_settings.TrayIcon && !_inTray)
+        if (_closing || !_settings.TrayIcon && !_inTray && !_settings.Locked)
         {
             _tray?.Dispose();
             _tray = null;
@@ -101,10 +101,13 @@ internal sealed partial class MainForm
             var exit = new ToolStripMenuItem("Exit");
             exit.Click += (_, _) => Close();
             _trayMenu = new ContextMenuStrip { ShowImageMargin = false, Font = _menuFont };
-            _trayMenu.Items.AddRange(new ToolStripItem[] { restore, minimize, new ToolStripSeparator(), exit });
+            var unlock = new ToolStripMenuItem("Lock");
+            unlock.Click += (_, _) => SetLocked(!_settings.Locked);
+            _trayMenu.Items.AddRange(new ToolStripItem[] { restore, minimize, unlock, new ToolStripSeparator(), exit });
             _trayMenu.Opening += (_, _) =>
             {
                 (restore.Visible, minimize.Visible) = (_inTray, !_inTray);
+                unlock.Text = _settings.Locked ? "Unlock" : "Lock (clicks go through)";
                 StyleMenu(_trayMenu, new DarkMenuRenderer(), Palette.Dark.Normal);
             };
             return _trayMenu;
@@ -119,7 +122,7 @@ internal sealed partial class MainForm
         _inTray = true;
         _settings.InTray = true;
         _settings.Save();
-        foreach (var window in Application.OpenForms.Cast<Form>().Where(f => f.Visible && f != this && f is not (ModuleForm or ProcessTab or SearchTab or FpsOverlay)).ToList())
+        foreach (var window in Application.OpenForms.Cast<Form>().Where(f => f.Visible && f != this && f is not (ModuleForm or ProcessTab or SearchTab or OverlayForm)).ToList())
         {
             _hiddenWindows.Add(window);
             window.Hide();
@@ -127,7 +130,7 @@ internal sealed partial class MainForm
         Hide();
         RefreshModules();
         UpdateTray();
-        if (_toldAboutTray)
+        if (_toldAboutTray || _quietly)
             return;
         _toldAboutTray = true;
         _tray?.Tell("MiniMon is down here", "Click the icon to bring it back.");
@@ -147,7 +150,10 @@ internal sealed partial class MainForm
         RefreshModules();
         UpdateTab();
         UpdateTray();
-        RaiseToFront();
+        if (!_quietly)
+            RaiseToFront();
+        else if (_settings.HoverOver)
+            RaiseToTopmost();
     }
 
     private void RaiseToFront()
@@ -175,6 +181,7 @@ internal sealed partial class MainForm
 
     private void ShowAgain()
     {
+        _overlayShown = true; // a hotkey may have hidden it
         if (_inTray)
             RestoreFromTray();
         else

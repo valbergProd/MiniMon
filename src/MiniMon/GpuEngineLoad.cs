@@ -13,8 +13,8 @@ namespace MiniMon;
 internal sealed class GpuEngineLoad : IDisposable
 {
     private const string CounterPath = @"\GPU Engine(*)\Utilization Percentage";
-    private const uint PdhFmtDouble = 0x00000200, PdhFmtNoCap100 = 0x00008000;
-    private const int PdhMoreData = unchecked((int)0x800007D2);
+    internal const uint PdhFmtDouble = 0x00000200, PdhFmtNoCap100 = 0x00008000;
+    internal const int PdhMoreData = unchecked((int)0x800007D2);
 
     private IntPtr _query;
     private IntPtr _counter;
@@ -137,7 +137,7 @@ internal sealed class GpuEngineLoad : IDisposable
 
     // ---- finding the adapter ---------------------------------------------------------------
 
-    private static string? FindAdapterLuid(string gpuName)
+    internal static string? FindAdapterLuid(string gpuName)
     {
         var iid = typeof(IDXGIFactory1).GUID;
         if (CreateDXGIFactory1(ref iid, out var obj) != 0 || obj is not IDXGIFactory1 factory)
@@ -207,17 +207,17 @@ internal sealed class GpuEngineLoad : IDisposable
     private static extern int CreateDXGIFactory1(ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object factory);
 
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
-    private static extern int PdhOpenQuery(string? dataSource, IntPtr userData, out IntPtr query);
+    internal static extern int PdhOpenQuery(string? dataSource, IntPtr userData, out IntPtr query);
 
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
-    private static extern int PdhAddEnglishCounter(IntPtr query, string path, IntPtr userData, out IntPtr counter);
+    internal static extern int PdhAddEnglishCounter(IntPtr query, string path, IntPtr userData, out IntPtr counter);
 
     [DllImport("pdh.dll")]
-    private static extern int PdhCollectQueryData(IntPtr query);
+    internal static extern int PdhCollectQueryData(IntPtr query);
 
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
-    private static extern int PdhGetFormattedCounterArray(IntPtr counter, uint format, ref uint bufferSize, out uint itemCount, IntPtr items);
+    internal static extern int PdhGetFormattedCounterArray(IntPtr counter, uint format, ref uint bufferSize, out uint itemCount, IntPtr items);
 
     [DllImport("pdh.dll")]
-    private static extern int PdhCloseQuery(IntPtr query);
+    internal static extern int PdhCloseQuery(IntPtr query);
 }

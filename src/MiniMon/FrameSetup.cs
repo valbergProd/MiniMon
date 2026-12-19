@@ -9,6 +9,7 @@ internal enum GridItem
     RamName, RamTemp, RamTop, RamMemory, RamFree,
     CpuName, CpuTemp, CpuTop, CpuLoad,
     Fps, Status,
+    GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
 }
 
 internal enum GridAlign { Left, Center, Right }
@@ -19,11 +20,15 @@ internal enum GridAlign { Left, Center, Right }
 /// </summary>
 internal sealed class FrameSetup
 {
-    public const int MaxRows = 6, MaxColumns = 8, MaxLine = 5, MaxPadding = 30, MaxGap = 30, MaxCorner = 20;
+    public const int MaxRows = 10, MaxColumns = 8, MaxLine = 5, MaxPadding = 30, MaxGap = 30, MaxCorner = 20;
 
     private readonly record struct Box(int Span, GridItem[] Items);
 
-    private readonly Box[,] _boxes = new Box[MaxRows, MaxColumns];
+    private const int Capacity = 32; // rows: an arrangement (see Arrangement) can have more than a setup of the user's
+    private readonly Box[,] _boxes = new Box[Capacity, MaxColumns];
+
+    /// <summary>It only arranges the texts: there are no boxes to see, and an empty row parts what's above from what's below.</summary>
+    public bool Loose { get; private init; }
 
     /// <summary>Whether the text is in boxes; otherwise it's in the usual table or line.</summary>
     public bool On { get; set; }
@@ -60,7 +65,7 @@ internal sealed class FrameSetup
     private void Clear(int rows, int columns)
     {
         (Rows, Columns) = (rows, columns);
-        for (int r = 0; r < MaxRows; r++)
+        for (int r = 0; r < Capacity; r++)
         {
             for (int c = 0; c < MaxColumns; c++)
                 _boxes[r, c] = new Box(1, Array.Empty<GridItem>());
@@ -145,6 +150,30 @@ internal sealed class FrameSetup
         return null;
     }
 
+    /// <summary>
+    /// Gives what's been turned on a place, if it's in no box: otherwise it wouldn't be seen at all. It goes
+    /// below the rest, the extra values three in a row.
+    /// </summary>
+    public void MakeRoomFor(IEnumerable<GridItem> items)
+    {
+        if (!On)
+            return;
+        foreach (var item in items.Where(i => BoxOf(i) is null).ToList())
+        {
+            bool isExtra = item >= GridItem.GpuHotSpot;
+            var last = Boxes(Rows - 1).First();
+            bool joins = isExtra && Boxes(Rows - 1).Count() == 1 && last.Items.Count is 1 or 2 && last.Items.All(i => i >= GridItem.GpuHotSpot);
+            if (!joins && Rows < MaxRows)
+            {
+                SetSize(Rows + 1, Columns);
+                for (int c = 0; c < MaxColumns; c++)
+                    _boxes[Rows - 1, c] = new Box(1, Array.Empty<GridItem>()); // what it had when there were more rows
+                SetSpan(Rows - 1, 0, Columns);
+            }
+            Place(item, Rows - 1, 0);
+        }
+    }
+
     // ---- ready-made ones -------------------------------------------------------------------
 
     private const string Gpu = "GpuName,GpuTemp,GpuTop,GpuLoad,GpuMemory,GpuFree", Ram = "RamName,RamTemp,RamTop,RamMemory,RamFree",
@@ -178,9 +207,9 @@ internal sealed class FrameSetup
     }
 
     /// <summary>Texts arranged like this, without any boxes around them.</summary>
-    public static FrameSetup Arrangement(string boxes)
+    public static FrameSetup Arrangement(string boxes, GridAlign align = GridAlign.Center)
     {
-        var setup = new FrameSetup { Line = 0, Padding = 0, Gap = 7 };
+        var setup = new FrameSetup { Line = 0, Padding = 0, Gap = 7, Align = align, Loose = true };
         setup.Use(boxes);
         return setup;
     }

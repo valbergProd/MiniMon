@@ -76,9 +76,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private long _gearMenuClosedByClick = long.MinValue / 2;
     // Readout sizes at the default and the smallest text size, for the table and for the one-line
     // layout (see MeasureReadouts).
-    private Size _baseReadoutSize, _smallestReadoutSize;
+    private List<Way> _ways = new(); // to arrange what's shown, measured (see MeasureReadouts)
+    private Way? _way; // the one the readout is in
     private int _startHeight; // window height to apply once the window exists
-    private Size _baseLineSize, _smallestLineSize;
     private bool _switchingDesign; // the window is between two designs: don't refit the text yet
     private readonly AppSettings _settings;
     private readonly List<ToolStripMenuItem> _hoverItems = new();
@@ -91,13 +91,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private readonly List<ToolStripMenuItem> _showStatusItems = new();
     private readonly List<ToolStripMenuItem> _showPeaksItems = new();
     private readonly List<ToolStripMenuItem> _showFpsItems = new();
-    private readonly List<(ToolStripMenuItem Item, FpsCorner Corner)> _overlayItems = new();
     private readonly System.Windows.Forms.Timer _fpsTimer = new() { Interval = 500 };
     private FpsMeter? _fpsMeter;
     private bool _fpsFailed;
-    private FpsOverlay? _overlay;
     private IntPtr _fpsWindow; // the last window in front that isn't MiniMon's
-    private Display _fpsDisplay = Display.Blank;
+    private Display _fpsDisplay = Display.Blank, _lowDisplay, _frameDisplay;
     private volatile int _peakHours; // read by the sensor thread on each poll
     private readonly ManualResetEvent _stop = new(false);
     private Thread? _worker;
@@ -191,7 +189,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         // Default size fits the readout at its normal text size; the window can be resized from
         // there and the text follows (see LayoutReadout).
         _view = _view with { Status = _settings.SizeStatus };
-        _readout = NewReadout(_scale, oneLine: false);
+        _readout = new Readout(_scale, oneLine: false, ReadoutContents, _settings.Look);
         _readoutScale = _scale;
         MeasureReadouts();
         TakeLimits();
@@ -225,6 +223,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         LayoutReadout();
 
         _fpsTimer.Tick += (_, _) => TickFps();
+        UpdateWanted();
         UpdateFps();
     }
 
@@ -399,6 +398,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         }
         KeepOpenWhenAsked(readings.DropDown);
 
+        var nerdy = BuildExtrasMenu(() => ShownExtras, on => ShownExtras = on);
+
         var unit = new ToolStripMenuItem("Temperature unit");
         foreach (var (fahrenheit, label) in new[] { (false, "Celsius (°C)"), (true, "Fahrenheit (°F)") })
         {
@@ -425,23 +426,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         showStatus.Click += (_, _) => SetShowStatus(!_settings.ShowStatus);
         _showStatusItems.Add(showStatus);
 
-        var overlay = new ToolStripMenuItem("FPS overlay");
-        foreach (var (corner, label) in new[]
-        {
-            (FpsCorner.Off, "Off"), (FpsCorner.TopLeft, "Top left"), (FpsCorner.TopRight, "Top right"),
-            (FpsCorner.BottomLeft, "Bottom left"), (FpsCorner.BottomRight, "Bottom right"),
-        })
-        {
-            var choice = new ToolStripMenuItem(label);
-            choice.Click += (_, _) => SetFpsOverlay(corner);
-            _overlayItems.Add((choice, corner));
-            overlay.DropDownItems.Add(choice);
-        }
-        if (overlay.DropDown is ToolStripDropDownMenu overlayMenu)
-        {
-            overlayMenu.ShowImageMargin = false;
-            overlayMenu.ShowCheckMargin = true;
-        }
+        var overlay = BuildOverlayMenu();
+
+        var hotkeys = new ToolStripMenuItem("Hotkeys…");
+        hotkeys.Click += (_, _) => ShowHotkeys();
 
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += (_, _) => Close();
@@ -461,7 +449,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return new ToolStripItem[]
         {
             // what's shown
-            readings, topTemp, unit, showStatus, sounds, processes,
+            readings, nerdy, topTemp, unit, showStatus, sounds, processes,
             new ToolStripSeparator(),
             showFps, overlay, games,
             new ToolStripSeparator(),
@@ -469,7 +457,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             appearance, profiles,
             new ToolStripSeparator(),
             // how its windows behave
-            hover, snap, physics,
+            hover, BuildLockItem(), snap, physics, hotkeys,
             new ToolStripSeparator(),
             BuildLoggingMenu(), BuildTrayMenu(),
             new ToolStripSeparator(),
@@ -491,6 +479,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (hidden == Reading.All)
             return;
         _settings.Hidden = hidden;
+        if (on && Enum.TryParse<GridItem>(reading.ToString(), out var item))
+            GiveRoom(item);
         _settings.Save();
         SyncMenuChecks();
         ReadoutChanged();
@@ -499,6 +489,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void SyncMenuChecks()
     {
         foreach (var (item, reading) in _readingItems) item.Checked = (_settings.Hidden & reading) == 0;
+        foreach (var sync in _extraItems) sync();
         foreach (var (item, fahrenheit) in _unitItems) item.Checked = fahrenheit == _settings.Fahrenheit;
         foreach (var item in _hoverItems) item.Checked = _settings.HoverOver;
         foreach (var item in _snapItems) item.Checked = _settings.SnapModules;
@@ -514,7 +505,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         foreach (var item in _processItems) item.Checked = _settings.ProcessesEnabled;
         foreach (var item in _showStatusItems) item.Checked = _settings.ShowStatus;
         foreach (var item in _showFpsItems) item.Checked = _settings.ShowFps;
-        foreach (var (item, corner) in _overlayItems) item.Checked = corner == _settings.FpsOverlay;
+        foreach (var sync in _overlayItems) sync();
+        foreach (var item in _lockItems) item.Checked = _settings.Locked;
         foreach (var item in _showPeaksItems) item.Checked = _settings.ShowPeaks;
         foreach (var (item, hours) in _peakItems) item.Checked = hours == _settings.PeakHours;
     }
@@ -548,15 +540,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _search.Opacity = _minimal ? Math.Max(0.5, BackgroundOpacity) : 1;
         if (!IsHandleCreated)
             return;
-        bool layered = (GetWindowLong(Handle, GWL_EXSTYLE) & WS_EX_LAYERED) != 0;
-        if (layered != SeeThrough)
-        {
-            UpdateStyles(); // see CreateParams
+        bool changed = WindowLayer.Apply(Handle, SeeThrough, _settings.Locked);
+        if (changed)
             ApplyDwmFrame();
-        }
         if (SeeThrough)
             DrawSeeThrough();
-        else if (layered)
+        else if (changed)
             Invalidate(invalidateChildren: true);
         WatchBehind();
         RefreshModules();
@@ -617,6 +606,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void SetShowStatus(bool on)
     {
         _settings.ShowStatus = on;
+        GiveRoom(GridItem.Status);
         _settings.Save();
         SyncMenuChecks();
         ReadoutChanged();
@@ -663,21 +653,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void SetShowFps(bool on)
     {
         _settings.ShowFps = on;
+        GiveRoom(GridItem.Fps);
         _settings.Save();
         _fpsFailed = false; // turning it on again retries a frame counter that couldn't start
         UpdateFps();
         SyncMenuChecks();
         ReadoutChanged();
-    }
-
-    /// <summary>Settings → FPS overlay: off, or the corner of the game's screen it sits in.</summary>
-    private void SetFpsOverlay(FpsCorner corner)
-    {
-        _settings.FpsOverlay = corner;
-        _settings.Save();
-        _fpsFailed = false;
-        UpdateFps();
-        SyncMenuChecks();
     }
 
     /// <summary>
@@ -687,7 +668,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     private void UpdateFps()
     {
-        bool wanted = _settings.ShowFps || _settings.FpsOverlay != FpsCorner.Off || _session is not null;
+        bool wanted = _settings.ShowFps || _settings.ShowOverlay || _overlayHost is not null || _session is not null || (_settings.Nerdy & Extras.FromFrames) != 0;
         if (wanted && _fpsMeter is null && !_fpsFailed)
         {
             _fpsMeter = FpsMeter.TryStart(out _);
@@ -704,7 +685,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _fpsMeter?.Dispose();
             _fpsMeter = null;
             _overlay?.Hide();
-            _lastFps = null;
+            _lastFps = _lastLow = null;
             SetFpsDisplay(Display.Blank);
         }
     }
@@ -721,32 +702,95 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         GetWindowThreadProcessId(window, out pid);
         float? fps = pid != 0 ? _fpsMeter?.FpsOfApp((int)pid) : null;
         _lastFps = fps;
+        bool frames = FramesShown;
+        _lastLow = frames ? _fpsMeter?.LowFps() : null;
+        if (frames && _fpsMeter is not null)
+            _history.AddFrames(fps, _lastLow, _fpsMeter.TakeSlowest());
         if (_session is not null && pid == _session.ProcessId)
             _session.AddFps(fps);
 
         SetFpsDisplay(_settings.ShowFps ? View.FpsOf(fps) : Display.Blank);
 
-        // The overlay is for games: only over a window that fills its screen.
-        if (_settings.FpsOverlay != FpsCorner.Off && fps is float f && FillsScreen(window, out var screen))
-        {
-            _overlay ??= new FpsOverlay(_scale);
-            _overlay.TextColor = _settings.Look[LookColor.Fps] ?? Palette.Dark.Normal;
-            _overlay.ShowText($"{(int)MathF.Round(f)} FPS", screen, _settings.FpsOverlay);
-        }
-        else
-        {
-            _overlay?.Hide();
-        }
+        UpdateOverlay(window, (int)pid, fps);
     }
 
-    private float? _lastFps; // of the app in front, if frames are counted
+    private float? _lastFps, _lastLow; // of the app in front, if frames are counted
 
     private void SetFpsDisplay(Display fps)
     {
-        if (fps == _fpsDisplay)
+        Display Show(LookColor what, float? value) => Extras.Show(Extras.Of(what)!, value, null, _settings.Look.FormatOf(what));
+        var (low, frame) = (Show(LookColor.LowFps, _lastLow), Show(LookColor.FrameTime, _lastFps is > 0 and float rate ? 1000 / rate : null));
+        if (fps == _fpsDisplay && low == _lowDisplay && frame == _frameDisplay)
             return;
-        _fpsDisplay = fps;
+        (_fpsDisplay, _lowDisplay, _frameDisplay) = (fps, low, frame);
         Apply(_view);
+    }
+
+    /// <summary>
+    /// Where the FPS overlay goes over a window, if anywhere: its screen, if it fills that (a full-screen
+    /// or borderless game), or else what's inside it, if it's a game in a window (see <see cref="KnownGames"/>)
+    /// that draws its own frames: a game does, a launcher made of web pages draws them in a helper.
+    /// </summary>
+    private Rectangle? OverlayArea(IntPtr window, int pid, float? fps)
+    {
+        // Without administrator rights there's no telling what draws frames: then it's a game if it's known as one.
+        if (fps is null && (_fpsMeter is not null || pid == 0 || !IsGame(pid)))
+            return null;
+        if (FillsScreen(window, out var screen))
+            return screen;
+        if (!_settings.FpsOverlayWindowed || window == IntPtr.Zero || IsIconic(window) || (fps is not null && !DrawsOwnFrames(pid)) || !IsGame(pid))
+            return null;
+        if (!GetClientRect(window, out var client) || client.Right < S(160) || client.Bottom < S(90))
+            return null; // too small for it
+        var corner = new Point(0, 0);
+        ClientToScreen(window, ref corner);
+        return new Rectangle(corner.X, corner.Y, client.Right, client.Bottom);
+    }
+
+#if HEAT_TEST
+    internal static Func<int, bool>? TestDrawsOwnFrames { get; set; } // a test says whether a window draws its own frames
+    private bool DrawsOwnFrames(int pid) => TestDrawsOwnFrames?.Invoke(pid) ?? _fpsMeter?.FpsOf(pid) is not null;
+#else
+    private bool DrawsOwnFrames(int pid) => _fpsMeter?.FpsOf(pid) is not null;
+#endif
+
+    private (int Pid, string? Program, bool Game, long At) _gameCheck;
+
+    /// <summary>Whether a process is a game, asked again now and then: the lists can change.</summary>
+    private bool IsGame(int pid)
+    {
+        long now = Environment.TickCount64;
+        if (_gameCheck.Pid != pid || now - _gameCheck.At > 5000)
+        {
+            var program = SessionRecorder.ProgramOf(pid);
+            _gameCheck = (pid, program, program is not null && KnownGames.IsGame(program, _settings), now);
+        }
+        return _gameCheck.Game;
+    }
+
+    /// <summary>FPS overlay → "… is a game": for the app that was in front before MiniMon was clicked.</summary>
+    private void ShowGameItem(ToolStripMenuItem item)
+    {
+        GetWindowThreadProcessId(_fpsWindow, out uint pid);
+        var program = pid != 0 && pid != Environment.ProcessId ? SessionRecorder.ProgramOf((int)pid) : null;
+        bool shell = program is not null && Path.GetFileName(program).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+        bool show = program is not null && !shell;
+        item.Visible = show; // reads back false until the menu is shown
+        if (!show)
+            return;
+        item.Tag = program;
+        item.Text = $"{Path.GetFileNameWithoutExtension(program)} is a game"; // as it's kept: by its file name
+        item.Checked = KnownGames.IsGame(program!, _settings);
+        item.Enabled = _settings.FpsOverlayWindowed;
+    }
+
+    private void MarkGame(ToolStripMenuItem item)
+    {
+        if (item.Tag is not string program)
+            return;
+        KnownGames.Set(program, !item.Checked, _settings);
+        _settings.Save();
+        _gameCheck = default; // asked again
     }
 
     /// <summary>Whether a window covers its whole screen (a full-screen or borderless game), and that screen.</summary>
@@ -825,7 +869,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         if (_closing || !IsHandleCreated)
             return;
-        if (!ProcessesEnabled || !Visible || WindowState == FormWindowState.Minimized)
+        if (!ProcessesEnabled || !Visible || _settings.Locked /* no use: clicks go through */ || WindowState == FormWindowState.Minimized)
         {
             _tab.Hide();
             _search.Hide();
@@ -940,38 +984,31 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     /// <summary>
-    /// The smallest window: as narrow as the table and as low as the long line allow. Not both at
+    /// The smallest window: as narrow and as low as any way to arrange the texts allows. Not both at
     /// once; see <see cref="KeepReadable"/>. However few readings are shown, the process list and the
     /// classic title line need some width.
     /// </summary>
     private void UpdateMinimumSize()
     {
-        var client = ClientSizeFor(new Size(_smallestReadoutSize.Width, _smallestLineSize.Height));
+        var client = ClientSizeFor(new Size(_ways.Min(w => w.Smallest.Width), _ways.Min(w => w.Smallest.Height)));
         int narrowest = _heatLeft + _heatRight + (ProcessesEnabled || !_minimal ? S(220) : S(90));
         MinimumSize = SizeFromClientSize(new Size(Math.Max(client.Width, narrowest), client.Height));
     }
 
     /// <summary>
-    /// Measures both layouts, which depend on what's shown (peaks, FPS, 100 GB of memory or more).
-    /// The smallest sizes are measured too: text doesn't shrink exactly proportionally (hinting).
+    /// Measures the ways to arrange the texts, which depend on what's shown (peaks, FPS, 100 GB of memory
+    /// or more). The smallest sizes are measured too: text doesn't shrink exactly proportionally (hinting).
     /// </summary>
-    private void MeasureReadouts()
-    {
-        Size SizeOf(float scale, bool oneLine)
-        {
-            using var readout = NewReadout(scale, oneLine);
-            return readout.Size;
-        }
-        _baseReadoutSize = SizeOf(_scale, oneLine: false);
-        _smallestReadoutSize = SizeOf(_scale * MinZoom, oneLine: false);
-        _baseLineSize = SizeOf(_scale, oneLine: true);
-        _smallestLineSize = SizeOf(_scale * MinZoom, oneLine: true);
-    }
+    private void MeasureReadouts() => _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, item => IsShown(item) && (ReleasedItems >> (int)item & 1) == 0);
 
-    private Readout NewReadout(float scale, bool oneLine) => new(scale, oneLine, ReadoutContents, _settings.Look);
+    /// <summary>A readout in one of the ways: the one with that name, or the table if it isn't there (any more).</summary>
+    private Readout NewReadout(float scale, string? way) => (_ways.Find(w => w.Name == way) ?? _ways[0]).Make(scale, ReadoutContents, _settings.Look);
+
+    /// <summary>The window a way to arrange the texts needs at the smallest text size.</summary>
+    private Size SmallestWindow(Way way) => SizeFromClientSize(ClientSizeFor(way.Smallest));
 
     /// <summary>What the settings say to show.</summary>
-    private Contents ReadoutContents => new(Reading.All & ~_settings.Hidden, _settings.ShowPeaks, _settings.ShowFps, _view.LargeMemory,
+    private Contents ReadoutContents => new(Reading.All & ~_settings.Hidden | _settings.Nerdy, _settings.ShowPeaks, _settings.ShowFps, _view.LargeMemory,
         _settings.ShowStatus ? _settings.Look.Messages[Math.Max(0, _view.Status - Status.Optimal)] : null, _settings.ShowStatus ? _view.Status : Status.None)
     {
         Graphs = ReadoutGraphs,
@@ -1007,11 +1044,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             GridItem.CpuLoad => Has(Reading.CpuLoad),
             GridItem.Fps => _settings.ShowFps,
             GridItem.Status => _settings.ShowStatus,
+            >= GridItem.GpuHotSpot => (_settings.Nerdy & Array.Find(Extras.All, e => e.Box == item)!.Flag) != 0,
             _ => true,
         };
     }
 
-    private bool _lineBeforeGrid; // whether the text was in one line before a frame setup
+    private string? _wayBeforeGrid; // how the text was arranged before a frame setup
     private float? _fitScale;     // the text size the window was last fitted to; null once the user resizes it
 
     /// <summary>Another frame setup or size of all text: the window gets the size it needs, so the text isn't shrunk or stretched to fit.</summary>
@@ -1019,14 +1057,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         var grid = _settings.Look.Grid;
         if (_readout.GridKey.Length == 0)
-            _lineBeforeGrid = _readout.OneLine;
+            _wayBeforeGrid = _way?.Name;
         float scale = _fitScale ?? _readoutScale;
         _fitScale = scale;
         MinimumSize = Size.Empty;
         MeasureReadouts();
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
         {
-            using var next = NewReadout(scale, !grid.On && _lineBeforeGrid);
+            using var next = NewReadout(scale, grid.On ? null : _wayBeforeGrid);
             var size = SizeFromClientSize(ClientSizeFor(next.Size));
             // Not over the taskbar, unless that's where the user has it.
             var screen = Screen.FromControl(this).WorkingArea.Contains(Bounds) ? Screen.FromControl(this).WorkingArea : Screen.FromControl(this).Bounds;
@@ -1058,7 +1096,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void MessageChanged()
     {
         int change;
-        using (var next = NewReadout(_readoutScale, _readout.OneLine))
+        using (var next = NewReadout(_readoutScale, _way?.Name))
             change = next.Size.Width - _readout.Size.Width;
         if (change != 0 && IsHandleCreated && WindowState == FormWindowState.Normal)
         {
@@ -1074,36 +1112,41 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     /// <summary>
     /// Makes a window that has become too small for what's shown just large enough: a long line gets
-    /// longer if the screen has room, otherwise the window gets tall enough for the table.
+    /// longer if the screen has room, otherwise the window gets tall enough for what fits its width.
     /// </summary>
     private void GrowToFit()
     {
-        var line = SizeFromClientSize(ClientSizeFor(_smallestLineSize));
-        var table = SizeFromClientSize(ClientSizeFor(_smallestReadoutSize));
-        if (Width >= line.Width || Height >= table.Height)
+        if (TallEnough(Width) is int height && Height >= height)
             return;
         var screen = Screen.FromControl(this).WorkingArea;
-        if (_readout.OneLine && line.Width <= screen.Width)
-            Bounds = new Rectangle(Math.Max(screen.Left, Math.Min(Left, screen.Right - line.Width)), Top, line.Width, Height);
+        if (_readout.OneLine && _ways.Find(w => w.OneLine) is { } way && SmallestWindow(way) is var line && line.Width <= screen.Width)
+            Bounds = new Rectangle(Math.Max(screen.Left, Math.Min(Left, screen.Right - line.Width)), Top, line.Width, Math.Max(Height, line.Height));
+        else if (TallEnough(Width) is int needed)
+            Height = needed;
         else
-            Height = table.Height;
+            Size = SmallestWindow(_ways[0]);
+    }
+
+    /// <summary>How tall a window that wide must be to have room for the texts, in any of the ways; null if it's too narrow for all.</summary>
+    private int? TallEnough(int width)
+    {
+        var fitting = _ways.Select(SmallestWindow).Where(s => s.Width <= width).ToList();
+        return fitting.Count > 0 ? fitting.Min(s => s.Height) : null;
     }
 
     /// <summary>
-    /// While the window is being resized: one too narrow for the long line must stay tall enough for
-    /// the table. Dragging it narrower than that makes it taller, and the table comes back; dragging
-    /// it lower stops there.
+    /// While the window is being resized: the narrower it is, the taller it must stay, for the texts to
+    /// have room in one of the ways. Dragging it narrower than that makes it taller; dragging it lower
+    /// stops there.
     /// </summary>
     private void KeepReadable(ref RECT window, int edge)
     {
-        var line = SizeFromClientSize(ClientSizeFor(_smallestLineSize));
-        var table = SizeFromClientSize(ClientSizeFor(_smallestReadoutSize));
-        if (window.Right - window.Left >= line.Width || window.Bottom - window.Top >= table.Height)
+        if (TallEnough(window.Right - window.Left) is not int height || window.Bottom - window.Top >= height)
             return;
         if (edge is WMSZ_TOP or WMSZ_TOPLEFT or WMSZ_TOPRIGHT)
-            window.Top = window.Bottom - table.Height;
+            window.Top = window.Bottom - height;
         else
-            window.Bottom = window.Top + table.Height;
+            window.Bottom = window.Top + height;
     }
 
     private void LayoutProcessPanel()
@@ -1113,7 +1156,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             // The frame goes around the list, too, or through where it is if the user has made it smaller.
             var edges = _minimal ? _settings.Look.FrameEdges.Scaled(_scale) : default;
-            int Inside(int edge) => _settings.Look.BorderWidth == 0 ? 0 : Math.Max(0, _settings.Look.BorderWidth - edge);
+            int Inside(int edge) => _settings.Look.BorderWidth == 0 ? 0 : Math.Max(0, Chrome.FrameWidth(_settings.Look.BorderWidth, _minimal) - edge - (_minimal ? Chrome.Thick(_settings.Look.BorderWidth, _scale) : 0));
             int left = _heatLeft > 0 ? 0 : Inside(edges.Left), right = _heatRight > 0 ? 0 : Inside(edges.Right), outer = Inside(_listAbove ? edges.Top : edges.Bottom);
             _processPanel.SetAbove(_listAbove);
             _processPanel.Bounds = new Rectangle(ContentLeft + left, _listAbove ? TitleHeight + Around.Top + outer : ClientSize.Height - Around.Bottom - ProcessPanelHeight,
@@ -1376,16 +1419,24 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         }
         _appearance = new AppearanceForm(this, _scale) { Icon = Icon, TopMost = _settings.HoverOver };
         _appearance.FormClosed += (_, _) => _appearance = null;
-        // Beside the window: below it if there's room, else above, else wherever it fits.
-        var screen = Screen.FromControl(this).WorkingArea;
-        int below = Bottom + S(16), above = Top - S(16) - _appearance.Height;
-        int y = below + _appearance.Height <= screen.Bottom ? below : above >= screen.Top ? above : screen.Bottom - _appearance.Height;
-        int x = Math.Clamp(Left, screen.Left, Math.Max(screen.Left, screen.Right - _appearance.Width));
-        _appearance.Location = new Point(x, Math.Max(screen.Top, y));
+        PlaceBeside(_appearance);
         _appearance.Show(this);
     }
 
+    /// <summary>Beside the window: below it if there's room, else above, else wherever it fits.</summary>
+    private void PlaceBeside(Form form)
+    {
+        var screen = Screen.FromControl(this).WorkingArea;
+        int below = Bottom + S(16), above = Top - S(16) - form.Height;
+        int y = below + form.Height <= screen.Bottom ? below : above >= screen.Top ? above : screen.Bottom - form.Height;
+        int x = Math.Clamp(Left, screen.Left, Math.Max(screen.Left, screen.Right - form.Width));
+        form.Location = new Point(x, Math.Max(screen.Top, y));
+    }
+
     // What the panel needs (see IAppearanceHost).
+    string IAppearanceHost.Title => "MiniMon appearance";
+    OverlaySetup? IAppearanceHost.Overlay => null;
+    Profiles IAppearanceHost.Profiles => Profiles.OfWindow;
     Look IAppearanceHost.Look => _settings.Look;
     bool IAppearanceHost.Minimal => _minimal;
     void IAppearanceHost.SetDesign(bool minimal) => PreviewDesign(minimal);
@@ -1394,6 +1445,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareNames.Of(label, _settings.GpuName, brief);
     bool IAppearanceHost.IsShown(GridItem item) => IsShown(item);
     void IAppearanceHost.ShowLook() => ApplyLook();
+    Reading IAppearanceHost.Extra
+    {
+        get => ShownExtras;
+        set => ShownExtras = value;
+    }
     string IAppearanceHost.Capture() => CaptureLook();
     string IAppearanceHost.CaptureProfile() => CaptureProfile();
     void IAppearanceHost.Apply(string profile) => ApplyProfile(profile);
@@ -1415,7 +1471,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _settings.Save();
         if (!inProfile || _settings.Profile is not string name)
             return;
-        try { Profiles.Save(name, CaptureProfile()); }
+        try { Profiles.OfWindow.Save(name, CaptureProfile()); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it's in the settings anyway */ }
     }
 
@@ -1438,11 +1494,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private string? ProfileLikeThis()
     {
         string now = CaptureLook();
-        foreach (var name in Profiles.Names())
+        foreach (var name in Profiles.OfWindow.Names())
         {
             try
             {
-                var lines = Profiles.Load(name).Split('\n').Select(line => line.Trim()).ToList();
+                var lines = Profiles.OfWindow.Load(name).Split('\n').Select(line => line.Trim()).ToList();
                 var look = new Look();
                 look.Restore(string.Join('\n', lines));
                 string Line(string key) => lines.Find(line => line.StartsWith(key + "=", StringComparison.Ordinal)) ?? "";
@@ -1473,6 +1529,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             }
         }
         _settings.Look.Restore(profile);
+        GiveRoom(Extras.All.Select(e => e.Box).ToArray());
         (_settings.Transparency, _settings.TextTransparency) = (background, text);
         _settings.Look.BackgroundHidden = background >= AppSettings.MaxTransparency;
         bool pop = _modulesPop;
@@ -1495,12 +1552,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void FillProfiles(ToolStripMenuItem menu)
     {
         menu.DropDownItems.Clear();
-        foreach (var name in Profiles.Names())
+        foreach (var name in Profiles.OfWindow.Names())
         {
             var item = new ToolStripMenuItem(name.Replace("&", "&&")) { ForeColor = menu.ForeColor, Checked = name == _settings.Profile };
             item.Click += (_, _) =>
             {
-                try { ApplyProfile(Profiles.Load(name)); }
+                try { ApplyProfile(Profiles.OfWindow.Load(name)); }
                 catch (IOException) { return; } // deleted meanwhile
                 _settings.Profile = name;
                 KeepAppearance(inProfile: false);
@@ -1537,6 +1594,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var contents = ReadoutContents;
         if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs)
             FitToReadout();
+        else if (_readout.Spacing != look.Spacing && IsSnug)
+            FitToReadout(); // it goes on being just large enough
         else if (_readout.Contents != ReadoutContents) // the status message or a name
             MessageChanged();
         else if (otherGear || _readout.FontsKey != look.FontsKey)
@@ -1547,6 +1606,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         SyncModules();
         Invalidate();
     }
+
+    /// <summary>Whether the window is just large enough for its text, rather than one the user made larger.</summary>
+    private bool IsSnug => ReadoutArea.Size is var area && area.Width - _readout.Size.Width <= S(6) && area.Height - _readout.Size.Height <= S(6);
 
     /// <summary>The background or the frame got more room around what's in the window, or less: the window grows or shrinks by that.</summary>
     private void MakeRoomAround()
@@ -1608,7 +1670,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         base.OnHandleCreated(e);
         AllowShowMessage();
+        WindowLayer.Apply(Handle, SeeThrough, _settings.Locked);
         ApplyDwmFrame();
+        RegisterHotkeys();
         // Recalculate the frame so WM_NCCALCSIZE below takes effect.
         SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
@@ -1648,8 +1712,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             // tall for one line of text. The minimal design has no title line, so it doesn't need it.
             if (_minimal)
                 cp.Style = (cp.Style & ~WS_CAPTION) | WS_POPUP;
-            if (_settings is not null && SeeThrough)
-                cp.ExStyle |= WS_EX_LAYERED;
+            if (_settings is not null)
+                cp.ExStyle |= WindowLayer.Styles(SeeThrough, _settings.Locked);
             return cp;
         }
     }
@@ -1659,6 +1723,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (m.Msg == ShowMessage)
         {
             ShowAgain();
+            return;
+        }
+        if (m.Msg == WM_HOTKEY)
+        {
+            OnHotkey((HotkeyAction)((int)m.WParam - FirstHotkey));
             return;
         }
         if (m.Msg == ExitMessage)
@@ -1916,7 +1985,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_started)
             return;
         _started = true;
-        _settings.Profile = _settings.Profile is string used && Profiles.Exists(used) ? used : ProfileLikeThis();
+        _settings.Profile = _settings.Profile is string used && Profiles.OfWindow.Exists(used) ? used : ProfileLikeThis();
         _modulesOpen = true;
         _followed = VisibleBounds;
         SyncModules();
@@ -2008,6 +2077,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var overheat = new OverheatTracker();
         _status = new StatusTracker();
         var processes = new ProcessSampler();
+        GpuProcessMemory? vram = null; // opened with the list
         bool sampling = false; // whether the process sampler has a baseline for CPU %
         try
         {
@@ -2049,14 +2119,17 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                         processes.Reset();
                         processes.Sample();
                         sampling = true;
+                        vram ??= reader.GpuName is string gpu ? GpuProcessMemory.TryOpen(gpu) : null;
                         if (_stop.WaitOne(300))
                             break;
                     }
-                    rows = processes.Sample();
+                    rows = processes.Sample(vram?.Read());
                 }
                 else if (sampling)
                 {
                     processes.Reset();
+                    vram?.Dispose();
+                    vram = null;
                     sampling = false;
                 }
                 ReadAndPublish(reader, peaks, overheat, rows);
@@ -2065,12 +2138,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         }
         finally
         {
+            vram?.Dispose();
             peaks.Save();
         }
     }
 
     private void ReadAndPublish(SensorReader reader, PeakTracker peaks, OverheatTracker overheat, List<ProcessRow>? rows)
     {
+        reader.WantedExtras = (Reading)_wantedExtras;
         Readings r;
         try { r = reader.Read(); }
         catch { r = default; }
@@ -2078,10 +2153,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         r = HeatTest.Apply(r); // tests\MiniMon.HeatCheck only: temperatures from a file
 #endif
         var hot = overheat.Update(r);
-        Publish(View.From(r, peaks.Record(r, _peakHours)) with { Status = _status.Update(r, overheated: hot.Count > 0), GpuName = reader.GpuName }, r, hot, rows);
+        var highest = peaks.Record(r, _peakHours);
+        Publish(View.From(r, highest) with { Status = _status.Update(r, overheated: hot.Count > 0), GpuName = reader.GpuName }, r, highest, hot, rows);
     }
 
-    private void Publish(View view, Readings readings, List<HotSpot> hot, List<ProcessRow>? rows)
+    private void Publish(View view, Readings readings, Peaks peaks, List<HotSpot> hot, List<ProcessRow>? rows)
     {
         try
         {
@@ -2089,8 +2165,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 BeginInvoke(() =>
                 {
                     _history.Add(readings);
-                    _latest = readings;
-                    _log?.Add(readings, _lastFps);
+                    (_latest, _latestPeaks) = (readings, peaks);
+                    _log?.Add(readings, _lastFps, _lastLow, _lastFps is > 0 and float rate ? 1000 / rate : null);
                     _alerts.Update(readings, view.Status, Environment.TickCount64);
                     WatchGames(readings);
                     UpdateTray();
@@ -2109,7 +2185,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private void Apply(View view)
     {
-        view = view with { Fps = _fpsDisplay }; // FPS is tracked by the window, not the sensor thread
+        // What comes from frames is tracked by the window, not the sensor thread.
+        view = view with { Fps = _fpsDisplay, Extra = view.Extra.With(LookColor.LowFps, _lowDisplay).With(LookColor.FrameTime, _frameDisplay) };
         if (view == _view)
             return;
         bool otherWidth = view.LargeMemory != _view.LargeMemory;
@@ -2143,9 +2220,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     /// <summary>
-    /// Fits the readout to the window: the table or one long line, whichever gives the larger text
-    /// in the space for it (a wide, low window gets the line), at the largest text size that fits,
-    /// centred. Fonts are only recreated when the layout or the size actually changes.
+    /// Fits the readout to the window: arranged the way that gives the largest text in the space for it
+    /// (a wide, low window gets one line, a tall, narrow one the values below each other), at the
+    /// largest text size that fits, and spread over the room that's left. Fonts are only recreated when
+    /// the layout or the size actually changes.
     /// </summary>
     private void LayoutReadout()
     {
@@ -2157,38 +2235,40 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (area.Width <= 0 || area.Height <= 0)
             return;
 
-        float ZoomFor(Size size) => Math.Min(area.Width / (float)size.Width, area.Height / (float)size.Height);
-        float tableZoom = ZoomFor(_baseReadoutSize), lineZoom = ZoomFor(_baseLineSize);
-        bool oneLine = lineZoom > tableZoom;
-        float target = _scale * Math.Max(MinZoom, oneLine ? lineZoom : tableZoom);
-        if (_readout.IsEmpty || _baseLineSize.Width <= 1)
+        if (_ways.Count == 0)
+            MeasureReadouts();
+        var way = Way.BestIn(_ways, area.Size);
+        float target = _scale * Math.Max(MinZoom, way.ZoomIn(area.Size));
+        if (_readout.IsEmpty || way.Base.Width <= 1)
             target = _readoutScale; // all released: nothing to fit
         // The window was made for this text size: rounding in the zoom shouldn't make it another.
         if (_fitScale is float made)
         {
-            using var same = NewReadout(made, oneLine);
+            using var same = NewReadout(made, way.Name);
             var size = same.Size;
             if (size.Width <= area.Width && size.Height <= area.Height && (size.Width == area.Width || size.Height == area.Height))
                 target = made;
         }
-        bool otherLayout = oneLine != _readout.OneLine || _readout.Contents != ReadoutContents || _readout.FontsKey != _settings.Look.FontsKey || _readout.GridKey != _settings.Look.Grid.Key;
+        bool otherLayout = way.Name != _way?.Name || _readout.Contents != ReadoutContents || _readout.FontsKey != _settings.Look.FontsKey || _readout.GridKey != _settings.Look.Grid.Key;
         if (otherLayout || Math.Abs(target - _readoutScale) > 0.005f)
         {
             // Text doesn't scale perfectly linearly (hinting); step down until the measured readout fits.
-            var next = NewReadout(target, oneLine);
+            var next = NewReadout(target, way.Name);
             for (int i = 0; i < 10 && (next.Size.Width > area.Width || next.Size.Height > area.Height); i++)
             {
                 next.Dispose();
                 target *= 0.97f;
-                next = NewReadout(target, oneLine);
+                next = NewReadout(target, way.Name);
             }
             _readout.Dispose();
             _readout = next;
             _readoutScale = target;
+            _way = way;
         }
 
-        _readoutOrigin = new Point(area.Left + (area.Width - _readout.Size.Width) / 2,
-                                   area.Top + (area.Height - _readout.Size.Height) / 2);
+        _readout.SpreadTo(area.Size);
+        _readoutOrigin = new Point(area.Left + (area.Width - _readout.Extent.Width) / 2,
+                                   area.Top + (area.Height - _readout.Extent.Height) / 2);
         Invalidate();
     }
 
@@ -2295,7 +2375,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>The user's own frame around the window, if any.</summary>
     private void PaintFrame(Graphics g)
     {
-        Chrome.PaintFrame(g, Chrome.Frame(_settings.Look, _minimal, _scale, ClientSize), _settings.Look.BorderWidth, FrameColor, _minimal && _settings.Look.Rounded ? S(8) : 0);
+        Chrome.PaintFrame(g, Chrome.Frame(_settings.Look, _minimal, _scale, ClientSize), Chrome.FrameWidth(_settings.Look.BorderWidth, _minimal), FrameColor, _minimal && _settings.Look.Rounded ? S(8) : 0);
     }
 
     /// <summary>The system menu look, without the separator line it draws under a menu bar (it sits in the title line).</summary>
@@ -2394,6 +2474,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref Point point);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);

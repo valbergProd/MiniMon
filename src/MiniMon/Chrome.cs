@@ -53,22 +53,35 @@ internal static class Chrome
     public static Edges Around(Look look, bool minimal, float scale) => Around(WindowShape.Of(look), minimal, scale);
 
     public static Edges Around(WindowShape shape, bool minimal, float scale) =>
-        !minimal ? default : Edges.Larger(default, Edges.Larger(shape.BackgroundEdges.Scaled(scale), shape.Border > 0 ? shape.FrameEdges.Scaled(scale) : default));
+        !minimal ? default : Edges.Larger(default, Edges.Larger(BackgroundEdges(shape, scale), shape.Border > 0 ? FrameEdges(shape, scale) : default));
+
+    /// <summary>The thickest frame that fits in the space there is around the text anyway, px.</summary>
+    private const int Slim = 5;
+
+    /// <summary>How much of a frame needs room of its own, so it doesn't cover the text.</summary>
+    public static int Thick(int border, float scale) => Math.Max(0, border - Math.Max(Slim, (int)(Slim * scale)));
+
+    /// <summary>How thick a frame can be drawn: the classic design has no room for a thick one.</summary>
+    public static int FrameWidth(int border, bool minimal) => minimal ? border : Math.Min(border, Slim);
+
+    private static Edges Plus(Edges e, int more) => new(e.Left + more, e.Top + more, e.Right + more, e.Bottom + more);
+    private static Edges BackgroundEdges(WindowShape shape, float scale) => Plus(shape.BackgroundEdges.Scaled(scale), Thick(shape.Border, scale));
+    private static Edges FrameEdges(WindowShape shape, float scale) => Plus(shape.FrameEdges.Scaled(scale), Thick(shape.Border, scale));
 
     /// <summary>Whether the background fills the whole window, or there's something see-through around it.</summary>
-    public static bool Fills(Look look, bool minimal, float scale) => !minimal || look.BackgroundEdges.Scaled(scale) == Around(look, minimal, scale);
+    public static bool Fills(Look look, bool minimal, float scale) => !minimal || BackgroundEdges(WindowShape.Of(look), scale) == Around(look, minimal, scale);
 
     /// <summary>Where the background is in a window of a size.</summary>
     public static Rectangle Background(Look look, bool minimal, float scale, Size window) => Background(WindowShape.Of(look), minimal, scale, window);
 
     public static Rectangle Background(WindowShape shape, bool minimal, float scale, Size window) =>
-        minimal ? shape.BackgroundEdges.Scaled(scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
+        minimal ? BackgroundEdges(shape, scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
 
     /// <summary>Where the frame is.</summary>
     public static Rectangle Frame(Look look, bool minimal, float scale, Size window) => Frame(WindowShape.Of(look), minimal, scale, window);
 
     public static Rectangle Frame(WindowShape shape, bool minimal, float scale, Size window) =>
-        minimal ? shape.FrameEdges.Scaled(scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
+        minimal ? FrameEdges(shape, scale).Around(Content(shape, minimal, scale, window)) : new Rectangle(Point.Empty, window);
 
     private static Rectangle Content(WindowShape shape, bool minimal, float scale, Size window)
     {
@@ -203,9 +216,24 @@ internal static class Chrome
     {
         if (width == 0 || r.Width <= 0 || r.Height <= 0)
             return;
+        width = Math.Min(width, (Math.Min(r.Width, r.Height) + 1) / 2); // then it's filled
         if (radius > 0)
         {
             var state = g.Save();
+            if (width >= radius)
+            {
+                // Thicker than its corner is round: round outside, square inside.
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                using var ring = Rounded((RectangleF)r, radius);
+                var inside = Rectangle.Inflate(r, -width, -width);
+                if (inside.Width > 0 && inside.Height > 0)
+                    ring.AddRectangle(inside);
+                using var fill = new SolidBrush(color);
+                g.FillPath(fill, ring);
+                g.Restore(state);
+                return;
+            }
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             using var pen = new Pen(color, width);

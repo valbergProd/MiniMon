@@ -11,6 +11,7 @@ internal sealed class SessionsForm : DarkForm
     private readonly ListBox _games;
     private readonly ListView _list;
     private readonly Label _compared;
+    private readonly SessionChart _chart;
     private readonly TextBox _note;
     private List<GameSession> _sessions = new();
     private GameSession? _noted; // whose note is in the box
@@ -18,7 +19,7 @@ internal sealed class SessionsForm : DarkForm
     /// <summary>The user chose other games.</summary>
     public event Action? GamesChanged;
 
-    public SessionsForm(AppSettings settings, float scale) : base("MiniMon game sessions", 1100, 470, scale)
+    public SessionsForm(AppSettings settings, float scale) : base("MiniMon game sessions", 1100, 690, scale)
     {
         _settings = settings;
 
@@ -36,7 +37,7 @@ internal sealed class SessionsForm : DarkForm
         Press("Remove", 112, 331, 92, Remove);
         Say("A session is recorded from when a game starts until it's closed: frames per second, temperatures and how long.", 14, 368, 190, 70, dim: true);
 
-        _list = Put(new ListView { View = System.Windows.Forms.View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.None, OwnerDraw = true }, 220, 12, 866, 324);
+        _list = Put(new ListView { View = System.Windows.Forms.View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.None, OwnerDraw = true }, 220, 12, 866, 226);
         foreach (var (name, width, right) in new[]
         {
             ("Started", 112, false), ("Game", 150, false), ("Time", 58, true), ("FPS", 44, true), ("1% low", 52, true), ("Lowest", 52, true), ("GPU", 44, true), ("CPU", 44, true), ("GPU load", 64, true),
@@ -62,9 +63,10 @@ internal sealed class SessionsForm : DarkForm
         _list.SelectedIndexChanged += (_, _) => ShowSelected();
         _list.HandleCreated += (_, _) => DarkScrollBars(_list);
 
-        _compared = Say("", 220, 340, 866, 40);
-        Say("Note", 220, 386, 40);
-        _note = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 120, PlaceholderText = "What you had changed, such as: DLSS Quality, shadows low" }, 262, 387, 824, 24);
+        _compared = Say("", 220, 244, 866, 40);
+        _chart = Put(new SessionChart(scale), 220, 290, 866, 310);
+        Say("Note", 220, 611, 40);
+        _note = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 120, PlaceholderText = "What you had changed, such as: DLSS Quality, shadows low" }, 262, 612, 824, 24);
         _note.Leave += (_, _) => KeepNote();
         _note.KeyDown += (_, e) =>
         {
@@ -73,9 +75,9 @@ internal sealed class SessionsForm : DarkForm
             KeepNote();
             e.SuppressKeyPress = true;
         };
-        Press("Delete", 220, 426, 92, Delete);
-        Press("Save as table…", 318, 426, 120, Export);
-        Press("Close", 994, 426, 92, Close);
+        Press("Delete", 220, 650, 92, Delete);
+        Press("Save as table…", 318, 650, 120, Export);
+        Press("Close", 994, 650, 92, Close);
 
         FillGames();
         Reload();
@@ -196,6 +198,7 @@ internal sealed class SessionsForm : DarkForm
             2 => Compare(selected[0], selected[1]),
             _ => $"{selected.Count} sessions selected.",
         };
+        _chart.Show(selected);
         _noted = selected.Count == 1 ? selected[0] : null;
         _note.Text = _noted?.Note ?? "";
         _note.Enabled = _noted is not null;

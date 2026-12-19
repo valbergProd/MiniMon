@@ -18,6 +18,8 @@ internal sealed class FrameSetupForm : Form
         "FPS", "Status message",
     };
 
+    private static string NameOf(GridItem item) => (int)item < Names.Length ? Names[(int)item] : Array.Find(Extras.All, e => e.Box == item)!.Name;
+
     private sealed record Entry(GridItem Item, string Text)
     {
         public override string ToString() => Text;
@@ -163,7 +165,7 @@ internal sealed class FrameSetupForm : Form
             string where = _isShown(item) ? "" : " (hidden)";
             if (!here && _grid.BoxOf(item) is (int r, int c))
                 where += $" – in {r + 1},{c + 1}";
-            _items.Items.Add(new Entry(item, Names[(int)item] + where), here);
+            _items.Items.Add(new Entry(item, NameOf(item) + where), here);
         }
         _items.EndUpdate();
         _updating = false;
@@ -217,7 +219,7 @@ internal sealed class FrameSetupForm : Form
                 using (var edge = new Pen(selected ? Accent : Line, selected ? 2 : 1) { Alignment = PenAlignment.Inset })
                     g.DrawRectangle(edge, box);
                 var text = Rectangle.Inflate(box, -inset, -inset);
-                TextRenderer.DrawText(g, items.Count == 0 ? "empty" : string.Join(", ", items.Select(i => Names[(int)i])), Font, text, items.Count == 0 ? Text2 : Text1,
+                TextRenderer.DrawText(g, items.Count == 0 ? "empty" : string.Join(", ", items.Select(NameOf)), Font, text, items.Count == 0 ? Text2 : Text1,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }

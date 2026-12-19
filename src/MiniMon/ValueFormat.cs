@@ -93,6 +93,8 @@ internal static class ValueFormat
         LookColor.GpuMemory or LookColor.RamMemory => Memories.Select(f => f(16.2, 31.9, 51)).ToArray(),
         LookColor.GpuFree or LookColor.RamFree => Frees.Select(f => f(15.7, 49)).ToArray(),
         LookColor.Fps => FrameRates.Select(f => f(143.8f)).ToArray(),
+        _ when Extras.Of(what) is Extra extra => Enumerable.Range(0, Extras.Formats)
+            .Select(f => Extras.Text(extra, extra.IsTemperature ? 68 : extra.Full * 0.72f, f)).ToArray(),
         _ => Array.Empty<string>(),
     };
 
@@ -106,6 +108,8 @@ internal static class ValueFormat
         LookColor.GpuLoad or LookColor.CpuLoad => Load(100, format),
         LookColor.GpuMemory or LookColor.RamMemory => largeMemory ? Memory(999.9, 999.9, 100, format) : Memory(99.4, 99.4, 100, format),
         LookColor.GpuFree or LookColor.RamFree => Free(largeMemory ? 999.4 : 99.4, 100, format),
+        _ when Extras.Of(what) is Extra { IsTemperature: true } temperature => InCelsius(() => Extras.Text(temperature, temperature.Widest, format)),
+        _ when Extras.Of(what) is Extra extra => Extras.Text(extra, extra.Widest, format),
         _ => FrameRate(999, format),
     };
 

@@ -5,6 +5,15 @@ namespace MiniMon;
 /// <summary>What the Appearance panel changes: MiniMon's look, and what's around it.</summary>
 internal interface IAppearanceHost
 {
+    /// <summary>The window's title.</summary>
+    string Title { get; }
+
+    /// <summary>The overlay it's for, which has what it shows and where it is as well; null for MiniMon itself.</summary>
+    OverlaySetup? Overlay { get; }
+
+    /// <summary>Where its profiles are.</summary>
+    Profiles Profiles { get; }
+
     /// <summary>Colors and so on. Changes show with <see cref="ShowLook"/>.</summary>
     Look Look { get; }
     void ShowLook();
@@ -22,6 +31,9 @@ internal interface IAppearanceHost
 
     /// <summary>Whether something is shown at all (Settings → Readings and so on).</summary>
     bool IsShown(GridItem item);
+
+    /// <summary>Which of the extra values are shown.</summary>
+    Reading Extra { get; set; }
 
     /// <summary>How MiniMon looks now, to compare with, and to go back to with <see cref="Apply"/>.</summary>
     string Capture();
@@ -54,23 +66,44 @@ internal sealed class AppearanceForm : Form
     {
         ("All text", new (LookColor?, string)[] { (null, "Font"), (LookColor.Outline, "Outline") }),
         ("Automatic colors", new (LookColor?, string)[] { (LookColor.Low, "Low"), (LookColor.Medium, "Medium"), (LookColor.High, "High") }),
-        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Frame"), (LookColor.GridLine, "Frame setup"), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
+        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
         ("GPU", new (LookColor?, string)[] { (LookColor.GpuLabel, "Name"), (LookColor.GpuTemp, "Temperature"), (LookColor.GpuLoad, "Load"), (LookColor.GpuMemory, "VRAM used"), (LookColor.GpuFree, "VRAM free") }),
         ("RAM", new (LookColor?, string)[] { (LookColor.RamLabel, "Name"), (LookColor.RamTemp, "Temperature"), (LookColor.RamMemory, "Used"), (LookColor.RamFree, "Free") }),
         ("CPU", new (LookColor?, string)[] { (LookColor.CpuLabel, "Name"), (LookColor.CpuTemp, "Temperature"), (LookColor.CpuLoad, "Load") }),
         ("Other values", new (LookColor?, string)[] { (LookColor.TopTemp, "Top temperatures"), (LookColor.Fps, "FPS") }),
+        (Extras.Title, Extras.All.Where(e => Look.PartOf(e.What) is not (Part.Ssd or Part.Network)).Select(e => ((LookColor?)e.What, e.Name)).ToArray()),
+        ("SSD", new (LookColor?, string)[] { (LookColor.SsdTemp, "Temperature") }),
+        ("Network", new (LookColor?, string)[] { (LookColor.NetDown, "Download"), (LookColor.NetUp, "Upload") }),
         ("Status message", new (LookColor?, string)[] { (LookColor.StatusOptimal, "Optimal"), (LookColor.StatusMedium, "Medium load"), (LookColor.StatusHeavy, "Heavy load"), (LookColor.StatusWarning, "Warning") }),
     };
+
+    private static readonly (string Heading, (LookColor? What, string Name)[] Items) OverlayGroup = ("Overlay", new (LookColor?, string)[] { (null, ShowsRow), (null, PlaceRow) });
+    private const string ShowsRow = "What it shows", PlaceRow = "Where it is";
 
     /// <param name="Name">Empty for a heading.</param>
     /// <param name="What">Null for something without a color (the font).</param>
     private sealed record Row(string Heading, string Name, LookColor? What)
     {
         public bool IsHeading => Name.Length == 0;
+
+        /// <summary>The heading where the extra values are chosen.</summary>
+        public bool IsExtras => IsHeading && Heading == Extras.Title;
+        public bool CanSelect => !IsHeading || IsExtras || Part is not null;
+
+        /// <summary>The part of the PC a heading stands for: then it can be selected, to change everything about that.</summary>
+        public Part? Part => !IsHeading ? null : Heading switch
+        {
+            "GPU" => MiniMon.Part.Gpu,
+            "RAM" => MiniMon.Part.Ram,
+            "CPU" => MiniMon.Part.Cpu,
+            "SSD" => MiniMon.Part.Ssd,
+            "Network" => MiniMon.Part.Network,
+            _ => null,
+        };
     }
 
     /// <summary>The settings below the color, of which only those for what's selected are shown.</summary>
-    private enum Page { None, Text, Font, Background, Outline, Frame, Grid, Graphs, Arrow, Gear, Limits }
+    private enum Page { None, Text, Font, Background, Outline, Frame, Grid, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
 
     private readonly List<(Control Control, Page Page)> _pages = new();
     private Page _making; // the page that controls being made belong to
@@ -88,7 +121,7 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _theme, _fontName;
     private readonly CheckBox _boldText, _shadow, _rounded, _minimalBox, _classicBox;
     private readonly Button _save;
-    private readonly PercentSlider _backgroundSlider, _textSlider;
+    private readonly PercentSlider _backgroundSlider, _textSlider, _spacing;
     private string _saved;
     private bool _hasSaved;
     private const string Same = "As all text";
@@ -118,6 +151,16 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _ownGraph;
     private readonly NumericUpDown[] _backgroundEdges, _frameEdges; // left, top, right, bottom
     private readonly HashSet<Control> _minimalOnly = new(); // not shown in the Classic design
+    private readonly HashSet<Control> _windowOnly = new(); // not shown for the overlay: it can't be released, for one
+    private readonly Button _frameButton;
+    private readonly List<(CheckBox Box, Reading Flag)> _extras = new();
+    private readonly CheckBox _statusLabel;
+    private readonly TextBox _statusLabelText;
+    private readonly Label _statusLabelMove;
+    private readonly NumericUpDown _statusLabelX, _statusLabelY;
+    private readonly List<(CheckBox Box, Func<OverlaySetup, bool> Get)> _shows = new(); // the overlay's
+    private readonly ComboBox? _corner, _arrangement;
+    private readonly NumericUpDown? _offsetX, _offsetY;
     private readonly ToolTip _saveTip = new();
     private readonly ComboBox _arrow, _gear;
     private readonly NumericUpDown _gearSize, _arrowWidth, _arrowHeight, _outline, _border, _warmFrom, _hotAbove;
@@ -132,7 +175,7 @@ internal sealed class AppearanceForm : Form
         _font = new Font("Segoe UI", 12f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         _bold = new Font("Segoe UI", 12f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
 
-        Text = "MiniMon appearance";
+        Text = host.Title;
         AutoScaleMode = AutoScaleMode.None;
         Font = _font;
         BackColor = Back;
@@ -155,18 +198,20 @@ internal sealed class AppearanceForm : Form
             IntegralHeight = false,
             Bounds = new Rectangle(S(12), S(12), S(220), S(676)),
         };
-        foreach (var (heading, items) in Groups)
+        foreach (var (heading, items) in host.Overlay is null ? Groups : Groups.Prepend(OverlayGroup))
         {
             _list.Items.Add(new Row(heading, "", null));
-            foreach (var (what, name) in items)
+            foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear)))
                 _list.Items.Add(new Row(heading, name, what));
         }
         _list.DrawItem += DrawRow;
         _list.SelectedIndexChanged += (_, _) =>
         {
-            // A heading isn't something to color: on to what's below it.
-            if (_list.SelectedItem is Row { IsHeading: true })
-                _list.SelectedIndex++;
+            // A heading that isn't a part of the PC has nothing to change: on to what's next, the way it was going.
+            int from = _lastSelected;
+            _lastSelected = _list.SelectedIndex;
+            if (_list.SelectedItem is Row { CanSelect: false })
+                _list.SelectedIndex = _list.SelectedIndex == from - 1 && _list.SelectedIndex > 0 ? _list.SelectedIndex - 1 : _list.SelectedIndex + 1;
             else
                 ShowSelected();
         };
@@ -213,13 +258,23 @@ internal sealed class AppearanceForm : Form
         _boldText.CheckedChanged += (_, _) => Change(() => _look.Text = _look.Text with { Bold = _boldText.Checked });
         _shadow = Put(Check("Shadow"), x + S(200), y, S(96), S(22));
         _shadow.CheckedChanged += (_, _) => Change(() => _look.Shadow = _shadow.Checked);
-        _autoColors = Put(Check("Automatic colors for all values"), x, y + S(76), w, S(22));
+        _autoColors = Put(Check("Automatic colors for all values"), x, y + S(104), w, S(22));
         _autoColors.CheckedChanged += (_, _) => Change(() => _look.AutoColors = _autoColors.Checked);
-        Put(new Label { Text = "Low, medium or high by the value (see Automatic colors). Off: each value keeps one color.", ForeColor = Text2 }, x, y + S(100), w, S(34));
+        Put(new Label { Text = "Low, medium or high by the value (see Automatic colors). Off: each value keeps one color.", ForeColor = Text2 }, x, y + S(128), w, S(34));
+
+        // How close the texts are to each other: not through Change either, for the same reason as below.
+        _spacing = Put(new PercentSlider(scale, _font, "Spacing", Look.MaxSpacing) { BackColor = Back, Standard = 100 }, x - S(8), y + S(34), w + S(8), S(28));
+        _spacing.Changed += percent =>
+        {
+            _look.Spacing = percent;
+            _host.ShowLook();
+            ShowSaveState();
+        };
+        _saveTip.SetToolTip(_spacing, "How close the values are to each other. 100% is the standard.");
 
         // See-through (the minimal design only): not through Change, which would fill in all the
         // controls again on every step of a drag.
-        _textSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTextTransparency) { BackColor = Back }, x - S(8), y + S(34), w + S(8), S(28));
+        _textSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTextTransparency) { BackColor = Back }, x - S(8), y + S(62), w + S(8), S(28));
         _minimalOnly.Add(_textSlider);
         _textSlider.Changed += percent =>
         {
@@ -230,10 +285,12 @@ internal sealed class AppearanceForm : Form
         _backgroundSlider = Put(new PercentSlider(scale, _font, "Transparency", AppSettings.MaxTransparency) { BackColor = Back }, x - S(8), S(300), w + S(8), S(28));
         _minimalOnly.Add(_backgroundSlider);
         _backgroundEdges = EdgeNumbers(S(338), edges => _look.BackgroundEdges = edges);
-        _adaptive = Put(Check("Adapt text and frame to what's behind the window"), x, S(432), w, S(22));
+        _windowOnly.Add(_adaptive = Put(Check("Adapt text and outline to what's behind the window"), x, S(432), w, S(22)));
         _adaptive.CheckedChanged += (_, _) => Change(() => _look.Adaptive = _adaptive.Checked);
         _minimalOnly.Add(_adaptive);
-        _minimalOnly.Add(Put(new Label { Text = "Lighter or darker, so it stays readable when the background is see-through.", ForeColor = Text2 }, x, S(456), w, S(34)));
+        var adaptInfo = Put(new Label { Text = "Lighter or darker, so it stays readable when the background is see-through.", ForeColor = Text2 }, x, S(456), w, S(34));
+        _minimalOnly.Add(adaptInfo);
+        _windowOnly.Add(adaptInfo);
         _backgroundSlider.Changed += percent =>
         {
             _host.SetTransparency(percent, _host.Transparency.Text);
@@ -279,18 +336,25 @@ internal sealed class AppearanceForm : Form
         _ownBold.Items.AddRange(new object[] { Same, "Regular", "Bold" });
         _ownBold.SelectedIndexChanged += (_, _) => ChangeText(t => t with { Bold = _ownBold.SelectedIndex switch { 1 => false, 2 => true, _ => null } });
         _ownItalic = Put(Check("Italic"), x + S(240), y, S(60), S(24));
-        _ownItalic.CheckedChanged += (_, _) => ChangeText(t => t with { Italic = _ownItalic.Checked == Look.IsItalic(Selected) ? null : _ownItalic.Checked });
+        _ownItalic.CheckedChanged += (_, _) => ChangeText(t => t with { Italic = _ownItalic.Checked == (SelectedPart is null && Look.IsItalic(Selected)) ? null : _ownItalic.Checked });
         Caption("Size", y += S(29), "%");
         _ownSize = Put(Number(TextLook.MinSize, TextLook.MaxSize), x + S(100), y, S(56), S(24));
         _ownSize.Increment = 5;
         _ownSize.ValueChanged += (_, _) => ChangeText(t => t with { Size = (int)_ownSize.Value });
         var resetText = Put(new Button { Text = "Reset" }, x + S(240), y - S(1), S(60), S(26));
-        resetText.Click += (_, _) => Change(() => _look.ResetText(Selected));
-        _saveTip.SetToolTip(resetText, "Back to the standard look for this text: color, font, frame and the rest");
+        resetText.Click += (_, _) => Change(() =>
+        {
+            if (SelectedPart is Part part)
+                _look.ResetPart(part);
+            else
+                _look.ResetText(Selected);
+        });
+        _saveTip.SetToolTip(resetText, "Back to the standard look for this: color, font, frame and the rest");
         Caption("Outline", y += S(29));
-        var frame = Put(new Button { Text = "Frame…" }, x + S(240), y - S(1), S(60), S(26));
-        frame.Click += (_, _) => ShowFrame();
+        _frameButton = Put(new Button { Text = "Frame…" }, x + S(240), y - S(1), S(60), S(26));
+        _frameButton.Click += (_, _) => ShowFrame();
         _ownOutline = Put(Combo(), x + S(100), y, S(130), S(24));
+        _ownOutline.MaxDropDownItems = Look.MaxOutline + 2;
         _ownOutline.Items.AddRange(Enumerable.Range(1, Look.MaxOutline).Select(n => (object)$"{n} px").Prepend("None").Prepend(Same).ToArray());
         _ownOutline.SelectedIndexChanged += (_, _) => ChangeText(t => t with { OutlineWidth = _ownOutline.SelectedIndex > 0 ? _ownOutline.SelectedIndex - 1 : null });
         // A value's graph, and both as modules (see ShowSelected).
@@ -303,6 +367,25 @@ internal sealed class AppearanceForm : Form
         _ownGraph.Items.Add("As all graphs");
         _ownGraph.Items.AddRange(GraphPainter.Names); // as GraphStyle
         _ownGraph.SelectedIndexChanged += (_, _) => Change(() => _look.SetGraphStyle(Selected, _ownGraph.SelectedIndex > 0 ? (GraphStyle)(_ownGraph.SelectedIndex - 1) : null));
+        // The word that goes with all four status messages, where a value has its format and its graph.
+        _statusLabel = Put(Check("Text beside"), x, y - S(29), S(98), S(24));
+        _statusLabel.CheckedChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { On = _statusLabel.Checked });
+        _statusLabelText = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = StatusLabel.MaxLength }, x + S(100), y - S(29), w - S(100), S(24));
+        _statusLabelText.TextChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+            _look.StatusLabel = _look.StatusLabel with { Text = _statusLabelText.Text };
+            _host.ShowLook();
+            ShowSaveState();
+        };
+        _statusLabelText.Leave += (_, _) => ShowSelected(); // emptied, it has its standard text back
+        _statusLabelMove = Put(new Label { Text = "Move it right and down, px", TextAlign = ContentAlignment.MiddleLeft }, x, y, S(176), S(24));
+        _statusLabelX = Put(Number(-StatusLabel.MaxMove, StatusLabel.MaxMove), x + S(180), y, S(56), S(24));
+        _statusLabelX.ValueChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { X = (int)_statusLabelX.Value });
+        _statusLabelY = Put(Number(-StatusLabel.MaxMove, StatusLabel.MaxMove), x + S(244), y, S(56), S(24));
+        _statusLabelY.ValueChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { Y = (int)_statusLabelY.Value });
+        _saveTip.SetToolTip(_statusLabel, "A word beside the status message, the same for all four messages. Below 0 moves it left and up.");
         _release = Put(Check("Release"), x, y += S(30), S(150), S(22));
         _release.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Selected)!.Value, _release.Checked));
         _releaseInfo = Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + S(150), y + S(4), S(14), S(14)); // right after the text, see ShowSelected
@@ -398,13 +481,15 @@ internal sealed class AppearanceForm : Form
         _graphFit.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Fit = _graphFit.Checked });
         int releaseWidth = S(20) + TextRenderer.MeasureText("Release all graphs", _font).Width;
         _releaseGraphs = Put(Check("Release all graphs"), x, y += S(25), releaseWidth, S(22));
-        Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + releaseWidth + S(2), y + S(4), S(14), S(14));
+        _windowOnly.Add(_releaseGraphs);
+        _windowOnly.Add(Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + releaseWidth + S(2), y + S(4), S(14), S(14)));
         _releaseGraphs.CheckedChanged += (_, _) => Change(() =>
         {
             foreach (var id in ShownGraphs)
                 _look.Release(id, _releaseGraphs.Checked);
         });
         _graphNames = Put(Check("Names when released"), x + S(150), y, S(150), S(22));
+        _windowOnly.Add(_graphNames);
         _graphNames.CheckedChanged += (_, _) => ChangeGraphs(l => l with { Names = _graphNames.Checked });
         _graphReadings = Put(new Button { Text = "Choose readings…" }, x + S(100), y + S(28), w - S(100), S(27));
         _graphReadings.Click += (_, _) => ChooseGraphs();
@@ -458,6 +543,63 @@ internal sealed class AppearanceForm : Form
             _look.HotAbove = (int)_hotAbove.Value;
             _look.WarmFrom = Math.Min(_look.WarmFrom, _look.HotAbove);
         });
+        if (host.Overlay is { } overlay)
+        {
+            _making = Page.Shows;
+            void Shows(string text, int column, int row, Func<OverlaySetup, bool> get, Action<OverlaySetup, bool> set)
+            {
+                var box = Put(Check(text), x + column * S(130), S(40) + row * S(24), S(column == 0 ? 128 : 176), S(22));
+                box.CheckedChanged += (_, _) => Change(() => overlay.Change(s => set(s, box.Checked)));
+                _shows.Add((box, get));
+            }
+            void Value(string text, int column, int row, Reading reading) => Shows(text, column, row,
+                s => (s.Readings & reading) != 0, (s, on) => s.Readings = on ? s.Readings | reading : s.Readings & ~reading);
+            Shows("FPS", 0, 0, s => s.Fps, (s, on) => s.Fps = on);
+            foreach (var (i, text, reading) in new[]
+            {
+                (1, "GPU temperature", Reading.GpuTemp), (2, "GPU load", Reading.GpuLoad), (3, "VRAM used", Reading.GpuMemory), (4, "VRAM free", Reading.GpuFree),
+                (5, "RAM temperature", Reading.RamTemp), (6, "RAM used", Reading.RamMemory), (7, "RAM free", Reading.RamFree),
+                (8, "CPU temperature", Reading.CpuTemp), (9, "CPU load", Reading.CpuLoad),
+            })
+                Value(text, 0, i, reading);
+            Shows("Top temperatures", 0, 10, s => s.Peaks, (s, on) => s.Peaks = on);
+            Shows("Status message", 0, 11, s => s.Status, (s, on) => s.Status = on);
+            for (int i = 0; i < Extras.All.Length; i++)
+                Value(Extras.All[i].Name, 1, i, Extras.All[i].Flag);
+
+            _making = Page.Place;
+            y = S(40);
+            Caption("Corner", y);
+            _corner = Put(Combo(), x + S(100), y, w - S(100), S(24));
+            _corner.Items.AddRange(OverlaySetup.Corners.Select(c => (object)c.Name).ToArray());
+            _corner.SelectedIndexChanged += (_, _) => Change(() => overlay.Corner = OverlaySetup.Corners[_corner.SelectedIndex].Corner);
+            Caption("From the side", y += S(34), "px");
+            _offsetX = Put(Number(0, OverlaySetup.MaxOffset), x + S(100), y, S(56), S(24));
+            _offsetX.ValueChanged += (_, _) => Change(() => overlay.X = (int)_offsetX.Value);
+            Caption("Up or down", y += S(34), "px");
+            _offsetY = Put(Number(0, OverlaySetup.MaxOffset), x + S(100), y, S(56), S(24));
+            _offsetY.ValueChanged += (_, _) => Change(() => overlay.Y = (int)_offsetY.Value);
+            Caption("Arranged as", y += S(34));
+            _arrangement = Put(Combo(), x + S(100), y, w - S(100), S(24));
+            _arrangement.Items.AddRange(OverlaySetup.Arrangements.Select(a => (object)a.Name).ToArray());
+            _arrangement.SelectedIndexChanged += (_, _) => Change(() => overlay.Arrangement = OverlaySetup.Arrangements[_arrangement.SelectedIndex].Way);
+            Put(new Label { Text = "Its size is under All text → Font. For boxes of your own, see Window → Frame setup.\n\nThe overlay is on the screen while this window is open, so you can see what you change.", ForeColor = Text2 }, x, y + S(40), w, S(90));
+        }
+        _making = Page.Extras;
+        for (int i = 0; i < Extras.All.Length; i++)
+        {
+            var extra = Extras.All[i];
+            var box = Put(Check(extra.Name), x, S(44) + i * S(26), w, S(22));
+            box.CheckedChanged += (_, _) =>
+            {
+                if (_updating)
+                    return;
+                host.Extra = box.Checked ? host.Extra | extra.Flag : host.Extra & ~extra.Flag;
+                FillIn();
+            };
+            _extras.Add((box, extra.Flag));
+        }
+        Put(new Label { Text = "Check the ones to show. Each has its own color, font and graph in the list to the left. The CPU's, 1% low and frame time need MiniMon to run as administrator.", ForeColor = Text2 }, x, S(50) + Extras.All.Length * S(26), w, S(70));
         _making = Page.None;
 
         y = S(590);
@@ -495,7 +637,7 @@ internal sealed class AppearanceForm : Form
         reset.Click += (_, _) => Change(() =>
         {
             _look.Reset();
-            _host.SetTransparency(0, 0);
+            _host.SetTransparency(host.Overlay is null ? 0 : OverlaySetup.StandardTransparency, 0);
         });
         _save = Put(new Button { Text = "Save" }, x + S(182), y - S(1), S(56), S(27));
         _save.Click += (_, _) => Save();
@@ -561,7 +703,7 @@ internal sealed class AppearanceForm : Form
 
     /// <summary>The graphs of the chosen values that are shown, as modules.</summary>
     private IEnumerable<ModuleId> ShownGraphs => Enum.GetValues<LookColor>()
-        .Where(what => Look.IsReading(what) && (_look.Graphs.Readings & GraphLook.ReadingOf(what)) != 0 && _host.IsShown(Enum.Parse<GridItem>(what.ToString())))
+        .Where(what => Modules.GraphOf(what) is not null && (_look.Graphs.Readings & GraphLook.ReadingOf(what)) != 0 && _host.IsShown(Enum.Parse<GridItem>(what.ToString())))
         .Select(what => Modules.GraphOf(what)!.Value).Distinct();
 
     private ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Field, ForeColor = Text1, MaxDropDownItems = 16 };
@@ -591,7 +733,12 @@ internal sealed class AppearanceForm : Form
 
     // ---- the list --------------------------------------------------------------------------
 
-    private LookColor Selected => (_list.SelectedItem as Row)?.What ?? LookColor.GpuTemp;
+    private int _lastSelected;
+
+    /// <summary>What's selected; the first of its texts if it's a whole part of the PC.</summary>
+    private LookColor Selected => (_list.SelectedItem as Row)?.What ?? (SelectedPart is Part part ? Look.TextsOf(part)[0] : LookColor.GpuTemp);
+
+    private Part? SelectedPart => (_list.SelectedItem as Row)?.Part;
 
     private void DrawRow(object? sender, DrawItemEventArgs e)
     {
@@ -599,12 +746,12 @@ internal sealed class AppearanceForm : Form
             return;
         var row = (Row)_list.Items[e.Index];
         var g = e.Graphics;
-        bool selected = (e.State & DrawItemState.Selected) != 0 && !row.IsHeading;
+        bool selected = (e.State & DrawItemState.Selected) != 0 && row.CanSelect;
         using (var back = new SolidBrush(selected ? Color.FromArgb(0x42, 0x42, 0x47) : Field))
             g.FillRectangle(back, e.Bounds);
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
         var area = Rectangle.FromLTRB(e.Bounds.Left + S(row.IsHeading ? 8 : 20), e.Bounds.Top, e.Bounds.Right - S(60), e.Bounds.Bottom);
-        TextRenderer.DrawText(g, row.IsHeading ? row.Heading : row.Name, row.IsHeading ? _bold : _font, area, row.IsHeading ? Text2 : Text1, flags | TextFormatFlags.Left);
+        TextRenderer.DrawText(g, row.IsHeading ? row.Heading : row.Name, row.IsHeading ? _bold : _font, area, !row.CanSelect ? Text2 : Text1, flags | TextFormatFlags.Left);
         if (row.What is not LookColor what)
             return;
 
@@ -628,8 +775,10 @@ internal sealed class AppearanceForm : Form
         if (_list.SelectedItem is not Row row)
             return;
         var what = Selected;
-        bool colored = row.What is not null;
-        var page = !colored ? Page.Font : what switch
+        var part = row.Part; // everything about one part of the PC, as if it were one text
+        bool colored = row.What is not null || part is not null;
+        bool window = _host.Overlay is null;
+        var page = !colored ? row.IsExtras ? Page.Extras : row.Name switch { ShowsRow => Page.Shows, PlaceRow => Page.Place, _ => Page.Font } : what switch
         {
             _ when Look.IsText(what) => Page.Text,
             LookColor.Outline => Page.Outline,
@@ -643,10 +792,10 @@ internal sealed class AppearanceForm : Form
             _ => Page.None,
         };
         foreach (var (control, on) in _pages)
-            control.Visible = on == page && (_host.Minimal || !_minimalOnly.Contains(control));
+            control.Visible = on == page && (_host.Minimal || !_minimalOnly.Contains(control)) && (window || !_windowOnly.Contains(control));
         _picker.Visible = _hex.Visible = colored;
-        bool reading = Look.IsReading(what), text = colored && Look.IsText(what);
-        bool grid = colored && what == LookColor.GridLine, name = colored && Look.IsName(what);
+        bool reading = Look.IsReading(what) && part is null, text = colored && Look.IsText(what);
+        bool grid = colored && what == LookColor.GridLine, name = colored && Look.IsName(what) && part is null;
         bool graphs = colored && what == LookColor.GraphCool;
         _pickingOutline &= text || grid || graphs;
         _pickText.Visible = _pickOutline.Visible = text || grid || graphs;
@@ -655,26 +804,35 @@ internal sealed class AppearanceForm : Form
         _pickText.BackColor = _pickingOutline ? Field : Accent;
         _pickOutline.BackColor = _pickingOutline ? Accent : Field;
         _hardware.Visible = _shortName.Visible = _ownName.Visible = name;
-        _release.Visible = text;
-        var formats = text ? ValueFormat.Examples(what) : Array.Empty<string>();
+        _release.Visible = text && window;
+        _frameButton.Visible = text && part is null;
+        var formats = text && part is null ? ValueFormat.Examples(what) : Array.Empty<string>();
         _formatCaption.Visible = _format.Visible = formats.Length > 0;
-        _ownGraphCaption.Visible = _ownGraph.Visible = _releaseGraph.Visible = _releaseAll.Visible = text && reading;
+        _ownGraphCaption.Visible = _ownGraph.Visible = text && part is null && GraphLook.ReadingOf(what) != Reading.None;
+        bool releasable = text && reading && window && Modules.GraphOf(what) is not null;
+        _releaseGraph.Visible = _releaseAll.Visible = releasable;
         var picked = colored && _pickingOutline ? SecondColor(what) : what;
         bool ownOutline = text && _pickingOutline;
-        var own = _look.TextOf(what);
-        var shown = ownOutline ? _look.OutlineOf(what, _host.Minimal).Color : _look.InEffect(picked, _host.Minimal);
+        var own = part is Part all ? _look.PartTextOf(all) : _look.TextOf(what);
+        var shown = ownOutline ? own.OutlineColor ?? _look.OutlineOf(what, _host.Minimal).Color : _look.InEffect(picked, _host.Minimal);
         _updating = true;
         _message.Visible = colored && Look.IsStatus(what);
         if (_message.Visible)
             _message.Text = _look.Messages[what - LookColor.StatusOptimal];
-        _title.Text = Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
+        _statusLabel.Visible = _statusLabelText.Visible = _statusLabelMove.Visible = _statusLabelX.Visible = _statusLabelY.Visible = _message.Visible;
+        var label = _look.StatusLabel;
+        (_statusLabel.Checked, _statusLabelX.Value, _statusLabelY.Value) = (label.On, label.X, label.Y);
+        _statusLabelText.Enabled = _statusLabelX.Enabled = _statusLabelY.Enabled = label.On;
+        if (_statusLabelText.Text.Trim() != label.Text || !_statusLabelText.Focused)
+            _statusLabelText.Text = label.Text;
+        _title.Text = row.IsExtras ? Extras.Title : part is not null ? $"All of {row.Heading}" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
         _picker.Color = shown ?? _look.PaletteFor(_host.Minimal).Cool;
         _hex.Text = shown is Color color ? Look.ToHex(color) : "";
         if (text)
         {
             _ownFont.SelectedIndex = own.Font is null ? 0 : Math.Max(0, _ownFont.Items.IndexOf(own.Font));
             _ownBold.SelectedIndex = own.Bold switch { false => 1, true => 2, _ => 0 };
-            _ownItalic.Checked = own.Italic ?? Look.IsItalic(what);
+            _ownItalic.Checked = own.Italic ?? (part is null && Look.IsItalic(what));
             _ownSize.Value = own.Size;
             _ownOutline.SelectedIndex = own.OutlineWidth + 1 ?? 0;
             if (!_format.Items.Cast<string>().SequenceEqual(formats))
@@ -684,14 +842,15 @@ internal sealed class AppearanceForm : Form
             }
             if (formats.Length > 0)
                 _format.SelectedIndex = Math.Min(_look.FormatOf(what), formats.Length - 1);
-            _release.Text = name ? $"Release all of {row.Heading}" : reading ? "Release the number" : "Release";
+            _release.Text = Modules.Of(what) == ModuleId.Extra ? "Release all extra values" : name || part is not null ? $"Release all of {row.Heading}" : reading ? "Release the number" : "Release";
             _release.Checked = _look.IsReleased(Modules.Of(what)!.Value);
             // The explanation right after its text.
             _release.Width = S(20) + TextRenderer.MeasureText(_release.Text, _release.Font).Width;
             _releaseInfo.Left = _release.Right + S(2);
-            if (reading)
-            {
+            if (_ownGraph.Visible)
                 _ownGraph.SelectedIndex = _look.OwnGraphStyle(what) is GraphStyle style ? (int)style + 1 : 0;
+            if (releasable)
+            {
                 _releaseGraph.Checked = _look.IsReleased(Modules.GraphOf(what)!.Value);
                 _releaseAll.Text = $"Release all of {row.Heading}";
                 _releaseAll.Checked = _look.IsReleased(Modules.Of(Modules.ComponentOf(what))!.Value);
@@ -711,7 +870,7 @@ internal sealed class AppearanceForm : Form
         // The frame window shows the frame of what's selected, if that's a text.
         if (_frameWindow is not null)
         {
-            if (text)
+            if (text && part is null)
                 _frameWindow.Show(what, FrameTitle(what), _look.FrameOf(what), FrameColor);
             else
                 _frameWindow.Close();
@@ -720,13 +879,14 @@ internal sealed class AppearanceForm : Form
         if (_auto.Visible)
             ShowAuto(what);
         _default.Text = ownOutline ? "Same as all text" : "Use default color";
-        _default.Visible = colored && (ownOutline ? own.OutlineColor : _look[picked]) is not null && !_auto.Visible;
-        _hint.Text = ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
+        _default.Visible = colored && (ownOutline ? own.OutlineColor : part is Part whole ? Look.TextsOf(whole).Select(t => _look[t]).FirstOrDefault(c => c is not null) : _look[picked]) is not null && !_auto.Visible;
+        _hint.Text = part is not null ? $"For everything about {(part == Part.Network ? "the network" : $"the {row.Heading}")}, also its extra values. What a text has of its own comes first."
+            : ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
             : what is LookColor.Low or LookColor.Medium or LookColor.High ? "Used by every value that's set to automatic."
             : what == LookColor.Outline ? "Picking a color turns the outline on."
             : what == LookColor.Arrow ? "The arrow that opens the process list."
             : what == LookColor.Gear ? "The Settings button, in the Minimal design. Without it, right-click MiniMon for the settings."
-            : what == LookColor.Border ? "Picking a color turns the frame on." : "";
+            : what == LookColor.Border ? "Picking a color turns the outline on." : "";
         _hint.Visible = _hint.Text.Length > 0 && colored && !_message.Visible && !grid && !graphs && !name && !_auto.Visible;
         _updating = false;
         _list.Invalidate();
@@ -772,7 +932,22 @@ internal sealed class AppearanceForm : Form
     {
         var what = Selected;
         bool grid = what == LookColor.GridLine;
-        if (_pickingOutline && Look.IsText(what))
+        if (SelectedPart is Part part)
+        {
+            if (_pickingOutline)
+            {
+                var all = _look.PartTextOf(part) with { OutlineColor = color };
+                if (color is not null && (all.OutlineWidth ?? _look.OutlineWidth) == 0)
+                    all = all with { OutlineWidth = 1 };
+                _look.SetPartText(part, all);
+            }
+            else
+            {
+                foreach (var text in Look.TextsOf(part))
+                    _look[text] = color;
+            }
+        }
+        else if (_pickingOutline && Look.IsText(what))
         {
             var own = _look.TextOf(what) with { OutlineColor = color };
             if (color is not null && _look.OutlineOf(what, _host.Minimal).Width == 0)
@@ -814,8 +989,14 @@ internal sealed class AppearanceForm : Form
         ShowSelected();
     }
 
-    /// <summary>Changes something about the selected text only.</summary>
-    private void ChangeText(Func<TextLook, TextLook> change) => Change(() => _look.SetText(Selected, change(_look.TextOf(Selected))));
+    /// <summary>Changes something about the selected text only, or about all texts of the selected part.</summary>
+    private void ChangeText(Func<TextLook, TextLook> change) => Change(() =>
+    {
+        if (SelectedPart is Part part)
+            _look.SetPartText(part, change(_look.PartTextOf(part)));
+        else
+            _look.SetText(Selected, change(_look.TextOf(Selected)));
+    });
 
     private void ChangeName(Func<NameLook, NameLook> change) => Change(() => _look.SetName(Selected, change(_look.NameOf(Selected))));
 
@@ -835,9 +1016,11 @@ internal sealed class AppearanceForm : Form
         {
             (Reading.GpuTemp, "GPU temperature"), (Reading.GpuLoad, "GPU load"), (Reading.GpuMemory, "VRAM used"), (Reading.GpuFree, "VRAM free (shows used)"),
             (Reading.RamTemp, "RAM temperature"), (Reading.RamMemory, "RAM used"), (Reading.RamFree, "RAM free (shows used)"),
-            (Reading.CpuTemp, "CPU temperature"), (Reading.CpuLoad, "CPU load"),
-        })
+            (Reading.CpuTemp, "CPU temperature"), (Reading.CpuLoad, "CPU load"), (Reading.Fps, "FPS"),
+        }.Concat(Extras.All.Select(e => (e.Flag, e.Name))))
         {
+            if (reading is Reading.RamTemp or Reading.CpuTemp or Reading.Fps or Reading.GpuHotSpot)
+                menu.Items.Add(new ToolStripSeparator());
             var item = new ToolStripMenuItem(text) { Checked = (_look.Graphs.Readings & reading) != 0 };
             item.Click += (_, _) =>
             {
@@ -869,6 +1052,7 @@ internal sealed class AppearanceForm : Form
                 _look.Grid.Use(FrameSetup.Presets[0].Boxes);
             else
                 _look.Grid.On = true;
+            _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown));
         });
         if (mine)
             EditBoxes();
@@ -916,7 +1100,7 @@ internal sealed class AppearanceForm : Form
     /// <summary>Makes MiniMon look like a profile from now on.</summary>
     private void Use(string name)
     {
-        try { _host.Apply(Profiles.Load(name)); }
+        try { _host.Apply(_host.Profiles.Load(name)); }
         catch (IOException) { FillProfiles(); return; } // deleted meanwhile
         _host.UseProfile(name);
         ProfileChanged();
@@ -935,11 +1119,11 @@ internal sealed class AppearanceForm : Form
     {
         if (NameDialog.Ask(this, SelectedProfile ?? "", _scale) is not string name)
             return;
-        if (Profiles.Exists(name) && MessageBox.Show(this, $"Replace the profile \"{name}\"?", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (_host.Profiles.Exists(name) && MessageBox.Show(this, $"Replace the profile \"{name}\"?", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         try
         {
-            Profiles.Save(name, _host.CaptureProfile());
+            _host.Profiles.Save(name, _host.CaptureProfile());
             _host.UseProfile(name);
             ProfileChanged();
         }
@@ -986,11 +1170,11 @@ internal sealed class AppearanceForm : Form
             {
                 if (new FileInfo(file).Length > 1_000_000)
                     throw new FormatException("The file is too large to be a profile.");
-                string profile = Profiles.FromFile(File.ReadAllText(file));
+                string profile = _host.Profiles.FromFile(File.ReadAllText(file));
                 string name = Profiles.CleanName(Path.GetFileNameWithoutExtension(file)), free = name;
-                for (int n = 2; Profiles.Exists(free); n++)
+                for (int n = 2; _host.Profiles.Exists(free); n++)
                     free = $"{name} ({n})";
-                Profiles.Save(free, profile);
+                _host.Profiles.Save(free, profile);
                 last = free;
             }
             catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
@@ -1010,9 +1194,9 @@ internal sealed class AppearanceForm : Form
             return;
         if (MessageBox.Show(this, $"Delete the profile \"{name}\"?", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
-        try { Profiles.Delete(name); }
+        try { _host.Profiles.Delete(name); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it stays in the list */ }
-        if (!Profiles.Exists(name))
+        if (!_host.Profiles.Exists(name))
             _host.UseProfile(null);
         FillProfiles();
     }
@@ -1023,7 +1207,7 @@ internal sealed class AppearanceForm : Form
         _updating = true;
         _profile.Items.Clear();
         _profile.Items.Add("No profile");
-        _profile.Items.AddRange(Profiles.Names().Cast<object>().ToArray());
+        _profile.Items.AddRange(_host.Profiles.Names().Cast<object>().ToArray());
         _profile.SelectedIndex = _host.Profile is string used ? Math.Max(0, _profile.Items.IndexOf(used)) : 0;
         _updating = before;
     }
@@ -1061,7 +1245,7 @@ internal sealed class AppearanceForm : Form
         // Closed by the user, or with MiniMon itself; not when Windows shuts down.
         if (e.CloseReason is CloseReason.UserClosing or CloseReason.FormOwnerClosing && !e.Cancel && HasChanges)
         {
-            switch (MessageBox.Show(this, "Save the changes to MiniMon's appearance?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
+            switch (MessageBox.Show(this, $"Save the changes to {(_host.Overlay is null ? "MiniMon's appearance" : "the overlay")}?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
             {
                 case DialogResult.Yes: Save(); break;
                 case DialogResult.No: Discard(); break;
@@ -1093,8 +1277,11 @@ internal sealed class AppearanceForm : Form
     public void FillIn()
     {
         _updating = true;
+        foreach (var (box, flag) in _extras)
+            box.Checked = (_host.Extra & flag) != 0;
         _fontName.SelectedItem = _look.Text.Font;
         _textSize.Value = _look.TextSize;
+        _spacing.Value = _look.Spacing;
         _boldText.Checked = _look.Text.Bold;
         _shadow.Checked = _look.Shadow;
         _arrow.SelectedIndex = (int)_look.Arrow.Type;
@@ -1137,6 +1324,15 @@ internal sealed class AppearanceForm : Form
         else
             _boxes?.Close();
         (_backgroundSlider.Value, _textSlider.Value) = _host.Transparency;
+        if (_host.Overlay is { } overlay)
+        {
+            foreach (var (box, get) in _shows)
+                box.Checked = get(overlay);
+            _corner!.SelectedIndex = Math.Max(0, Array.FindIndex(OverlaySetup.Corners, c => c.Corner == overlay.Corner));
+            (_offsetX!.Value, _offsetY!.Value) = (overlay.X, overlay.Y);
+            _arrangement!.SelectedIndex = Math.Max(0, Array.FindIndex(OverlaySetup.Arrangements, a => a.Way == overlay.Arrangement));
+            _arrangement.Enabled = !_look.Grid.On;
+        }
         _minimalBox.Checked = _host.Minimal;
         _classicBox.Checked = !_host.Minimal;
         _warmFrom.Value = _look.WarmFrom;

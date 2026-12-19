@@ -97,6 +97,43 @@ internal sealed class NvmlGpu : IDisposable
         return new NvmlSample(temperature, load, used, total);
     }
 
+    /// <summary>W used and allowed, MHz now and at most (of the GPU and its memory), and the fan in percent.</summary>
+    public ExtraReadings ReadExtras(Reading wanted)
+    {
+        if (!_open)
+            return default;
+        float? power = null, limit = null, clock = null, clockMax = null, memClock = null, memClockMax = null, fan = null;
+        try
+        {
+            if ((wanted & Reading.GpuPower) != 0)
+            {
+                if (nvmlDeviceGetPowerUsage(_device, out uint mw) == NVML_SUCCESS)
+                    power = mw / 1000f;
+                if (nvmlDeviceGetEnforcedPowerLimit(_device, out uint most) == NVML_SUCCESS)
+                    limit = most / 1000f;
+            }
+            if ((wanted & Reading.GpuClock) != 0)
+                (clock, clockMax) = Clock(0);
+            if ((wanted & Reading.GpuMemClock) != 0)
+                (memClock, memClockMax) = Clock(2);
+            if ((wanted & Reading.GpuFan) != 0 && nvmlDeviceGetFanSpeed(_device, out uint speed) == NVML_SUCCESS)
+                fan = speed;
+        }
+        catch
+        {
+            // As above.
+        }
+        return new ExtraReadings
+        {
+            GpuPower = power, GpuPowerLimit = limit, GpuClock = clock, GpuClockMax = clockMax,
+            GpuMemClock = memClock, GpuMemClockMax = memClockMax, GpuFan = fan,
+        };
+    }
+
+    private (float? Now, float? Most) Clock(int type) => (
+        nvmlDeviceGetClockInfo(_device, type, out uint now) == NVML_SUCCESS ? now : null,
+        nvmlDeviceGetMaxClockInfo(_device, type, out uint most) == NVML_SUCCESS ? most : null);
+
     public void Dispose()
     {
         if (!_open)
@@ -147,4 +184,19 @@ internal sealed class NvmlGpu : IDisposable
 
     [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int nvmlDeviceGetMemoryInfo(IntPtr device, out NvmlMemory memory);
+
+    [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetPowerUsage(IntPtr device, out uint milliwatts);
+
+    [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr device, out uint milliwatts);
+
+    [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetClockInfo(IntPtr device, int type, out uint mhz);
+
+    [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetMaxClockInfo(IntPtr device, int type, out uint mhz);
+
+    [DllImport(Nvml), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int nvmlDeviceGetFanSpeed(IntPtr device, out uint percent);
 }

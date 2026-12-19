@@ -191,7 +191,25 @@ for (int i = 0; i < reads; i++)
         Thread.Sleep(2000);
 }
 proc.Refresh();
-Console.WriteLine($"CPU time for {reads} reads: {(proc.TotalProcessorTime - cpuBefore).TotalMilliseconds:0} ms");
+var cpuForReads = (proc.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+
+// Extra nerdy monitoring: every value, and what reading them costs on top.
+Console.WriteLine();
+Console.WriteLine($"== {Extras.Title} ==");
+reader.WantedExtras = Reading.Extra;
+for (int i = 0; i < 5; i++)
+{
+    proc.Refresh();
+    var cpu0 = proc.TotalProcessorTime;
+    sw.Restart();
+    var extra = reader.Read().Extra;
+    long ms = sw.ElapsedMilliseconds;
+    proc.Refresh();
+    Console.WriteLine($"Read {i + 1}: {ms,4} ms ({(proc.TotalProcessorTime - cpu0).TotalMilliseconds:0} ms CPU)  " +
+        string.Join("  ", Extras.All.Where(e => e.Read is not null).Select(e => $"{e.What} {(e.Read!(extra) is float v ? e.Value(v) : "--")}")));
+    Thread.Sleep(2000);
+}
+Console.WriteLine($"CPU time for {reads} reads: {cpuForReads:0} ms");
 return 0;
 
 static int ForegroundPid()

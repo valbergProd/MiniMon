@@ -12,6 +12,8 @@ internal enum ModuleId
     Top, Fps, Status,
     // one value's graph
     GraphGpuTemp, GraphGpuLoad, GraphGpuMemory, GraphRamTemp, GraphRamMemory, GraphCpuTemp, GraphCpuLoad,
+    // all of "Extra nerdy monitoring"
+    Extra,
 }
 
 /// <summary>Where a module is, from MiniMon's own top left corner, and its size; px.</summary>
@@ -39,7 +41,7 @@ internal static class Modules
 {
     public static bool IsComponent(ModuleId id) => id <= ModuleId.Cpu;
 
-    public static bool IsGraph(ModuleId id) => id >= ModuleId.GraphGpuTemp;
+    public static bool IsGraph(ModuleId id) => id is >= ModuleId.GraphGpuTemp and <= ModuleId.GraphCpuLoad;
 
     /// <summary>The module for something in Settings → Appearance, if it can be released.</summary>
     public static ModuleId? Of(LookColor what) => what switch
@@ -59,6 +61,7 @@ internal static class Modules
         LookColor.TopTemp => ModuleId.Top,
         LookColor.Fps => ModuleId.Fps,
         >= LookColor.StatusOptimal and <= LookColor.StatusWarning => ModuleId.Status,
+        >= LookColor.GpuHotSpot => ModuleId.Extra,
         _ => null,
     };
 
@@ -92,6 +95,7 @@ internal static class Modules
     {
         <= LookColor.GpuFree => LookColor.GpuLabel,
         <= LookColor.RamFree => LookColor.RamLabel,
+        >= LookColor.GpuHotSpot and <= LookColor.GpuFan => LookColor.GpuLabel,
         _ => LookColor.CpuLabel,
     };
 
@@ -104,6 +108,8 @@ internal static class Modules
         LookColor.RamTemp => "RAM temperature",
         LookColor.RamMemory or LookColor.RamFree => "RAM used",
         LookColor.CpuTemp => "CPU temperature",
+        LookColor.Fps => "FPS",
+        _ when Extras.Of(value) is Extra extra => extra.Name,
         _ => "CPU load",
     };
 
@@ -125,6 +131,7 @@ internal static class Modules
         ModuleId.Top => "Top temperatures",
         ModuleId.Fps => "FPS",
         ModuleId.Status => "Status message",
+        ModuleId.Extra => Extras.Title,
         _ => $"{NameOf(ValueOf(id))} graph",
     };
 
@@ -146,6 +153,7 @@ internal static class Modules
         ModuleId.Top => new[] { GridItem.GpuName, GridItem.GpuTop, GridItem.RamName, GridItem.RamTop, GridItem.CpuName, GridItem.CpuTop },
         ModuleId.Fps => new[] { GridItem.Fps },
         ModuleId.Status => new[] { GridItem.Status },
+        ModuleId.Extra => Extras.All.Select(e => e.Box).ToArray(),
         _ => Array.Empty<GridItem>(),
     };
 
@@ -163,6 +171,11 @@ internal static class Modules
     {
         if (id == ModuleId.Top)
             return new[] { "GpuName|GpuTop/RamName|RamTop/CpuName|CpuTop", "GpuName|RamName|CpuName/GpuTop|RamTop|CpuTop" };
+        if (id == ModuleId.Extra)
+        {
+            var extras = Shown(id).Where(isShown).ToList();
+            return new[] { 1, 2, 3 }.Where(columns => extras.Count > columns).Select(columns => string.Join('/', extras.Chunk(columns).Select(row => string.Join('|', row))));
+        }
         // A name, and the values; the top temperature goes with the temperature.
         var shown = Shown(id).Where(isShown).ToList();
         if (shown.Count < 2)

@@ -41,7 +41,7 @@ internal sealed partial class MainForm
     {
         if (_log is not null)
             return;
-        try { _log = new ReadingsLog(LogFolder); }
+        try { _log = new ReadingsLog(LogFolder, _settings.Nerdy); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             MessageBox.Show(this, $"Couldn't start a log file in {LogFolder}: {e.Message}", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning);

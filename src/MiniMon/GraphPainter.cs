@@ -96,9 +96,9 @@ internal static class GraphPainter
 
         public Sheet(Graphics g, Rectangle area, GraphLook look, GraphHistory history, LookColor what, GraphColors colors, bool behind)
         {
-            (_g, _area, _look, _history, _what, _colors) = (g, area, look, history, what, colors);
+            (_g, _area, _look, _history, _what, _colors) = (g, area, GraphHistory.IsHeat(what) ? look : look with { Gradient = false }, history, what, colors);
             _span = look.Seconds * 1000L;
-            _end = history.Latest;
+            _end = history.LatestOf(what);
             _start = _end - _span;
             _alpha = Math.Clamp(look.Opacity * 255 / 100 / (behind ? 2 : 1), 1, 255);
             Samples = history.Since(what, look.Seconds).ToList();
@@ -279,7 +279,8 @@ internal static class GraphPainter
         }
 
         /// <summary>The value now as text, without its unit's letter: "45°", "45".</summary>
-        private string Number => _what is LookColor.GpuTemp or LookColor.RamTemp or LookColor.CpuTemp ? View.Degrees(Latest)[..^1] : $"{MathF.Round(Latest):0}";
+        private string Number => Extras.Of(_what) is { IsTemperature: true } || _what is LookColor.GpuTemp or LookColor.RamTemp or LookColor.CpuTemp
+            ? View.Degrees(Latest)[..^1] : _history.TextOf(_what, Latest).Split(' ')[0].TrimEnd('%');
 
         private void DrawNumber(float px, float x, float y, Color color)
         {

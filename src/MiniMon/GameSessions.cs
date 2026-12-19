@@ -30,6 +30,12 @@ internal sealed record GameSession
     /// <summary>The graphics driver's version, and the user's own words.</summary>
     public string Driver { get; init; } = "";
     public string Note { get; init; } = "";
+
+    /// <summary>How it went: seconds between the values, and the values (see <see cref="SessionCurve"/>). None before 1.8.</summary>
+    public int CurveStep { get; init; }
+    public string? FpsCurve { get; init; }
+    public string? GpuTempCurve { get; init; }
+    public string? CpuTempCurve { get; init; }
 }
 
 /// <summary>The recorded sessions, in %APPDATA%\MiniMon\sessions.json.</summary>
@@ -88,6 +94,7 @@ internal sealed class SessionRecorder : IDisposable
     private readonly float[] _highest = { float.NaN, float.NaN, float.NaN }; // GPU and CPU temperature, video memory
     private readonly double[] _sums = new double[2]; // GPU and CPU load
     private readonly int[] _counts = new int[2];
+    private readonly CurveRecorder _curves = new();
     private long _nextFps;
     private int _skip = 5; // seconds of frames, while the game starts
 
@@ -151,6 +158,7 @@ internal sealed class SessionRecorder : IDisposable
         Highest(2, r.VramUsedMB / 1024);
         Average(0, r.GpuLoad);
         Average(1, r.CpuLoad);
+        _curves.AddTemperatures(Elapsed, r.GpuTemp, r.CpuTemp);
     }
 
     /// <summary>The game's frame rate over the last second. Only while it's in front: behind something else it may stand still.</summary>
@@ -163,8 +171,13 @@ internal sealed class SessionRecorder : IDisposable
         if (_skip > 0)
             _skip--;
         else if (_fps.Count < 200_000)
+        {
             _fps.Add(f);
+            _curves.AddFps(Elapsed, f);
+        }
     }
+
+    private double Elapsed => (DateTime.Now - _started).TotalSeconds;
 
     /// <summary>What's been recorded.</summary>
     /// <param name="gpu">The graphics card.</param>
@@ -186,6 +199,10 @@ internal sealed class SessionRecorder : IDisposable
             GpuLoad = _counts[0] > 0 ? (float)(_sums[0] / _counts[0]) : null,
             CpuLoad = _counts[1] > 0 ? (float)(_sums[1] / _counts[1]) : null,
             Driver = GameSessions.DriverOf(gpu),
+            CurveStep = _curves.Step,
+            FpsCurve = _curves.Fps,
+            GpuTempCurve = _curves.GpuTemp,
+            CpuTempCurve = _curves.CpuTemp,
         };
     }
 

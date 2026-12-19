@@ -12,6 +12,9 @@ internal readonly record struct Readings(
     public float? VramLoad => Percent(VramUsedMB, VramTotalMB);
     public float? RamLoad => Percent(RamUsedMB, RamTotalMB);
 
+    /// <summary>The values of "Extra nerdy monitoring" that are shown somewhere.</summary>
+    public ExtraReadings Extra { get; init; }
+
     private static float? Percent(double? used, double? total) =>
         used is double u && total is double t && t > 0 ? (float)(u * 100.0 / t) : null;
 }
@@ -48,6 +51,24 @@ internal sealed class SensorReader : IDisposable
     private long _nextDimmUpdate; // Environment.TickCount64 deadline; 0 = update on the first read
     private float? _ramTemp;
     private ulong _lastIdle, _lastTotal; // GetSystemTimes from the previous read (0 = none yet)
+
+    // Extra nerdy monitoring. Asking the library for everything the card has takes far longer than NVML does.
+    private const long GpuLibraryIntervalMs = 4000, DriveIntervalMs = 10_000;
+    private const Reading FromGpuLibrary = Reading.GpuHotSpot | Reading.GpuMemTemp;
+    private Computer? _gpuComputer;
+    private IHardware? _gpuInLibrary;
+    private bool _gpuLibraryTried;
+    private long _nextGpuLibrary, _nextDrives;
+    private float? _hotSpot, _gpuMemTemp, _driveTemp;
+    private readonly NetworkSpeed _network = new();
+    private volatile int _wantedExtras;
+
+    /// <summary>Which of the extra values to read; only those shown somewhere are worth the time. Set from any thread.</summary>
+    public Reading WantedExtras
+    {
+        get => (Reading)_wantedExtras;
+        set => _wantedExtras = (int)value;
+    }
 
     /// <summary>The graphics card's name, once it's known.</summary>
     public string? GpuName => _gpuName;
@@ -204,8 +225,114 @@ internal sealed class SensorReader : IDisposable
         var (ramUsed, ramTotal) = Memory();
         return new Readings(gpuTemp, gpuLoad, vramUsed, vramTotal,
                             cpuTemp, CpuLoad(),
-                            ramUsed, ramTotal, _ramTemp);
+                            ramUsed, ramTotal, _ramTemp)
+        {
+            Extra = ReadExtras(),
+        };
     }
+
+    private ExtraReadings ReadExtras()
+    {
+        var wanted = WantedExtras & ~Extras.FromFrames;
+        if (wanted == Reading.None)
+            return default;
+        bool Want(Reading what) => (wanted & what) != 0;
+
+        long now = Environment.TickCount64;
+        ExtraReadings r = default;
+        if (_nvml is not null)
+        {
+            r = _nvml.ReadExtras(wanted);
+            if (Want(FromGpuLibrary) && now >= _nextGpuLibrary)
+            {
+                _nextGpuLibrary = now + GpuLibraryIntervalMs;
+                if (GpuInLibrary() is IHardware gpu)
+                {
+                    TryUpdate(gpu);
+                    (_hotSpot, _gpuMemTemp) = HotTemps(gpu);
+                }
+            }
+            r = r with { GpuHotSpot = _hotSpot, GpuMemTemp = _gpuMemTemp };
+        }
+        else if (_gpu is not null)
+        {
+            // Updated just now, with the rest.
+            var (hotSpot, memory) = HotTemps(_gpu);
+            r = new ExtraReadings
+            {
+                GpuHotSpot = hotSpot, GpuMemTemp = memory,
+                GpuPower = Positive(Named(_gpu, SensorType.Power, "GPU Package", "GPU Core", "GPU Power", "GPU")),
+                GpuClock = Positive(Named(_gpu, SensorType.Clock, "GPU Core")),
+                GpuMemClock = Positive(Named(_gpu, SensorType.Clock, "GPU Memory")),
+                GpuFan = ValidPercent(Named(_gpu, SensorType.Control, "GPU Fan", "GPU Fan 1")),
+            };
+        }
+
+        if (_cpu is not null && _cpuTemp is not null) // updated just now, for its temperature
+        {
+            if (Want(Reading.CpuPower))
+                r = r with { CpuPower = Positive(Named(_cpu, SensorType.Power, "CPU Package", "Package")) };
+            if (Want(Reading.CpuClock))
+            {
+                float fastest = _cpu.Sensors.Where(s => s.SensorType == SensorType.Clock && !s.Name.Contains("Bus", StringComparison.OrdinalIgnoreCase))
+                    .Max(s => Positive(s.Value)) ?? 0;
+                r = r with { CpuClock = Positive(fastest) };
+            }
+        }
+
+        if (Want(Reading.SsdTemp))
+        {
+            if (now >= _nextDrives)
+            {
+                _nextDrives = now + DriveIntervalMs;
+                _driveTemp = DriveTemperature.Warmest();
+            }
+            r = r with { SsdTemp = _driveTemp };
+        }
+        if (Want(Reading.NetDown | Reading.NetUp))
+        {
+            var (down, up) = _network.Read();
+            r = r with { NetDown = down, NetUp = up };
+        }
+        return r;
+    }
+
+    /// <summary>The card in the sensor library, which is opened for it if it isn't already: NVML doesn't have all temperatures.</summary>
+    private IHardware? GpuInLibrary()
+    {
+        if (_gpu is not null)
+            return _gpu;
+        if (!_gpuLibraryTried)
+        {
+            _gpuLibraryTried = true;
+            try
+            {
+                _gpuComputer = new Computer { IsGpuEnabled = true };
+                _gpuComputer.Open();
+                _gpuInLibrary = _gpuComputer.Hardware.SelectMany(Flatten).FirstOrDefault(h => h.Name == _gpuName);
+            }
+            catch
+            {
+                _gpuInLibrary = null;
+            }
+            if (_gpuInLibrary is null)
+                Close(ref _gpuComputer);
+        }
+        return _gpuInLibrary;
+    }
+
+    private static (float? HotSpot, float? Memory) HotTemps(IHardware gpu) => (
+        ValidTemp(Named(gpu, SensorType.Temperature, "GPU Hot Spot")),
+        ValidTemp(Named(gpu, SensorType.Temperature, "GPU Memory Junction", "GPU Memory")));
+
+    /// <summary>The value of the first of these sensors there is.</summary>
+    private static float? Named(IHardware hw, SensorType type, params string[] names)
+    {
+        var sensors = Of(hw, type);
+        return names.Select(n => ByName(sensors, n)).FirstOrDefault(s => s?.Value is not null)?.Value;
+    }
+
+    private static float? Positive(float? v) => v is float f && float.IsFinite(f) && f > 0 ? f : null;
 
     public void Dispose()
     {
@@ -215,6 +342,7 @@ internal sealed class SensorReader : IDisposable
         _engineLoad = null;
         Close(ref _computer);
         Close(ref _memoryComputer);
+        Close(ref _gpuComputer);
     }
 
     private static void Close(ref Computer? computer)

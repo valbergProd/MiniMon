@@ -13,7 +13,21 @@ internal enum LookColor
     Background, Outline, Border, Arrow, Gear,
     StatusOptimal, StatusMedium, StatusHeavy, StatusWarning,
     GridLine, GridFill, GraphCool, GraphHot,
+    GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
 }
+
+/// <summary>A word that goes with the status message, whichever it is; it looks as the message does.</summary>
+/// <param name="X">How far it's moved to the right from just before the message, px; below 0 is to the left.</param>
+/// <param name="Y">The same downward.</param>
+internal readonly record struct StatusLabel(bool On, string Text, int X, int Y)
+{
+    public const string Standard = "Status:";
+    public const int MaxLength = 30, MaxMove = 300;
+    public static readonly StatusLabel Default = new(false, Standard, 0, 0);
+}
+
+/// <summary>The parts of the PC that are watched, whose texts can be changed together.</summary>
+internal enum Part { Gpu, Ram, Cpu, Ssd, Network }
 
 /// <summary>
 /// How one text differs from the rest; null (or size 100) is like the rest. Size is in percent of
@@ -79,11 +93,12 @@ internal readonly record struct TextStyle(string Font, bool Bold)
 /// </summary>
 internal sealed class Look
 {
-    public const int MaxOutline = 3, MaxBorder = 5;
+    public const int MaxOutline = 12, MaxBorder = 50;
     public const int DefaultWarmFrom = 50, DefaultHotAbove = 80;
 
     private readonly Dictionary<LookColor, Color> _colors = new();
     private readonly Dictionary<LookColor, TextLook> _texts = new();
+    private readonly Dictionary<Part, TextLook> _parts = new();
     private readonly Dictionary<LookColor, NameLook> _names = new();
 
     // Parts of MiniMon in windows of their own, and where those are or were last.
@@ -143,7 +158,7 @@ internal sealed class Look
         _formats.Remove(what);
         _fixed.Remove(what);
         _frames.Remove(what);
-        if (IsReading(what))
+        if (GraphLook.ReadingOf(what) != Reading.None)
             _graphStyles.Remove(OneOf(what));
         if (IsStatus(what))
             SetMessage(what, "");
@@ -174,6 +189,10 @@ internal sealed class Look
 
     /// <summary>Size of all text, in percent; the window's size follows it. A text's own size comes on top.</summary>
     public int TextSize { get; set; } = 100;
+
+    /// <summary>The space between the texts, in percent of the usual: at 0 they're as close as they can be read.</summary>
+    public int Spacing { get; set; } = 100;
+    public const int MaxSpacing = 200;
 
     /// <summary>Thickness of the outline around the text, px; 0 is none.</summary>
     public int OutlineWidth { get; set; }
@@ -223,12 +242,14 @@ internal sealed class Look
     // ---- texts with a look of their own ----------------------------------------------------
 
     public static bool IsReading(LookColor what) => what is LookColor.GpuTemp or LookColor.GpuLoad or LookColor.GpuMemory or LookColor.GpuFree
-        or LookColor.RamTemp or LookColor.RamMemory or LookColor.RamFree or LookColor.CpuTemp or LookColor.CpuLoad;
+        or LookColor.RamTemp or LookColor.RamMemory or LookColor.RamFree or LookColor.CpuTemp or LookColor.CpuLoad
+        || Extras.Of(what) is { ByValue: true };
 
     public static bool IsStatus(LookColor what) => what is >= LookColor.StatusOptimal and <= LookColor.StatusWarning;
 
     public static bool IsText(LookColor what) => IsReading(what) || IsStatus(what)
-        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps;
+        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps
+        || what >= LookColor.GpuHotSpot;
 
     public TextLook TextOf(LookColor what) => _texts.TryGetValue(what, out var text) ? text : TextLook.Default;
 
@@ -240,11 +261,49 @@ internal sealed class Look
             _texts[what] = text;
     }
 
-    /// <summary>The font a text is in, with its own choices and the general ones.</summary>
+    // ---- all texts about one part of the PC ------------------------------------------------
+
+    /// <summary>The part of the PC a text is about, if it's about one.</summary>
+    public static Part? PartOf(LookColor what) => what switch
+    {
+        <= LookColor.GpuFree or (>= LookColor.GpuHotSpot and <= LookColor.GpuFan) => Part.Gpu,
+        <= LookColor.RamFree => Part.Ram,
+        <= LookColor.CpuLoad or LookColor.CpuPower or LookColor.CpuClock => Part.Cpu,
+        LookColor.SsdTemp => Part.Ssd,
+        LookColor.NetDown or LookColor.NetUp => Part.Network,
+        _ => null,
+    };
+
+    /// <summary>All texts about a part, its name first if it has one.</summary>
+    public static IReadOnlyList<LookColor> TextsOf(Part part) => Enum.GetValues<LookColor>().Where(what => PartOf(what) == part).ToList();
+
+    /// <summary>How all texts about a part differ from the rest; what a text has of its own comes before it, and its size on top.</summary>
+    public TextLook PartTextOf(Part part) => _parts.TryGetValue(part, out var text) ? text : TextLook.Default;
+
+    public void SetPartText(Part part, TextLook text)
+    {
+        if (text == TextLook.Default)
+            _parts.Remove(part);
+        else
+            _parts[part] = text;
+    }
+
+    private TextLook PartTextOf(LookColor what) => PartOf(what) is Part part ? PartTextOf(part) : TextLook.Default;
+
+    /// <summary>Everything about a part back to how it was, each of its texts too.</summary>
+    public void ResetPart(Part part)
+    {
+        _parts.Remove(part);
+        foreach (var what in TextsOf(part))
+            ResetText(what);
+    }
+
+    /// <summary>The font a text is in, with its own choices, those for its part and the general ones.</summary>
     public (string Font, bool Bold, bool Italic, int Size) FontOf(LookColor what)
     {
-        var own = TextOf(what);
-        return (own.Font ?? Text.Font, own.Bold ?? Text.Bold, own.Italic ?? IsItalic(what), own.Size * TextSize / 100);
+        var (own, part) = (TextOf(what), PartTextOf(what));
+        return (own.Font ?? part.Font ?? Text.Font, own.Bold ?? part.Bold ?? Text.Bold, own.Italic ?? part.Italic ?? IsItalic(what),
+            Math.Max(10, own.Size * part.Size / 100 * TextSize / 100));
     }
 
     /// <summary>Whether a text is in italics if the user hasn't said: how busy the GPU and CPU are.</summary>
@@ -253,13 +312,13 @@ internal sealed class Look
     /// <summary>A text's outline: its thickness, 0 for none, and color.</summary>
     public (int Width, Color Color) OutlineOf(LookColor what, bool minimal)
     {
-        var own = TextOf(what);
-        return (own.OutlineWidth ?? OutlineWidth, own.OutlineColor ?? InEffect(LookColor.Outline, minimal)!.Value);
+        var (own, part) = (TextOf(what), PartTextOf(what));
+        return (own.OutlineWidth ?? part.OutlineWidth ?? OutlineWidth, own.OutlineColor ?? part.OutlineColor ?? InEffect(LookColor.Outline, minimal)!.Value);
     }
 
     /// <summary>Changes whenever any font does, or the frame around a text: what the texts are laid out by.</summary>
-    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize}")
-        .Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}")));
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {Spacing} {(StatusLabel.On ? StatusLabel : "")}")
+        .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}")));
 
     public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
 
@@ -349,6 +408,19 @@ internal sealed class Look
 
     private static string Cut(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max].Trim() : t;
 
+    /// <summary>The word before the status messages, the same for all of them.</summary>
+    public StatusLabel StatusLabel
+    {
+        get => _statusLabel;
+        set => _statusLabel = value with
+        {
+            Text = Cut(value.Text, StatusLabel.MaxLength) is { Length: > 0 } text ? text : StatusLabel.Standard,
+            X = Math.Clamp(value.X, -StatusLabel.MaxMove, StatusLabel.MaxMove), Y = Math.Clamp(value.Y, -StatusLabel.MaxMove, StatusLabel.MaxMove),
+        };
+    }
+
+    private StatusLabel _statusLabel = StatusLabel.Default;
+
     /// <summary>Changes one of the status messages; an empty one gets its standard text back.</summary>
     public void SetMessage(LookColor status, string text)
     {
@@ -374,6 +446,7 @@ internal sealed class Look
     {
         _colors.Clear();
         _texts.Clear();
+        _parts.Clear();
         _names.Clear();
         Grid.Reset();
         Graphs = GraphLook.Default;
@@ -389,8 +462,9 @@ internal sealed class Look
         Adaptive = false;
         BackgroundEdges = FrameEdges = default;
         StandardMessages.CopyTo(_messages, 0);
+        StatusLabel = StatusLabel.Default;
         Text = TextStyle.Default;
-        TextSize = 100;
+        TextSize = Spacing = 100;
         Arrow = ArrowShape.Default;
         Gear = GearShape.Default;
         OutlineWidth = BorderWidth = 0;
@@ -451,6 +525,7 @@ internal sealed class Look
             LookColor.CpuLabel => palette.Cpu,
             LookColor.TopTemp => palette.Peak,
             LookColor.Fps => palette.Normal,
+            _ when Extras.Of(what) is { ByValue: false } => palette.Normal,
             LookColor.Low => palette.Cool,
             LookColor.Medium => palette.Warm,
             LookColor.High => palette.Hot,
@@ -496,17 +571,14 @@ internal sealed class Look
         if (key.StartsWith("Text.", StringComparison.Ordinal))
         {
             // Font|Bold|Size|Outline width|Outline color|Italic (since 1.4); empty is like the rest
-            var parts = value.Split('|');
-            if (parts.Length is 5 or 6 && Enum.TryParse<LookColor>(key[5..], out var text) && IsText(text))
-            {
-                SetText(text, new TextLook(
-                    parts[0].Length > 0 ? parts[0] : null,
-                    bool.TryParse(parts[1], out bool ownBold) ? ownBold : null,
-                    int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) ? Math.Clamp(size, TextLook.MinSize, TextLook.MaxSize) : 100,
-                    int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int width) ? Math.Clamp(width, 0, MaxOutline) : null,
-                    ParseColor(parts[4]),
-                    parts.Length > 5 && bool.TryParse(parts[5], out bool italic) ? italic : null));
-            }
+            if (Enum.TryParse<LookColor>(key[5..], out var text) && IsText(text) && ParseText(value) is TextLook ownLook)
+                SetText(text, ownLook);
+            return;
+        }
+        if (key.StartsWith("Look.Part.", StringComparison.Ordinal))
+        {
+            if (Enum.TryParse<Part>(key["Look.Part.".Length..], out var part) && Enum.IsDefined(part) && ParseText(value) is TextLook partLook)
+                SetPartText(part, partLook);
             return;
         }
         if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
@@ -546,6 +618,14 @@ internal sealed class Look
         if (key.StartsWith("Look.Grid", StringComparison.Ordinal) || key.StartsWith("Look.Box.", StringComparison.Ordinal))
         {
             Grid.Load(key, value);
+            return;
+        }
+        if (key == "Look.StatusLabel")
+        {
+            // On|X|Y|the word
+            var parts = value.Split('|', 4);
+            if (parts.Length == 4 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int labelX) && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int labelY))
+                StatusLabel = new StatusLabel(parts[0] == "True", parts[3], Math.Clamp(labelX, -1000, 1000), Math.Clamp(labelY, -1000, 1000));
             return;
         }
         if (key.StartsWith("Look.Status", StringComparison.Ordinal))
@@ -589,6 +669,7 @@ internal sealed class Look
                         _fixed.Add(reading);
                 }
                 break;
+            case "Look.Spacing": Spacing = Number(MaxSpacing); break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
             case "Look.Shadow" when bool.TryParse(value, out bool shadow): Shadow = shadow; break;
@@ -601,6 +682,23 @@ internal sealed class Look
         }
     }
 
+    private static TextLook? ParseText(string value)
+    {
+        var parts = value.Split('|');
+        if (parts.Length is not (5 or 6))
+            return null;
+        return new TextLook(
+            parts[0].Length > 0 ? parts[0] : null,
+            bool.TryParse(parts[1], out bool bold) ? bold : null,
+            int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) ? Math.Clamp(size, TextLook.MinSize, TextLook.MaxSize) : 100,
+            int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int width) ? Math.Clamp(width, 0, MaxOutline) : null,
+            ParseColor(parts[4]),
+            parts.Length > 5 && bool.TryParse(parts[5], out bool italic) ? italic : null);
+    }
+
+    private static string SaveText(TextLook t) =>
+        FormattableString.Invariant($"{t.Font}|{t.Bold}|{t.Size}|{t.OutlineWidth}|{(t.OutlineColor is Color c ? ToHex(c) : "")}|{t.Italic}");
+
     /// <summary>What's shown and where, rather than how: a theme leaves it alone.</summary>
     private IEnumerable<string> SaveContent()
     {
@@ -608,6 +706,10 @@ internal sealed class Look
             yield return $"Look.Name.{what}={n.Hardware}|{n.Short}|{n.Own}";
         foreach (var line in Grid.Save())
             yield return line;
+        if (StatusLabel != StatusLabel.Default)
+            yield return FormattableString.Invariant($"Look.StatusLabel={StatusLabel.On}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
+        if (Spacing != 100)
+            yield return FormattableString.Invariant($"Look.Spacing={Spacing}");
         if (TextSize != 100)
             yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
         if (Graphs != GraphLook.Default)
@@ -643,7 +745,9 @@ internal sealed class Look
         foreach (var (what, color) in _colors.OrderBy(c => c.Key))
             yield return $"Color.{what}={ToHex(color)}";
         foreach (var (what, t) in _texts.OrderBy(t => t.Key))
-            yield return FormattableString.Invariant($"Text.{what}={t.Font}|{t.Bold}|{t.Size}|{t.OutlineWidth}|{(t.OutlineColor is Color c ? ToHex(c) : "")}|{t.Italic}");
+            yield return $"Text.{what}={SaveText(t)}";
+        foreach (var (part, t) in _parts.OrderBy(p => p.Key))
+            yield return $"Look.Part.{part}={SaveText(t)}";
         for (int i = 0; i < _messages.Length; i++)
         {
             if (_messages[i] != StandardMessages[i])

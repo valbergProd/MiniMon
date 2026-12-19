@@ -58,7 +58,7 @@ internal sealed class ModuleForm : Form
 
     private int S(int px) => (int)Math.Round(px * _dpi);
 
-    /// <summary>Its own frame: Window → Frame and Frame setup are the MiniMon window's only.</summary>
+    /// <summary>Its own frame: Window → Window outline and Frame setup are the MiniMon window's only.</summary>
     private TextFrame OwnFrame => CurrentLook.ModuleFrameOf(Id);
 
     private WindowShape Shape => WindowShape.Of(OwnFrame);
@@ -75,8 +75,8 @@ internal sealed class ModuleForm : Form
         {
             var cp = base.CreateParams;
             cp.ExStyle |= WsExToolWindow;
-            if (_main is not null && SeeThrough)
-                cp.ExStyle |= WsExLayered;
+            if (_main is not null)
+                cp.ExStyle |= WindowLayer.Styles(SeeThrough, _main.IsLocked);
             return cp;
         }
     }
@@ -119,9 +119,7 @@ internal sealed class ModuleForm : Form
     {
         if (IsHandleCreated)
         {
-            bool layered = (GetWindowLong(Handle, -20 /* GWL_EXSTYLE */) & WsExLayered) != 0;
-            if (layered != SeeThrough)
-                UpdateStyles(); // see CreateParams
+            WindowLayer.Apply(Handle, SeeThrough, _main.IsLocked);
             int corners = Shape.Rounded && !SeeThrough /* rounds its own */ ? 2 /* round */ : 1;
             _ = DwmSetWindowAttribute(Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref corners, sizeof(int));
         }
@@ -130,7 +128,7 @@ internal sealed class ModuleForm : Form
         var now = (_main.ContentsOf(Id), CurrentLook.FontsKey, "", Around);
         if (!now.Equals(_laidOut))
         {
-            _arrangements = Modules.Arrangements(Id, _main.IsShown).Select(FrameSetup.Arrangement).ToArray();
+            _arrangements = Modules.Arrangements(Id, _main.IsShown).Select(a => FrameSetup.Arrangement(a)).ToArray();
             var size = Size;
             var (contents, _, _, around) = now;
             var before = _laidOut.Item4;
@@ -212,7 +210,8 @@ internal sealed class ModuleForm : Form
         }
         _readout?.Dispose();
         (_readout, _arrangement, _textScale) = (next, best, scale);
-        _origin = new Point(area.Left + (area.Width - next.Size.Width) / 2, area.Top + (area.Height - next.Size.Height) / 2);
+        next.SpreadTo(area.Size);
+        _origin = new Point(area.Left + (area.Width - next.Extent.Width) / 2, area.Top + (area.Height - next.Extent.Height) / 2);
     }
 
     /// <summary>The size of the text before the window was first laid out: it's known when that's made for it.</summary>
@@ -365,7 +364,7 @@ internal sealed class ModuleForm : Form
                 color = Backdrop.Readable(color, behind.Average, 3);
             // Open where it touches the others it's framed with: one frame goes around them all.
             var open = _main.FrameOpenings(this).Select(o => (o.Side, o.From - (o.Side is Side.Top or Side.Bottom ? Left : Top), o.To - (o.Side is Side.Top or Side.Bottom ? Left : Top))).ToList();
-            Chrome.PaintFrame(g, Chrome.Frame(Shape, minimal, _dpi, ClientSize), frame.Width, color, radius, open);
+            Chrome.PaintFrame(g, Chrome.Frame(Shape, minimal, _dpi, ClientSize), Chrome.FrameWidth(frame.Width, minimal), color, radius, open);
             return;
         }
         if (SeeThrough)

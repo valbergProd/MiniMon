@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using MiniMon;
+using GridItem = MiniMon.GridItem;
 using View = MiniMon.View;
 
 // For each design and scale: draw every cell of the readout on its own with the widest realistic
@@ -123,7 +124,7 @@ foreach (var scale in new[] { 1.0f, 1.5f })
 int combinations = 0;
 foreach (bool oneLine in new[] { false, true })
 foreach (bool withFps in new[] { false, true })
-foreach (var reading in Enum.GetValues<Reading>().Where(r => r is not (Reading.None or Reading.All)))
+foreach (var reading in Enum.GetValues<Reading>().Where(r => r is not (Reading.None or Reading.All) && (r & ~Reading.All) == 0)) // the extra ones are below
 foreach (var left in new[] { reading, Reading.All & ~reading })
 {
     using var some = new Readout(1, oneLine, Contents.Everything with { Readings = left, Fps = withFps });
@@ -147,11 +148,12 @@ void Check(string what, bool pass)
     if (!pass)
         Console.WriteLine($"  {what}: FAILED");
 }
+var withExtra = Contents.Everything with { Readings = Reading.All | Reading.Extra };
 foreach (var id in Enum.GetValues<ModuleId>().Where(id => !Modules.IsGraph(id)))
 {
-    using var module = new Readout(1, true, Contents.Everything with { Without = ~Modules.Mask(Modules.Shown(id)) });
-    using var rest = new Readout(1, true, Contents.Everything with { Without = Modules.Mask(Modules.Taken(id)) });
-    using var all = new Readout(1, true, Contents.Everything);
+    using var module = new Readout(1, true, withExtra with { Without = ~Modules.Mask(Modules.Shown(id)) });
+    using var rest = new Readout(1, true, withExtra with { Without = Modules.Mask(Modules.Taken(id)) });
+    using var all = new Readout(1, true, withExtra);
     Check($"{id} as a module", !module.IsEmpty && module.Size.Width < all.Size.Width);
     Check($"MiniMon without {id}", !rest.IsEmpty && rest.Size.Width < all.Size.Width);
 }
@@ -183,6 +185,54 @@ foreach (bool some in new[] { false, true })
 }
 Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<GraphStyle>().Length);
 
+// Extra nerdy monitoring: every value at its widest, in every arrangement, stays inside and apart; so does the
+// word that goes with the status message, wherever it's been moved.
+{
+    var most = new ExtraReadings
+    {
+        GpuHotSpot = 100, GpuMemTemp = 100, GpuPower = 999, GpuPowerLimit = 999, GpuClock = 9999, GpuClockMax = 9999, GpuMemClock = 99999, GpuMemClockMax = 99999,
+        GpuFan = 100, CpuPower = 999, CpuClock = 9999, SsdTemp = 100, NetDown = 999, NetUp = 999,
+    };
+    var wide = View.From(longest with { Extra = most }, new Peaks(100, 100, 100));
+    wide = wide with { Fps = View.FpsOf(999), Extra = wide.Extra.With(LookColor.LowFps, Extras.Show(Extras.Of(LookColor.LowFps)!, 999, null, 0)).With(LookColor.FrameTime, Extras.Show(Extras.Of(LookColor.FrameTime)!, 99, null, 0)) };
+    int arranged = 0;
+    foreach (int spacing in new[] { 100, 0, 200 })
+    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single" })
+    foreach (var label in new[] { StatusLabel.Default, new StatusLabel(true, "Status:", 0, 0), new StatusLabel(true, "Status:", -20, -18), new StatusLabel(true, "Status:", 90, 25) })
+    foreach (var some in new[] { Reading.All | Reading.Extra, Reading.Extra, Reading.GpuTemp | Reading.CpuTemp | Reading.LowFps | Reading.FrameTime | Reading.NetDown })
+    {
+        var look = new Look { StatusLabel = label, Spacing = spacing };
+        var contents = withExtra with { Readings = some, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal };
+        using var readout = Way.Named(way, item => Enum.TryParse<Reading>(item.ToString(), out var r) ? (some & r) != 0 : item is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) || some != Reading.Extra).Make(1, contents, look);
+        var ink = Ink(readout, wide with { Status = Status.Optimal }, Palette.Dark, 60);
+        Check($"{way} with {some}, label {label}: ink {ink.Left - 60}..{ink.Right - 60} of {readout.Size.Width}", ink.Left - 60 >= -2 && ink.Right - 60 <= readout.Size.Width + 1);
+        for (int y = 0; y < ink.Mask.GetLength(1); y++)
+            for (int x = 0; x < ink.Mask.GetLength(0); x++)
+                if (ink.Mask[x, y] && (y < 58 || y > 61 + readout.Size.Height))
+                {
+                    Check($"{way} with {some}, label {label}: ink at height {y - 60} of {readout.Size.Height}", false);
+                    (x, y) = (int.MaxValue - 1, int.MaxValue - 1);
+                }
+        var areas = readout.TextAreas;
+        for (int i = 0; i < areas.Count; i++)
+            for (int j = i + 1; j < areas.Count; j++)
+                if (Rectangle.Intersect(areas[i], areas[j]) is { Width: > 1, Height: > 3 } both)
+                    Check($"{way} with {some}, label {label}: {areas[i]} and {areas[j]} overlap by {both.Size}", label.X == 90);
+        arranged++;
+    }
+    Console.WriteLine($"extra readings: {arranged} arrangements checked");
+
+    // The word and a look for all of a part are kept.
+    var kept = new Look { Spacing = 35, StatusLabel = new StatusLabel(true, "Now | then:", -12, 7) };
+    kept.SetPartText(Part.Gpu, new TextLook { Size = 150 });
+    var again = new Look();
+    foreach (var line in kept.Save())
+        again.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("the spacing is kept", again.Spacing == 35);
+    Check("the word beside the status message is kept", again.StatusLabel == kept.StatusLabel);
+    Check("what's chosen for all of the GPU is kept, and used", again.PartTextOf(Part.Gpu).Size == 150 && again.FontsKey != new Look().FontsKey);
+}
+
 // Formats: no value is written wider than there's room for.
 foreach (var what in Enum.GetValues<LookColor>())
 for (int format = 0; format < ValueFormat.Examples(what).Length; format++)
@@ -196,11 +246,12 @@ for (int format = 0; format < ValueFormat.Examples(what).Length; format++)
         {
             float part = n + 0.44f > 100 ? 100 : n + 0.44f;
             var v = View.From(new Readings(part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part), new Peaks(part, part, part)) with { Fps = View.FpsOf(n * 9.98f) };
+            var extra = Extras.Of(what);
             string text = (what switch
             {
                 LookColor.GpuTemp => v.GpuTemp, LookColor.GpuLoad => v.GpuLoad, LookColor.GpuMemory => v.GpuMemory, LookColor.GpuFree => v.GpuFree,
                 LookColor.RamTemp => v.RamTemp, LookColor.RamMemory => v.RamMemory, LookColor.RamFree => v.RamFree,
-                LookColor.CpuTemp => v.CpuTemp, LookColor.CpuLoad => v.CpuLoad, LookColor.TopTemp => v.GpuPeak, _ => v.Fps,
+                LookColor.CpuTemp => v.CpuTemp, LookColor.CpuLoad => v.CpuLoad, LookColor.TopTemp => v.GpuPeak, _ => extra is null ? v.Fps : Extras.Show(extra, extra.Widest * n / 100, null, format),
             }).Text;
             if (text.Length == 0 || text.Length > widest.Length)
             {
@@ -324,7 +375,46 @@ for (int gray = 0; gray < 256; gray += 5)
     Check("a download that isn't the release is refused", refused);
     File.Delete(file);
 }
-Console.WriteLine("modules, snapping, graphs, formats, colors, frames and updates checked");
+
+// Any shape of window: the texts stay inside it and apart from each other, however they're arranged,
+// and they use the room there is.
+{
+    var usual = new Contents(Reading.All & ~Reading.RamTemp, Peaks: false, Fps: false, LargeMemory: false, "FEELSGOODMAN", Status.Medium);
+    var look = new Look();
+    foreach (var (what, contents) in new[] { ("the usual", usual), ("everything", Contents.Everything with { LargeMemory = false }), ("temperatures", usual with { Readings = Reading.GpuTemp | Reading.CpuTemp, StatusMessage = null, Status = Status.None }) })
+    {
+        bool Shown(GridItem item) => item switch
+        {
+            GridItem.GpuName or GridItem.RamName or GridItem.CpuName => true,
+            GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop => contents.Peaks,
+            GridItem.Fps => contents.Fps,
+            GridItem.Status => contents.StatusMessage is not null,
+            _ => (contents.Readings & Enum.Parse<Reading>(item.ToString())) != 0,
+        };
+        var ways = Way.All(contents, look, 1, 0.6f, Shown);
+        foreach (var area in new[] { new Size(600, 930), new Size(600, 480), new Size(600, 230), new Size(290, 690), new Size(390, 390), new Size(880, 280), new Size(1180, 180), new Size(1180, 40) })
+        {
+            foreach (var way in ways)
+            {
+                using var readout = way.Make(Math.Max(0.6f, way.ZoomIn(area) * 0.95f), contents, look);
+                if (readout.Size.Width > area.Width || readout.Size.Height > area.Height)
+                    continue; // not one for this shape
+                readout.SpreadTo(area);
+                var texts = readout.TextAreas;
+                var all = new Rectangle(Point.Empty, readout.Extent);
+                Check($"{what} as {way.Name} in {area}: takes {readout.Extent}", readout.Extent.Width <= area.Width && readout.Extent.Height <= area.Height && texts.All(all.Contains));
+                for (int i = 0; i < texts.Count; i++)
+                    Check($"{what} as {way.Name} in {area}: {texts[i]} over another", texts.Skip(i + 1).All(t => !t.IntersectsWith(texts[i])));
+            }
+        }
+        // A tall window used to keep the table's small text in the middle.
+        var tall = new Size(600, 930);
+        Check($"{what}: {Way.BestIn(ways, tall).Name} has larger text than the table in a tall window", Way.BestIn(ways, tall).ZoomIn(tall) > (what == "temperatures" ? 1.2f : 1.8f) * ways[0].ZoomIn(tall)); // two short rows are narrow anyway
+        Check($"{what}: the table in its own shape", Way.BestIn(ways, ways[0].Base).Name == Way.Table);
+        Check($"{what}: one line in its own shape", Way.BestIn(ways, ways[1].Base).Name == Way.Line);
+    }
+}
+Console.WriteLine("modules, snapping, graphs, formats, colors, frames, updates and window shapes checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;

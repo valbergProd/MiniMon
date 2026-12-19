@@ -20,21 +20,38 @@ internal static class OutlinedText
         var pixels = ShapeOf(text, font, area.Size, flags, margin);
 
         // Grow it: each covered pixel covers its neighbors too, fading at the rim so it looks round.
+        // Inside a stroke it's enough to cover the pixel itself: those at the stroke's edge reach further.
         var around = new float[w * h];
+        float CoveredAt(int x, int y)
+        {
+            int p = pixels[y * w + x], sum = ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
+            return sum < 60 ? 0 : Math.Min(1, sum / 765f * 1.6f); // thin, smoothed strokes count as full ones
+        }
+        int reach = radius + 1, across = 2 * reach + 1;
+        var brush = new float[across * across];
+        for (int dy = -reach; dy <= reach; dy++)
+        {
+            for (int dx = -reach; dx <= reach; dx++)
+                brush[(dy + reach) * across + dx + reach] = Math.Clamp(reach - MathF.Sqrt(dx * dx + dy * dy), 0, 1);
+        }
         for (int y = 0; y < h; y++)
         {
             for (int x = 0; x < w; x++)
             {
-                int p = pixels[y * w + x];
-                int sum = ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-                if (sum < 60)
+                float covered = CoveredAt(x, y);
+                if (covered == 0)
                     continue;
-                float covered = Math.Min(1, sum / 765f * 1.6f); // thin, smoothed strokes count as full ones
-                for (int dy = -radius - 1; dy <= radius + 1; dy++)
+                if (covered == 1 && x > 0 && y > 0 && x < w - 1 && y < h - 1
+                    && CoveredAt(x - 1, y) == 1 && CoveredAt(x + 1, y) == 1 && CoveredAt(x, y - 1) == 1 && CoveredAt(x, y + 1) == 1)
                 {
-                    for (int dx = -radius - 1; dx <= radius + 1; dx++)
+                    around[y * w + x] = 1;
+                    continue;
+                }
+                for (int dy = -reach; dy <= reach; dy++)
+                {
+                    for (int dx = -reach; dx <= reach; dx++)
                     {
-                        float strength = covered * Math.Clamp(radius + 1 - MathF.Sqrt(dx * dx + dy * dy), 0, 1);
+                        float strength = covered * brush[(dy + reach) * across + dx + reach];
                         int nx = x + dx, ny = y + dy;
                         if (strength > 0 && nx >= 0 && ny >= 0 && nx < w && ny < h && strength > around[ny * w + nx])
                             around[ny * w + nx] = strength;

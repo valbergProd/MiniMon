@@ -2,11 +2,11 @@ using System.Diagnostics;
 
 namespace MiniMon;
 
-internal enum ProcessSort { Memory, Cpu, Name }
+internal enum ProcessSort { Memory, Cpu, Name, Vram }
 
 /// <summary>
 /// The process list that opens below the readout: column headers that sort when clicked (Name,
-/// CPU, Memory) and rows that scroll with the mouse wheel or the thin scroll bar. Its search field
+/// CPU, VRAM, Memory) and rows that scroll with the mouse wheel or the thin scroll bar. Its search field
 /// is a tab of its own below the window (<see cref="SearchTab"/>), which sets <see cref="Filter"/>. Each row is an app with its helper processes, as in Task Manager. Right-click a row to end it;
 /// critical Windows processes and MiniMon itself are protected. Painted by hand in the active design's palette, like the rest of MiniMon. The rows come
 /// from <see cref="ProcessSampler"/> on the sensor thread through <see cref="SetRows"/>.
@@ -27,7 +27,7 @@ internal sealed class ProcessPanel : Control
     private readonly float _scale;
     private readonly Font _font;
     private readonly ContextMenuStrip _menu;
-    private readonly int _cpuWidth, _memoryWidth;
+    private readonly int _cpuWidth, _memoryWidth, _vramWidth;
 
     private List<ProcessRow> _all = new();
     private List<ProcessRow> _shown = new();
@@ -67,6 +67,8 @@ internal sealed class ProcessPanel : Control
         _cpuWidth = Math.Max(Measure("100.0%"), Measure("CPU ↓"));
         _memoryWidth = Math.Max(Measure("1023 MB"), Measure("Memory ↓"));
 
+        _vramWidth = Math.Max(Measure("1023 MB"), Measure("VRAM ↓"));
+
         _menu = new ContextMenuStrip { ShowImageMargin = false, Font = _font };
     }
 
@@ -96,7 +98,10 @@ internal sealed class ProcessPanel : Control
     private int MaxTop => Math.Max(0, _shown.Count - VisibleRows);
     private int MemoryRight => Width - Pad - S(6); // leaves room for the scroll bar
     private int MemoryLeft => MemoryRight - _memoryWidth;
-    private int CpuRight => MemoryLeft - S(14);
+    // In a narrow window the names come first.
+    private bool ShowsVram => MemoryLeft - 2 * S(14) - _vramWidth - _cpuWidth - S(14) - Pad >= S(60);
+    private int VramLeft => ShowsVram ? MemoryLeft - S(14) - _vramWidth : MemoryLeft;
+    private int CpuRight => VramLeft - S(14);
     private int CpuLeft => CpuRight - _cpuWidth;
     private int NameRight => CpuLeft - S(14);
     private Rectangle ScrollTrack => new(Width - S(9), ListTop, S(4), VisibleRows * RowHeight);
@@ -178,6 +183,7 @@ internal sealed class ProcessPanel : Control
             {
                 ProcessSort.Cpu => (a.Cpu ?? -1f).CompareTo(b.Cpu ?? -1f),
                 ProcessSort.Name => string.Compare(DisplayName(a), DisplayName(b), StringComparison.OrdinalIgnoreCase),
+                ProcessSort.Vram => (a.VramBytes ?? -1).CompareTo(b.VramBytes ?? -1),
                 _ => a.MemoryBytes.CompareTo(b.MemoryBytes),
             } * direction;
             if (c == 0)
@@ -238,7 +244,7 @@ internal sealed class ProcessPanel : Control
 
         if (e.Y >= HeaderTop && e.Y < HeaderTop + HeaderHeight)
         {
-            SortBy(e.X >= MemoryLeft - S(7) ? ProcessSort.Memory : e.X >= CpuLeft - S(7) ? ProcessSort.Cpu : ProcessSort.Name);
+            SortBy(e.X >= MemoryLeft - S(7) ? ProcessSort.Memory : ShowsVram && e.X >= VramLeft - S(7) ? ProcessSort.Vram : e.X >= CpuLeft - S(7) ? ProcessSort.Cpu : ProcessSort.Name);
             return;
         }
 
@@ -406,6 +412,8 @@ internal sealed class ProcessPanel : Control
         var header = new Rectangle(0, HeaderTop, 0, HeaderHeight);
         TextRenderer.DrawText(g, "Name" + Arrow(ProcessSort.Name), _font, header with { X = Pad, Width = NameRight - Pad }, HeaderColor(ProcessSort.Name), AlignLeft);
         TextRenderer.DrawText(g, "CPU" + Arrow(ProcessSort.Cpu), _font, header with { X = CpuLeft - S(10), Width = _cpuWidth + S(10) }, HeaderColor(ProcessSort.Cpu), AlignRight);
+        if (ShowsVram)
+            TextRenderer.DrawText(g, "VRAM" + Arrow(ProcessSort.Vram), _font, header with { X = VramLeft - S(10), Width = _vramWidth + S(10) }, HeaderColor(ProcessSort.Vram), AlignRight);
         TextRenderer.DrawText(g, "Memory" + Arrow(ProcessSort.Memory), _font, header with { X = MemoryLeft - S(10), Width = _memoryWidth + S(10) }, HeaderColor(ProcessSort.Memory), AlignRight);
 
         if (_shown.Count == 0)
@@ -430,6 +438,11 @@ internal sealed class ProcessPanel : Control
                 ? ($"{cpu:0.0}%", cpu < 0.05f ? p.Peak : p.Normal)
                 : (View.Missing, p.Missing);
             TextRenderer.DrawText(g, cpuText, _font, cell with { X = CpuLeft, Width = _cpuWidth }, cpuColor, AlignRight);
+            if (ShowsVram)
+            {
+                var (vramText, vramColor) = row.VramBytes is long vram ? (FormatMemory(vram), vram < 1 << 19 ? p.Peak : p.Normal) : (View.Missing, p.Missing);
+                TextRenderer.DrawText(g, vramText, _font, cell with { X = VramLeft, Width = _vramWidth }, vramColor, AlignRight);
+            }
             TextRenderer.DrawText(g, FormatMemory(row.MemoryBytes), _font, cell with { X = MemoryLeft, Width = _memoryWidth }, p.Normal, AlignRight);
         }
 

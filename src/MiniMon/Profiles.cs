@@ -5,21 +5,28 @@ using System.Text.Json.Nodes;
 namespace MiniMon;
 
 /// <summary>
-/// The user's saved appearances, to switch between: one text file each, in
-/// %APPDATA%\MiniMon\profiles. What's in them is up to the window (see MainForm.CaptureProfile).
+/// The user's saved appearances, to switch between: one text file each, in %APPDATA%\MiniMon\profiles
+/// for MiniMon itself, and \overlays for the game overlay. What's in them is up to what they're for
+/// (see MainForm.CaptureProfile and <see cref="OverlaySetup"/>).
 /// </summary>
-internal static class Profiles
+internal sealed class Profiles
 {
-    private static string Folder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon", "profiles");
+    public static readonly Profiles OfWindow = new("profiles", "MiniMon profile"), OfOverlay = new("overlays", "MiniMon overlay profile");
 
-    private static string FileOf(string name) => Path.Combine(Folder, name + ".ini");
+    private readonly string _folder, _kind;
+
+    private Profiles(string folder, string kind) => (_folder, _kind) = (folder, kind);
+
+    private string Folder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon", _folder);
+
+    private string FileOf(string name) => Path.Combine(Folder, name + ".ini");
 
     /// <summary>A name that can be a file's: without the characters that can't be in one.</summary>
     public static string CleanName(string name) =>
         string.Concat(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c))).Trim().TrimEnd('.');
 
-    public static string[] Names()
+    public string[] Names()
     {
         try
         {
@@ -31,11 +38,11 @@ internal static class Profiles
         }
     }
 
-    public static bool Exists(string name) => File.Exists(FileOf(name));
+    public bool Exists(string name) => File.Exists(FileOf(name));
 
-    public static string Load(string name) => File.ReadAllText(FileOf(name));
+    public string Load(string name) => File.ReadAllText(FileOf(name));
 
-    public static void Save(string name, string profile)
+    public void Save(string name, string profile)
     {
         Directory.CreateDirectory(Folder);
         File.WriteAllText(FileOf(name), profile);
@@ -62,7 +69,7 @@ internal static class Profiles
     /// the values are checked when they're applied, and lines that aren't a profile's are left out.
     /// </summary>
     /// <exception cref="FormatException">It isn't a profile.</exception>
-    public static string FromFile(string text)
+    public string FromFile(string text)
     {
         var lines = new List<(string Key, string Value)>();
         if (text.TrimStart().StartsWith('{'))
@@ -82,13 +89,18 @@ internal static class Profiles
             lines.AddRange(text.Split('\n').Select(l => l.Trim().Split('=', 2)).Where(p => p.Length == 2).Select(p => (p[0], p[1])));
         }
 
-        bool IsOurs(string key) => key is "Design" or "Transparency" or "TextTransparency" || key.StartsWith("Color.", StringComparison.Ordinal)
+        // An overlay's has what it shows and where it is as well: that's how the two are told apart.
+        if (lines.Exists(l => IsOverlays(l.Key)) != (this == OfOverlay))
+            throw new FormatException($"There's no {_kind} in the file.");
+        bool IsOurs(string key) => IsOverlays(key) || key is "Design" or "Transparency" or "TextTransparency" || key.StartsWith("Color.", StringComparison.Ordinal)
             || key.StartsWith("Look.", StringComparison.Ordinal) || key.StartsWith("Text.", StringComparison.Ordinal);
         var ours = lines.Where(l => IsOurs(l.Key) && l.Value.Length <= 300 && !(l.Key + l.Value).Any(char.IsControl)).ToList();
         if (ours.Count == 0)
-            throw new FormatException("There's no MiniMon profile in the file.");
+            throw new FormatException($"There's no {_kind} in the file.");
         return string.Join('\n', ours.Select(l => $"{l.Key}={l.Value}"));
     }
 
-    public static void Delete(string name) => File.Delete(FileOf(name));
+    private static bool IsOverlays(string key) => key.StartsWith("Show.", StringComparison.Ordinal) || key.StartsWith("Place.", StringComparison.Ordinal);
+
+    public void Delete(string name) => File.Delete(FileOf(name));
 }

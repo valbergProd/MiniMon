@@ -11,9 +11,9 @@ internal readonly record struct ProcessMember(int Pid, string Name);
 /// <summary>
 /// One row of the process list: an app and its helper processes, grouped like Task Manager's Processes
 /// tab, with CPU and memory summed over them. <see cref="Cpu"/> is null until there are two samples
-/// to compare. <see cref="Members"/> starts with the app's main process.
+/// to compare, and <see cref="VramBytes"/> if Windows doesn't say. <see cref="Members"/> starts with the app's main process.
 /// </summary>
-internal sealed record ProcessRow(string Name, int Count, float? Cpu, long MemoryBytes, ProcessMember[] Members);
+internal sealed record ProcessRow(string Name, int Count, float? Cpu, long MemoryBytes, long? VramBytes, ProcessMember[] Members);
 
 /// <summary>
 /// Samples every running process with one NtQuerySystemInformation call: name, parent, CPU time and
@@ -49,7 +49,8 @@ internal sealed class ProcessSampler
         _lastTimestamp = 0;
     }
 
-    public List<ProcessRow> Sample()
+    /// <param name="vram">Each process's video memory, if it's known (see <see cref="GpuProcessMemory"/>).</param>
+    public List<ProcessRow> Sample(IReadOnlyDictionary<int, long>? vram = null)
     {
         var raw = new List<Raw>(_lastCpu.Count + 16);
         var handle = default(GCHandle);
@@ -132,7 +133,7 @@ internal sealed class ProcessSampler
             if (handle.IsAllocated)
                 handle.Free();
         }
-        return raw.Count == 0 ? new List<ProcessRow>() : Group(raw);
+        return raw.Count == 0 ? new List<ProcessRow>() : Group(raw, vram);
     }
 
     /// <summary>
@@ -141,7 +142,7 @@ internal sealed class ProcessSampler
     /// group (a browser's tabs, an app's helpers: "chrome (12)"). Other child processes, such as a
     /// shell or Node.js started by an app, are rows of their own, as in Task Manager.
     /// </summary>
-    private static List<ProcessRow> Group(List<Raw> raw)
+    private static List<ProcessRow> Group(List<Raw> raw, IReadOnlyDictionary<int, long>? vram)
     {
         // Union-find over the processes.
         var parentOf = new int[raw.Count];
@@ -252,7 +253,7 @@ internal sealed class ProcessSampler
                 if (m != main)
                     list[k++] = new ProcessMember(p.Pid, p.Name);
             }
-            rows.Add(new ProcessRow(raw[main].Name, members.Count, cpu is float total ? Math.Min(total, 100) : null, memory, list));
+            rows.Add(new ProcessRow(raw[main].Name, members.Count, cpu is float total ? Math.Min(total, 100) : null, memory, vram is null ? null : members.Sum(m => vram.GetValueOrDefault(raw[m].Pid)), list));
         }
         return rows;
     }

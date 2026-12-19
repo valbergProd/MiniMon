@@ -29,6 +29,9 @@ internal sealed class AppSettings
     /// <summary>Readings hidden with Settings → Readings; none by default. Stored as "Hidden", e.g. "GpuLoad, RamFree".</summary>
     public Reading Hidden { get; set; }
 
+    /// <summary>What's shown of "Extra nerdy monitoring" (see <see cref="Extras"/>); nothing by default. Stored as "Extra".</summary>
+    public Reading Nerdy { get; set; }
+
     /// <summary>How see-through the minimal design's background is, in percent: 0 (the default) is solid. Stored as "Transparency".</summary>
     public int Transparency { get; set; }
 
@@ -65,8 +68,26 @@ internal sealed class AppSettings
     /// <summary>The status message showing when <see cref="Size"/> was saved: the window's size follows it. Stored as "SizeStatus".</summary>
     public Status SizeStatus { get; set; } = Status.Optimal;
 
-    /// <summary>Corner for the small FPS overlay over full-screen games; off by default. Stored as "FpsOverlay".</summary>
-    public FpsCorner FpsOverlay { get; set; } = FpsCorner.Off;
+    /// <summary>Clicks go through MiniMon (Settings → Lock). Stored as "Locked".</summary>
+    public bool Locked { get; set; }
+
+    private readonly Dictionary<HotkeyAction, Hotkey> _hotkeys = new();
+
+    /// <summary>The keys that do something in any program. Stored as "Hotkey.Overlay" and so on, unless they're the standard ones.</summary>
+    public Hotkey HotkeyOf(HotkeyAction action) => _hotkeys.TryGetValue(action, out var key) ? key : Hotkey.StandardOf(action);
+    public void SetHotkey(HotkeyAction action, Hotkey key) => _hotkeys[action] = key;
+
+    /// <summary>Whether games get the overlay; off by default. Stored as "FpsOverlay" with its corner, as before 1.8 when that was all it had.</summary>
+    public bool ShowOverlay { get; set; }
+
+    /// <summary>The overlay in games without one of their own. Stored with "Overlay." before each key.</summary>
+    public OverlaySetup Overlay { get; } = new();
+
+    /// <summary>The overlay profile that's in use for those, if any. Stored as "OverlayProfile".</summary>
+    public string? OverlayProfile { get; set; }
+
+    /// <summary>The overlay profile of each game that has one, by its program's file name. Stored as "OverlayGame.name.exe".</summary>
+    public Dictionary<string, string> OverlayPerGame { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The graphics card's name when it was last known: finding it takes a moment. Stored as "GpuName".</summary>
     public string? GpuName { get; set; }
@@ -94,6 +115,15 @@ internal sealed class AppSettings
     /// <summary>Game sessions: the programs (file names) to record, and whether to. Stored as "RecordGames" and "Games".</summary>
     public bool RecordGames { get; set; } = true;
     public List<string> Games { get; } = new();
+
+    /// <summary>
+    /// The FPS overlay also over a game in a window, not only one that fills its screen. On by default.
+    /// Stored as "FpsOverlayWindowed". What's a game: see <see cref="KnownGames"/>, with the programs (file
+    /// names) the user says are games, or aren't: "OverlayGames" and "NotGames".
+    /// </summary>
+    public bool FpsOverlayWindowed { get; set; } = true;
+    public List<string> OverlayGames { get; } = new();
+    public List<string> NotGames { get; } = new();
 
     /// <summary>Sound alerts: whether there are any, how loud (percent), and whether one that a component is too hot is repeated.</summary>
     public bool SoundsOn { get; set; } = true;
@@ -132,6 +162,8 @@ internal sealed class AppSettings
                 return settings;
 
             int? x = null, y = null, w = null, h = null;
+            var oldCorner = FpsCorner.Off;
+            bool oldOverlay = true; // from before 1.8, when it was only the FPS in a corner
             foreach (var line in File.ReadAllLines(path))
             {
                 var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
@@ -148,6 +180,7 @@ internal sealed class AppSettings
                     case "Design": settings.Minimal = parts[1].Equals("Minimal", StringComparison.OrdinalIgnoreCase); break;
                     case "PeakHours" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ph)
                                           && PeakHourChoices.Contains(ph): settings.PeakHours = ph; break;
+                    case "Extra" when Enum.TryParse<Reading>(parts[1], ignoreCase: true, out var nerdy): settings.Nerdy = nerdy & Reading.Extra; break;
                     case "Hidden" when Enum.TryParse<Reading>(parts[1], ignoreCase: true, out var hd):
                         // Something must be left to show.
                         settings.Hidden = (hd & Reading.All) == Reading.All ? Reading.None : hd & Reading.All; break;
@@ -177,6 +210,9 @@ internal sealed class AppSettings
                     case "InTray" when bool.TryParse(parts[1], out var it): settings.InTray = it; break;
                     case "RecordGames" when bool.TryParse(parts[1], out var rg): settings.RecordGames = rg; break;
                     case "Games": settings.Games.AddRange(parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries)); break;
+                    case "FpsOverlayWindowed" when bool.TryParse(parts[1], out var ow): settings.FpsOverlayWindowed = ow; break;
+                    case "OverlayGames": settings.OverlayGames.AddRange(parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries)); break;
+                    case "NotGames": settings.NotGames.AddRange(parts[1].Split('|', StringSplitOptions.RemoveEmptyEntries)); break;
                     case "Sounds" when bool.TryParse(parts[1], out var so): settings.SoundsOn = so; break;
                     case "SoundVolume" when int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sv): settings.SoundVolume = Math.Clamp(sv, 0, 100); break;
                     case "SoundRepeat" when bool.TryParse(parts[1], out var sr): settings.SoundRepeat = sr; break;
@@ -187,8 +223,25 @@ internal sealed class AppSettings
                         break;
                     case "SnapModules" when bool.TryParse(parts[1], out var sm): settings.SnapModules = sm; break;
                     case "Fahrenheit" when bool.TryParse(parts[1], out var fh): settings.Fahrenheit = fh; break;
-                    case "FpsOverlay" when Enum.TryParse<FpsCorner>(parts[1], ignoreCase: true, out var fo): settings.FpsOverlay = fo; break;
+                    case "Locked" when bool.TryParse(parts[1], out var locked): settings.Locked = locked; break;
+                    case var key when key.StartsWith("Hotkey.", StringComparison.Ordinal):
+                        if (Enum.TryParse<HotkeyAction>(key[7..], out var action) && Enum.IsDefined(action) && Hotkey.Parse(parts[1]) is Hotkey hotkey)
+                            settings.SetHotkey(action, hotkey);
+                        break;
+                    case "FpsOverlay" when Enum.TryParse<FpsCorner>(parts[1], ignoreCase: true, out var fo) && Enum.IsDefined(fo):
+                        settings.ShowOverlay = fo != FpsCorner.Off;
+                        oldCorner = fo;
+                        break;
+                    case "OverlayProfile" when parts[1].Length > 0: settings.OverlayProfile = parts[1]; break;
+                    case var key when key.StartsWith("OverlayGame.", StringComparison.Ordinal) && parts[1].Length > 0: settings.OverlayPerGame[key[12..]] = parts[1]; break;
+                    case var key when key.StartsWith("Overlay.", StringComparison.Ordinal): settings.Overlay.Load(key[8..], parts[1]); oldOverlay = false; break;
                 }
+            }
+            if (oldOverlay)
+            {
+                if (oldCorner != FpsCorner.Off)
+                    settings.Overlay.Corner = oldCorner;
+                settings.Overlay.Look[LookColor.Fps] = settings.Look[LookColor.Fps]; // it had the same color
             }
             if (x is not null && y is not null)
                 settings.Location = new Point(x.Value, y.Value);
@@ -223,6 +276,7 @@ internal sealed class AppSettings
             lines.Add($"Design={(Minimal ? "Minimal" : "Classic")}");
             lines.Add(FormattableString.Invariant($"PeakHours={PeakHours}"));
             lines.Add($"Hidden={Hidden}");
+            lines.Add($"Extra={Nerdy}");
             lines.Add(FormattableString.Invariant($"Transparency={Transparency}"));
             lines.Add(FormattableString.Invariant($"TextTransparency={TextTransparency}"));
             lines.Add($"ShowPeaks={ShowPeaks}");
@@ -233,7 +287,13 @@ internal sealed class AppSettings
             lines.Add($"SizeStatus={SizeStatus}");
             lines.Add($"ShowStatus={ShowStatus}");
             lines.Add($"ShowFps={ShowFps}");
-            lines.Add($"FpsOverlay={FpsOverlay}");
+            lines.Add($"Locked={Locked}");
+            lines.AddRange(_hotkeys.Where(h => h.Value != Hotkey.StandardOf(h.Key)).OrderBy(h => h.Key).Select(h => $"Hotkey.{h.Key}={h.Value}"));
+            lines.Add($"FpsOverlay={(ShowOverlay ? Overlay.Corner : FpsCorner.Off)}");
+            lines.AddRange(Overlay.Save().Select(line => "Overlay." + line));
+            if (OverlayProfile is not null)
+                lines.Add($"OverlayProfile={OverlayProfile}");
+            lines.AddRange(OverlayPerGame.OrderBy(g => g.Key).Select(g => $"OverlayGame.{g.Key}={g.Value}"));
             lines.Add($"Fahrenheit={Fahrenheit}");
             lines.Add($"SnapModules={SnapModules}");
             lines.Add($"ModulePhysics={ModulePhysics}");
@@ -250,6 +310,11 @@ internal sealed class AppSettings
             lines.Add($"RecordGames={RecordGames}");
             if (Games.Count > 0)
                 lines.Add($"Games={string.Join('|', Games)}");
+            lines.Add($"FpsOverlayWindowed={FpsOverlayWindowed}");
+            if (OverlayGames.Count > 0)
+                lines.Add($"OverlayGames={string.Join('|', OverlayGames)}");
+            if (NotGames.Count > 0)
+                lines.Add($"NotGames={string.Join('|', NotGames)}");
             lines.Add($"Sounds={SoundsOn}");
             lines.Add(FormattableString.Invariant($"SoundVolume={SoundVolume}"));
             lines.Add($"SoundRepeat={SoundRepeat}");

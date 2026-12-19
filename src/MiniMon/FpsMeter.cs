@@ -37,6 +37,17 @@ internal sealed class FpsMeter : IDisposable
         public long LastKernel;
     }
 
+    private const double LowOver = 30;   // seconds of frames the 1% low is found in
+    private const int SlowestEveryMs = 100;
+
+    /// <summary>The app last asked about, whose frames are looked at one by one.</summary>
+    private Frames? _watched;
+    private bool _watchedApi;
+    private readonly Queue<long> _recent = new();
+    private readonly List<(long Time, float Milliseconds)> _slowest = new(); // of each tenth of a second, until they're taken
+    private long _lastFrame, _part;
+    private float _partSlowest;
+
     private readonly object _lock = new();
     private readonly Dictionary<int, Frames> _frames = new();
     private readonly EventRecordCallback _callback; // kept alive while ETW calls it
@@ -205,6 +216,8 @@ internal sealed class FpsMeter : IDisposable
             if (!api)
                 frames.LastKernel = time;
             queue.Enqueue(time);
+            if (frames == _watched && api == _watchedApi)
+                Watch(time);
             while (queue.Count > 0 && queue.Peek() < time - _windowTicks)
                 queue.Dequeue();
         }
@@ -237,15 +250,79 @@ internal sealed class FpsMeter : IDisposable
                 _frames.Remove(key);
 
             if (_frames.TryGetValue(pid, out var own) && Rate(own, now, stale) is float fps)
+            {
+                Watch(own, now, stale);
                 return fps;
+            }
             float? best = null;
+            Frames? busiest = null;
             foreach (var (helper, frames) in _frames)
             {
                 frames.Parent ??= ParentOf(helper);
                 if (frames.Parent == pid && Rate(frames, now, stale) is float rate && rate > (best ?? 0))
-                    best = rate;
+                    (best, busiest) = (rate, frames);
             }
+            Watch(busiest, now, stale);
             return best;
+        }
+    }
+
+    private void Watch(Frames? frames, long now, long stale)
+    {
+        bool api = frames is not null && Rate(frames.Api, now, stale) is not null;
+        if (frames == _watched && api == _watchedApi)
+            return;
+        (_watched, _watchedApi, _lastFrame, _part, _partSlowest) = (frames, api, 0, 0, 0);
+        _recent.Clear();
+        _slowest.Clear();
+    }
+
+    private void Watch(long time)
+    {
+        _recent.Enqueue(time);
+        while (_recent.Peek() < time - (long)(LowOver * Stopwatch.Frequency))
+            _recent.Dequeue();
+        if (_lastFrame != 0 && time > _lastFrame)
+        {
+            float milliseconds = (time - _lastFrame) * 1000f / Stopwatch.Frequency;
+            long part = time / (Stopwatch.Frequency * SlowestEveryMs / 1000);
+            if (part != _part)
+            {
+                if (_partSlowest > 0 && _slowest.Count < 600)
+                    _slowest.Add((_lastFrame, _partSlowest));
+                (_part, _partSlowest) = (part, 0);
+            }
+            _partSlowest = Math.Max(_partSlowest, milliseconds);
+        }
+        _lastFrame = time;
+    }
+
+    /// <summary>The FPS of the slowest 1% of the last half minute's frames, of the app last asked about; null until there are enough.</summary>
+    public float? LowFps()
+    {
+        long[] times;
+        lock (_lock)
+            times = _recent.ToArray();
+        if (times.Length < 200)
+            return null;
+        var frames = new float[times.Length - 1];
+        for (int i = 0; i < frames.Length; i++)
+            frames[i] = (times[i + 1] - times[i]) * 1000f / Stopwatch.Frequency;
+        Array.Sort(frames);
+        int slowest = Math.Max(1, frames.Length / 100);
+        float average = frames.AsSpan(frames.Length - slowest).ToArray().Average();
+        return average > 0 ? 1000 / average : null;
+    }
+
+    /// <summary>The slowest frame of every tenth of a second since the last time, by Environment.TickCount64.</summary>
+    public List<(long Time, float Milliseconds)> TakeSlowest()
+    {
+        long now = Environment.TickCount64, ticks = Stopwatch.GetTimestamp();
+        lock (_lock)
+        {
+            var taken = _slowest.Select(s => (now - (ticks - s.Time) * 1000 / Stopwatch.Frequency, s.Milliseconds)).ToList();
+            _slowest.Clear();
+            return taken;
         }
     }
 
