@@ -12,12 +12,17 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 *All of these are the same MiniMon, on different wallpapers. Nothing but its own settings was used to make them.*
 
-## New in 1.8.1
+## New in 1.8.2
+
+- **Put each name where you want it:** sliders move only the text *GPU*, *RAM* or *CPU*, left, right, up or down. The numbers and everything else stay where they are.
+- **Network speed in KB/s** below 1 MB/s, so it no longer says 0.0 when there's only a little traffic.
+- **Small fix for graphs:** they always show when you turn them on, and a style picked under **Graphs** changes every graph, also one that had its own style.
+
+And in 1.8.1:
 
 - **Twelve finished designs:** right-click MiniMon → **Profiles**, and pick one. Each arranges itself around the readings you show, and your own look is kept. [More](#start-with-a-finished-design)
 - **A simpler menu:** just the profiles and the basics, until you check **Advanced MiniMon**. Then you have everything.
 - **Updates in the menu:** **Update available** lights up when there's a new version: click it to see what's new, and update. MiniMon checks every time it starts, and then every hour. [More](#updates)
-- **Spacing for each component:** choose how close the values of the GPU, RAM, CPU and network are to each other.
 - **Move the status message** left, right, up or down, and change the look of all four messages at once.
 - **No names:** hide GPU, RAM and CPU, or the hardware's names, and leave only the numbers.
 - **"Status:" is a module:** drag it where you like, and give it a color of its own.
@@ -44,14 +49,14 @@ Want to change something about it? Check **Advanced MiniMon** in the same menu, 
 
 Choose **Appearance…**, pick something in the list and change it. You see the result at once, and nothing is kept until you press **Save**.
 
-<img src="docs/appearance.png" width="420" align="right" alt="The Appearance window, with the color, font, size, outline and spacing of everything about the GPU">
+<img src="docs/appearance.png" width="420" align="right" alt="The Appearance window, with the color, font, size, outline and place of everything about the GPU">
 
 - **Colors:** every number, name and background, or a ready-made theme. Numbers change color with their value, unless you turn that off for all of them or just one.
 - **Text:** any font on your PC, with the size, weight, italics and outline you like: for all text, for one component, or for just one number.
 - **Names and numbers:** show *RTX 4090* instead of *GPU*, a name of your own, or none at all, and choose how each value is written.
 - **Status message:** one line that sums up how your PC is doing, in your own words.
 - **Transparency:** from solid to nothing but the text, which can adapt to what's behind it.
-- **Spacing:** how close the values are, for everything or for each component.
+- **Place:** move the name of the GPU, RAM or CPU, or the status message, on its own, and choose how close all values are to each other.
 - **Frames:** around the window or any text in it, with their own thickness, color and corners.
 - **Arrow and gear:** 21 arrows, from a chevron to cat ears, and eight gears. Or no gear at all: right-click MiniMon for the settings.
 - **Any shape of window:** the text fills it, in rows, on one long line, side by side or below each other.
@@ -186,7 +191,7 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Colors:** every reading, the GPU, RAM and CPU names, top temperatures, FPS, the status messages, background, text outline, frame, the arrow, and the gear. A reading is colored automatically by its value unless you give it a color of its own.
 - **Automatic colors:** the low, medium and high colors, and the limits between them. Turn them off for all values with **Automatic colors for all values** under **Font**, or for one value on its page; a value that isn't colored by its value has the color of other text, or one you pick for it.
 - **All text:** font, size (50–200%; the window grows or shrinks with it), **Spacing** (how close the values are to each other, 0–200%), bold, shadow, and an outline of 1–12 px. With the background see-through, an outline keeps the text readable over anything.
-- **All of one component:** click a heading in the list (**GPU**, **RAM**, **CPU**, **SSD** or **Network**) to change the font, weight, size, outline and color of everything about it. What one text has of its own comes first.
+- **All of one component:** click a heading in the list (**GPU**, **RAM**, **CPU**, **SSD** or **Network**) to change the font, weight, size, outline and color of everything about it, and to move its name left, right, up or down: only the name moves, not its values. The SSD and the network have no name, so there it's the value that moves. What one text has of its own comes first.
 - **Window:** an outline of 1–50 px (1–5 px in the Classic design), and rounded corners. The background and the outline can each be made larger or smaller on every side, by the pixel (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
 - **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
 - **Adapt text and frame to what's behind the window**, under **Background**: with a see-through background, MiniMon looks at what's behind it about once a second, and makes its text, frame, arrow and gear lighter or darker so they can be told apart from it. It only looks at the colors; nothing of your screen is saved.
@@ -379,6 +384,16 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>1.8.2</b></summary>
+
+- **Sliders that move just the name:** click **GPU**, **RAM** or **CPU** in **Appearance…** and move its name left, right, up or down. Its values, and everything else, stay where they are. **SSD** and **Network** have no name: there the value moves. The sliders replace the spacing slider each of them had; the one for all text is still under **All text → Font**. Spacing that was set for just one of them no longer applies.
+- **Network speed in KB/s** below 1 MB/s. It was always in MB/s, so a little traffic was shown as 0.0.
+- **Small fix for graphs: they show when you turn them on.** Turning graphs on did nothing if no value was chosen to have one, and neither did a graph style or **Release its graph** for one value while graphs were off. Now you see the graph right away.
+- **Small fix for graphs: one style for all.** A style picked under **Graphs** is now for every graph, also one that had a style of its own. Pick another one for a single value afterwards if you want it to differ.
+
+</details>
 
 <details>
 <summary><b>1.8.1</b></summary>

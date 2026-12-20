@@ -197,18 +197,13 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     var wide = View.From(longest with { Extra = most }, new Peaks(100, 100, 100));
     wide = wide with { Fps = View.FpsOf(999), Extra = wide.Extra.With(LookColor.LowFps, Extras.Show(Extras.Of(LookColor.LowFps)!, 999, null, 0)).With(LookColor.FrameTime, Extras.Show(Extras.Of(LookColor.FrameTime)!, 99, null, 0)) };
     int arranged = 0;
-    foreach (int spacing in new[] { 100, 0, 200, -1, -2 }) // below 0: each component has its own
+    foreach (int spacing in new[] { 100, 0, 200 })
     foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single" })
     foreach (var label in new[] { StatusLabel.Default, new StatusLabel(true, "Status:", 0, 0), new StatusLabel(true, "Status:", -20, -18), new StatusLabel(true, "Status:", 90, 25) })
     foreach (bool names in new[] { true, false }) // without them, the label has a look of its own too
     foreach (var some in new[] { Reading.All | Reading.Extra, Reading.Extra, Reading.GpuTemp | Reading.CpuTemp | Reading.LowFps | Reading.FrameTime | Reading.NetDown })
     {
-        var look = new Look { StatusLabel = label, Spacing = spacing < 0 ? 100 : spacing };
-        if (spacing < 0)
-        {
-            foreach (var (part, own) in new[] { (Part.Gpu, 0), (Part.Ram, 200), (Part.Cpu, 60), (Part.Network, 200) })
-                look.SetSpacing(part, spacing == -1 ? own : 200 - own);
-        }
+        var look = new Look { StatusLabel = label, Spacing = spacing };
         foreach (var name in names ? Array.Empty<LookColor>() : new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
             look.SetName(name, new NameLook(true, false, "Not seen") { Hidden = true });
         if (!names)
@@ -236,41 +231,65 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
     Console.WriteLine($"extra readings: {arranged} arrangements checked");
 
-    // A spacing of its own that's the same as the general one changes nothing; another changes only what's the component's.
-    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single" })
-    {
-        List<Rectangle> Areas(int? gpu, Size more)
-        {
-            var look = new Look { Spacing = 80 };
-            if (gpu is int own)
-                look.SetSpacing(Part.Gpu, own);
-            using var readout = Way.Named(way, _ => true).Make(2, withExtra with { Readings = Reading.All, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, look);
-            readout.SpreadTo(readout.Size + more);
-            var all = readout.TextAreas.ToList();
-            Check($"{way}: spread no further than there's room", all.Max(a => a.Right) <= readout.Extent.Width + 2 && readout.Extent.Width <= readout.Size.Width + more.Width + 1 && readout.Extent.Height <= readout.Size.Height + more.Height + 1);
-            return all;
-        }
-        foreach (var more in new[] { Size.Empty, new Size(300, 200) })
-        {
-            Check($"{way}: the same spacing as all text changes nothing", Areas(null, more).SequenceEqual(Areas(80, more)));
-            Check($"{way}: the GPU's spacing does something", !Areas(null, more).SequenceEqual(Areas(200, more)) && !Areas(null, more).SequenceEqual(Areas(0, more)));
-        }
-    }
-
-    foreach (int own in new[] { 0, 200 })
+    static Look Moved(Part part, Point move)
     {
         var look = new Look();
-        look.SetSpacing(Part.Gpu, own);
-        using var list = Way.Named("list", _ => true).Make(1, withExtra with { Readings = Reading.GpuTemp | Reading.GpuLoad | Reading.GpuFree, Peaks = false, Fps = false, StatusMessage = null }, look);
-        var values = list.TextAreas.TakeLast(3).ToList(); // after the names
-        Check($"list, GPU spacing {own}: its values are below each other, not at {string.Join(", ", values.Select(v => v.Location))}", values.Select(v => v.X).Distinct().Count() == 1 && values.Select(v => v.Y).Distinct().Count() == 3);
+        look.SetMove(part, move);
+        return look;
     }
+
+    // Each part of the PC, moved from its place: it moves just as far, and nothing else does.
+    int moves = 0;
+    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single", "Neon", "Cards" })
+    foreach (var part in new[] { Part.Gpu, Part.Ram, Part.Cpu, Part.Ssd, Part.Network, Part.Status })
+    foreach (var move in new[] { new Point(40, 0), new Point(-60, 0), new Point(0, 30), new Point(300, 100), new Point(-300, -100) })
+    foreach (var place in new[] { GraphPlace.Off, GraphPlace.Beside, GraphPlace.Above })
+    foreach (float scale in new[] { 1f, 1.5f })
+    {
+        Readout With(Point at)
+        {
+            var look = new Look();
+            bool ready = way is "Neon" or "Cards";
+            if (ready)
+                look.Restore(ReadyMade.Profile(way, look, _ => true));
+            look.SetMove(part, at);
+            var contents = withExtra with { Readings = Reading.All | Reading.Extra, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal, Graphs = new GraphLayout(place, Reading.All, 60, 0) };
+            return ready ? new Readout(scale, false, contents, look) : Way.Named(way, _ => true).Make(scale, contents, look);
+        }
+        using var unmoved = With(Point.Empty);
+        using var there = With(move);
+        var (old, now) = (unmoved.PlacesByPart, there.PlacesByPart);
+        var by = new Size((int)Math.Round(move.X * scale), (int)Math.Round(move.Y * scale));
+        string which = $"{way}, {part} moved {move}, graphs {place}, {scale}";
+        Check($"{which}: same texts and graphs", old.Count == now.Count && old.Any(o => o.Part == part));
+        Check($"{which}: only that moved", old.Zip(now).All(z => z.Second.Area.Location - (Size)there.MadeRoom == z.First.Area.Location + (z.First.Part == part ? by : Size.Empty) && z.First.Area.Size == z.Second.Area.Size));
+        Check($"{which}: all within the window", now.All(t => t.Area.X >= 0 && t.Area.Y >= 0 && t.Area.Right <= there.Size.Width && t.Area.Bottom <= there.Size.Height));
+        moves++;
+    }
+    Console.WriteLine($"moves: {moves} checked");
+    foreach (var (mb, text) in new[] { (0f, "0 KB/s"), (0.009f, "9 KB/s"), (0.5f, "512 KB/s"), (0.99f, "1.0 MB/s"), (12.4f, "12.4 MB/s"), (118f, "118 MB/s") })
+        Check($"{mb} MB/s is written {Extras.Text(Extras.Of(LookColor.NetDown)!, mb, 1)}", Extras.Text(Extras.Of(LookColor.NetDown)!, mb, 1).Replace(',', '.') == text);
+
+    // A graph for one value: the only one where graphs were off, one more where they're on.
+    var graphed = new Look();
+    graphed.ShowGraph(Reading.GpuLoad);
+    Check("a graph for one value turns graphs on, for just that", graphed.Graphs is { Place: GraphPlace.Beside, Readings: Reading.GpuLoad });
+    graphed.Graphs = graphed.Graphs with { Place = GraphPlace.Bottom };
+    graphed.ShowGraph(Reading.CpuTemp);
+    Check("another one is added where the first is", graphed.Graphs is { Place: GraphPlace.Bottom, Readings: Reading.GpuLoad | Reading.CpuTemp });
+
+    // A style for all graphs is for those with one of their own too; one picked afterwards is kept.
+    graphed.SetGraphStyle(LookColor.GpuLoad, GraphStyle.Flames);
+    graphed.SetAllGraphStyles(GraphStyle.Bars);
+    Check("a style for all graphs is for all of them", graphed.GraphStyleOf(LookColor.GpuLoad) == GraphStyle.Bars && graphed.GraphStyleOf(LookColor.CpuLoad) == GraphStyle.Bars);
+    graphed.SetGraphStyle(LookColor.GpuLoad, GraphStyle.Flames);
+    Check("one graph can have another style afterwards", graphed.GraphStyleOf(LookColor.GpuLoad) == GraphStyle.Flames && graphed.GraphStyleOf(LookColor.CpuLoad) == GraphStyle.Bars);
 
     // The status message, moved from its place.
     foreach (string way in new[] { "line", "table", "stacked", "columns", "list" })
     foreach (var move in new[] { new Point(40, 0), new Point(-60, 0), new Point(0, 30), new Point(0, -30), new Point(-300, -100) })
     {
-        Readout With(Point place) => Way.Named(way, _ => true).Make(1, withExtra with { Readings = Reading.All, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, new Look { StatusMove = place });
+        Readout With(Point place) => Way.Named(way, _ => true).Make(1, withExtra with { Readings = Reading.All, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, Moved(Part.Status, place));
         using var unmoved = With(Point.Empty);
         using var there = With(move);
         var (old, now) = (unmoved.TextAreas, there.TextAreas);
@@ -342,19 +361,19 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     foreach (var line in kept.Save())
         again.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
     Check("the spacing is kept", again.Spacing == 35);
-    var spaced = new Look { StatusMove = new Point(-120, 35) };
-    spaced.SetSpacing(Part.Gpu, 0);
-    spaced.SetSpacing(Part.Network, 150);
+    var spaced = Moved(Part.Status, new Point(-120, 35));
+    spaced.SetMove(Part.Gpu, new Point(15, 0));
+    spaced.SetMove(Part.Network, new Point(-900, 8));
     spaced.SetPartText(Part.Status, new TextLook { Size = 130 });
     var spaced2 = new Look();
     foreach (var line in spaced.Save())
         spaced2.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
-    Check("each component's spacing and the message's place are kept", spaced2.SpacingKey == spaced.SpacingKey && spaced2.SpacingOf(Part.Gpu) == 0 && spaced2.SpacingOf(Part.Ram) == 100 && spaced2.StatusMove == spaced.StatusMove);
+    Check("where each component and the message are is kept", spaced2.MovesKey == spaced.MovesKey && spaced2.MoveOf(Part.Gpu) == new Point(15, 0) && spaced2.MoveOf(Part.Ram).IsEmpty && spaced2.MoveOf(Part.Network) == new Point(-Look.MaxMoveX, 8) && spaced2.MoveOf(Part.Status) == new Point(-120, 35));
     Check("a look for all status messages reaches each, and the label", spaced2.FontOf(LookColor.StatusWarning).Size == 130 && spaced2.FontOfWord(LookColor.StatusOptimal).Size == 130);
     spaced2.ResetPart(Part.Gpu);
     spaced2.ResetPart(Part.Network);
     spaced2.ResetPart(Part.Status);
-    Check("reset, they're as before", spaced2.SpacingKey == new Look().SpacingKey && spaced2.StatusMove.IsEmpty);
+    Check("reset, they're as before", spaced2.MovesKey.Length == 0);
     Check("the word beside the status message is kept", again.StatusLabel == kept.StatusLabel);
     var labeled = new Look();
     labeled[LookColor.StatusWord] = Color.Red;

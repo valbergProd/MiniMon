@@ -7,7 +7,7 @@ namespace MiniMon;
 internal sealed class PercentSlider : Control
 {
     private readonly float _scale;
-    private readonly string _caption;
+    private string _caption;
     private readonly int _maximum;
     private int _value;
     private bool _dragging;
@@ -31,6 +31,18 @@ internal sealed class PercentSlider : Control
         Size = new Size(S(270), S(28));
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false);
+    }
+
+    public string Caption
+    {
+        get => _caption;
+        set
+        {
+            if (value == _caption)
+                return;
+            _caption = value;
+            Invalidate();
+        }
     }
 
     /// <summary>Percent. Setting it doesn't raise <see cref="Changed"/>.</summary>

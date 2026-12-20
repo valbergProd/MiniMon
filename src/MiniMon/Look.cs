@@ -173,6 +173,11 @@ internal sealed class Look
             StatusLabel = StatusLabel with { Text = "" };
     }
 
+    /// <summary>Gives a value a graph. Where graphs were off, it's the only one.</summary>
+    public void ShowGraph(Reading reading) => Graphs = Graphs.Place == GraphPlace.Off
+        ? Graphs with { Place = GraphPlace.Beside, Readings = reading }
+        : Graphs with { Readings = Graphs.Readings | reading };
+
     /// <summary>The graphs as they were: style, time, size and colors, but where they are and which readings have one stay.</summary>
     public void ResetGraphs()
     {
@@ -203,26 +208,25 @@ internal sealed class Look
     public int Spacing { get; set; } = 100;
     public const int MaxSpacing = 200;
 
-    private readonly Dictionary<Part, int> _spacings = new();
+    private readonly Dictionary<Part, Point> _moves = new();
+    public const int MaxMoveX = 300, MaxMoveY = 100;
 
-    /// <summary>The space between the values of one part of the PC: the same as between all texts, until it has its own.</summary>
-    public int SpacingOf(Part? part) => part is Part p && _spacings.TryGetValue(p, out int own) ? own : Spacing;
+    /// <summary>What a text is moved with: the name of the GPU, RAM or CPU on its own, without its values; the SSD's and the network's values, which have no name; and the status message.</summary>
+    public static Part? MovedWith(LookColor what) => PartOf(what) is Part part && (IsName(what) || part is Part.Ssd or Part.Network or Part.Status) ? part : null;
 
-    /// <param name="percent">Null to go by the spacing of all texts again.</param>
-    public void SetSpacing(Part part, int? percent)
+    /// <summary>How far that is moved right and down from its place, in pixels at the standard size. Everything else stays where it is.</summary>
+    public Point MoveOf(Part part) => _moves.GetValueOrDefault(part);
+
+    public void SetMove(Part part, Point move)
     {
-        if (percent is int own)
-            _spacings[part] = Math.Clamp(own, 0, MaxSpacing);
+        if (move.IsEmpty)
+            _moves.Remove(part);
         else
-            _spacings.Remove(part);
+            _moves[part] = new Point(Math.Clamp(move.X, -MaxMoveX, MaxMoveX), Math.Clamp(move.Y, -MaxMoveY, MaxMoveY));
     }
 
-    /// <summary>How far the status message is moved right and down from its place, in pixels at the standard size.</summary>
-    public Point StatusMove { get; set; }
-    public const int MaxStatusMoveX = 300, MaxStatusMoveY = 100;
-
-    /// <summary>Changes whenever any of the spacing does.</summary>
-    public string SpacingKey => string.Join(',', _spacings.OrderBy(s => s.Key).Select(s => $"{s.Key} {s.Value}").Prepend($"{Spacing}"));
+    /// <summary>Changes whenever something is moved.</summary>
+    public string MovesKey => string.Join(',', _moves.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value.X} {m.Value.Y}"));
 
     /// <summary>Thickness of the outline around the text, px; 0 is none.</summary>
     public int OutlineWidth { get; set; }
@@ -325,9 +329,7 @@ internal sealed class Look
     public void ResetPart(Part part)
     {
         _parts.Remove(part);
-        _spacings.Remove(part);
-        if (part == Part.Status)
-            StatusMove = Point.Empty;
+        _moves.Remove(part);
         foreach (var what in TextsOf(part))
             ResetText(what);
     }
@@ -364,7 +366,7 @@ internal sealed class Look
     }
 
     /// <summary>Changes whenever any font does, or the frame around a text: what the texts are laid out by.</summary>
-    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {SpacingKey} {StatusMove} {(StatusLabel.On ? StatusLabel : "")}")
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {Spacing} {MovesKey} {(StatusLabel.On ? StatusLabel : "")}")
         .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}"))
         .Concat(_names.Where(n => n.Value.Hidden).Select(n => n.Key).Order().Select(n => $"no {n}")));
 
@@ -398,6 +400,13 @@ internal sealed class Look
     public GraphStyle GraphStyleOf(LookColor value) => OwnGraphStyle(value) ?? Graphs.Style;
 
     public GraphStyle? OwnGraphStyle(LookColor value) => _graphStyles.TryGetValue(OneOf(value), out var style) ? style : null;
+
+    /// <summary>Gives every graph this style, also those that had one of their own.</summary>
+    public void SetAllGraphStyles(GraphStyle style)
+    {
+        Graphs = Graphs with { Style = style };
+        _graphStyles.Clear();
+    }
 
     public void SetGraphStyle(LookColor value, GraphStyle? style)
     {
@@ -531,8 +540,7 @@ internal sealed class Look
         StatusLabel = StatusLabel.Default;
         Text = TextStyle.Default;
         TextSize = Spacing = 100;
-        _spacings.Clear();
-        StatusMove = Point.Empty;
+        _moves.Clear();
         Arrow = ArrowShape.Default;
         Gear = GearShape.Default;
         OutlineWidth = BorderWidth = 0;
@@ -649,10 +657,11 @@ internal sealed class Look
                 SetPartText(part, partLook);
             return;
         }
-        if (key.StartsWith("Look.Spacing.", StringComparison.Ordinal))
+        if (key.StartsWith("Look.Move", StringComparison.Ordinal))
         {
-            if (Enum.TryParse<Part>(key["Look.Spacing.".Length..], out var spaced) && Enum.IsDefined(spaced) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int percent))
-                SetSpacing(spaced, percent);
+            if (Enum.TryParse<Part>(key["Look.Move".Length..], out var moved) && Enum.IsDefined(moved) && value.Split('|') is { Length: 2 } move
+                && int.TryParse(move[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int right) && int.TryParse(move[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int down))
+                SetMove(moved, new Point(right, down));
             return;
         }
         if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
@@ -743,9 +752,6 @@ internal sealed class Look
                         _fixed.Add(reading);
                 }
                 break;
-            case "Look.MoveStatus" when value.Split('|') is { Length: 2 } move && int.TryParse(move[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int right) && int.TryParse(move[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int down):
-                StatusMove = new Point(Math.Clamp(right, -MaxStatusMoveX, MaxStatusMoveX), Math.Clamp(down, -MaxStatusMoveY, MaxStatusMoveY));
-                break;
             case "Look.Spacing": Spacing = Number(MaxSpacing); break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
@@ -787,10 +793,8 @@ internal sealed class Look
             yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)
             yield return FormattableString.Invariant($"Look.Spacing={Spacing}");
-        foreach (var (part, percent) in _spacings.OrderBy(s => s.Key))
-            yield return FormattableString.Invariant($"Look.Spacing.{part}={percent}");
-        if (StatusMove != Point.Empty)
-            yield return FormattableString.Invariant($"Look.MoveStatus={StatusMove.X}|{StatusMove.Y}");
+        foreach (var (part, move) in _moves.OrderBy(m => m.Key))
+            yield return FormattableString.Invariant($"Look.Move{part}={move.X}|{move.Y}");
         if (TextSize != 100)
             yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
         if (Graphs != GraphLook.Default)

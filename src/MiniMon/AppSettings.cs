@@ -101,6 +101,9 @@ internal sealed class AppSettings
     /// <summary>Which of the profiles MiniMon comes with is in use, if one is (see <see cref="ReadyMade"/>). Stored as "ReadyProfile".</summary>
     public string? ReadyProfile { get; set; }
 
+    /// <summary>How the text was arranged when something in it was moved from its place (see <see cref="Look.MoveOf"/>): that stays, or the rest would move too. Stored as "Arranged".</summary>
+    public string? Arranged { get; set; }
+
     /// <summary>
     /// The menus have everything, instead of only the profiles and the basics. Off for who's new; whoever had
     /// MiniMon before there was a choice keeps what they're used to. Stored as "Advanced".
@@ -209,6 +212,7 @@ internal sealed class AppSettings
                         settings.Look.Load(look, parts[1]); break;
                     case "GpuName" when parts[1].Length > 0: settings.GpuName = parts[1]; break;
                     case "Profile" when parts[1].Length > 0: settings.Profile = parts[1]; break;
+                    case "Arranged" when parts[1].Length > 0: settings.Arranged = parts[1]; break;
                     case "ReadyProfile" when parts[1].Length > 0: settings.ReadyProfile = parts[1]; break;
                     case "Advanced" when bool.TryParse(parts[1], out var av): settings.Advanced = av; break;
                     case "CheckUpdates" when bool.TryParse(parts[1], out var cu): settings.CheckUpdates = cu; break;
@@ -331,6 +335,8 @@ internal sealed class AppSettings
                 lines.Add(FormattableString.Invariant($"Sound.{alert}={sound.Above}|{sound.Sound}"));
             if (Profile is not null)
                 lines.Add($"Profile={Profile}");
+            if (Arranged is not null && Look.MovesKey.Length > 0)
+                lines.Add($"Arranged={Arranged}");
             if (ReadyProfile is not null)
                 lines.Add($"ReadyProfile={ReadyProfile}");
             if (GpuName is not null)

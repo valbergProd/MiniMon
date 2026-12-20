@@ -122,7 +122,7 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _theme, _fontName;
     private readonly CheckBox _boldText, _shadow, _rounded, _minimalBox, _classicBox;
     private readonly Button _save;
-    private readonly PercentSlider _backgroundSlider, _textSlider, _spacing, _partSpacing, _messageX, _messageY;
+    private readonly PercentSlider _backgroundSlider, _textSlider, _spacing, _moveX, _moveY;
     private string _saved;
     private bool _hasSaved;
     private const string Same = "As all text";
@@ -368,7 +368,12 @@ internal sealed class AppearanceForm : Form
         _ownGraph.MaxDropDownItems = GraphPainter.Names.Length + 1;
         _ownGraph.Items.Add("As all graphs");
         _ownGraph.Items.AddRange(GraphPainter.Names); // as GraphStyle
-        _ownGraph.SelectedIndexChanged += (_, _) => Change(() => _look.SetGraphStyle(Selected, _ownGraph.SelectedIndex > 0 ? (GraphStyle)(_ownGraph.SelectedIndex - 1) : null));
+        _ownGraph.SelectedIndexChanged += (_, _) => Change(() =>
+        {
+            _look.SetGraphStyle(Selected, _ownGraph.SelectedIndex > 0 ? (GraphStyle)(_ownGraph.SelectedIndex - 1) : null);
+            if (_ownGraph.SelectedIndex > 0) // to see it is why it was picked
+                _look.ShowGraph(GraphLook.ReadingOf(Selected));
+        });
         // Whether a name is shown at all, in the same place.
         _showName = Put(Check("Show the name"), x, y - S(29), w, S(24));
         _showName.CheckedChanged += (_, _) => ChangeName(n => n with { Hidden = !_showName.Checked });
@@ -386,14 +391,13 @@ internal sealed class AppearanceForm : Form
             ShowSaveState();
         };
         _statusLabelText.Leave += (_, _) => ShowSelected(); // emptied, it has its standard text back
-        // Where a part of the PC has the space between its values, and the status message where it is.
-        _partSpacing = Put(new PercentSlider(scale, _font, "Spacing", Look.MaxSpacing) { BackColor = Back, Standard = 100 }, x - S(8), y - S(31), w + S(8), S(28));
-        _partSpacing.Changed += percent => Slide(() => _look.SetSpacing(SelectedPart!.Value, percent));
-        _saveTip.SetToolTip(_partSpacing, "How close its values are to each other. The same as for all text, until you change it here; Reset makes it so again.");
-        _messageX = Put(new PercentSlider(scale, _font, "Left / right", Look.MaxStatusMoveX) { BackColor = Back, Minimum = -Look.MaxStatusMoveX, Standard = 0, Unit = " px" }, x - S(8), y - S(31), w + S(8), S(28));
-        _messageX.Changed += px => Slide(() => _look.StatusMove = _look.StatusMove with { X = px });
-        _messageY = Put(new PercentSlider(scale, _font, "Up / down", Look.MaxStatusMoveY) { BackColor = Back, Minimum = -Look.MaxStatusMoveY, Standard = 0, Unit = " px" }, x - S(8), y - S(3), w + S(8), S(28));
-        _messageY.Changed += px => Slide(() => _look.StatusMove = _look.StatusMove with { Y = px });
+        // Where the name of a part of the PC is, or the status message: only that moves.
+        _moveX = Put(new PercentSlider(scale, _font, "Left / right", Look.MaxMoveX) { BackColor = Back, Minimum = -Look.MaxMoveX, Standard = 0, Unit = " px" }, x - S(8), y - S(31), w + S(8), S(28));
+        _saveTip.SetToolTip(_moveX, MoveTip);
+        _moveX.Changed += px => Slide(() => _look.SetMove(SelectedPart!.Value, _look.MoveOf(SelectedPart!.Value) with { X = px }));
+        _moveY = Put(new PercentSlider(scale, _font, "Up / down", Look.MaxMoveY) { BackColor = Back, Minimum = -Look.MaxMoveY, Standard = 0, Unit = " px" }, x - S(8), y - S(3), w + S(8), S(28));
+        _saveTip.SetToolTip(_moveY, MoveTip);
+        _moveY.Changed += px => Slide(() => _look.SetMove(SelectedPart!.Value, _look.MoveOf(SelectedPart!.Value) with { Y = px }));
         _statusLabelMove = Put(new Label { Text = "Move it right and down, px", TextAlign = ContentAlignment.MiddleLeft }, x, y, S(176), S(24));
         _statusLabelX = Put(Number(-StatusLabel.MaxMove, StatusLabel.MaxMove), x + S(180), y, S(56), S(24));
         _statusLabelX.ValueChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { X = (int)_statusLabelX.Value });
@@ -406,7 +410,12 @@ internal sealed class AppearanceForm : Form
         _release.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Selected)!.Value, _release.Checked));
         _releaseInfo = Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + S(150), y + S(4), S(14), S(14)); // right after the text, see ShowSelected
         _releaseGraph = Put(Check("Release its graph"), x + S(160), y, S(140), S(22));
-        _releaseGraph.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.GraphOf(Selected)!.Value, _releaseGraph.Checked));
+        _releaseGraph.CheckedChanged += (_, _) => Change(() =>
+        {
+            _look.Release(Modules.GraphOf(Selected)!.Value, _releaseGraph.Checked);
+            if (_releaseGraph.Checked)
+                _look.ShowGraph(GraphLook.ReadingOf(Selected));
+        });
         _releaseAll = Put(Check("Release all"), x, y + S(23), S(300), S(22)); // of its component
         _releaseAll.CheckedChanged += (_, _) => Change(() => _look.Release(Modules.Of(Modules.ComponentOf(Selected))!.Value, _releaseAll.Checked));
 
@@ -460,12 +469,20 @@ internal sealed class AppearanceForm : Form
         Caption("Graphs", y);
         _graphs = Put(Combo(), x + S(100), y, w - S(100), S(24));
         _graphs.Items.AddRange(GraphLook.Places.Select(p => (object)p.Name).ToArray());
-        _graphs.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Place = GraphLook.Places[_graphs.SelectedIndex].Place });
+        _graphs.SelectedIndexChanged += (_, _) => Change(() =>
+        {
+            _look.Graphs = _look.Graphs with { Place = GraphLook.Places[_graphs.SelectedIndex].Place };
+            ShowSomeGraph();
+        });
         Caption("Style", y += S(29));
         _graphStyle = Put(Combo(), x + S(100), y, w - S(100), S(24));
         _graphStyle.MaxDropDownItems = GraphPainter.Names.Length;
         _graphStyle.Items.AddRange(GraphPainter.Names); // as GraphStyle
-        _graphStyle.SelectedIndexChanged += (_, _) => ChangeGraphs(l => l with { Style = (GraphStyle)_graphStyle.SelectedIndex });
+        // Also when the same one is picked again: a value's own style may be in the way of it.
+        void StyleAll() => Change(() => _look.SetAllGraphStyles((GraphStyle)_graphStyle.SelectedIndex));
+        _graphStyle.SelectedIndexChanged += (_, _) => StyleAll();
+        _graphStyle.SelectionChangeCommitted += (_, _) => StyleAll();
+        _saveTip.SetToolTip(_graphStyle, "For every graph. To give one of them another style, pick it afterwards on that value's own page.");
         Caption("Time", y += S(29));
         _graphTime = Put(Combo(), x + S(100), y, S(70), S(24));
         _graphTime.Items.AddRange(GraphLook.Periods.Select(p => (object)p.Name).ToArray());
@@ -501,6 +518,9 @@ internal sealed class AppearanceForm : Form
         _windowOnly.Add(Put(new InfoIcon(ReleaseTip, Back, Text2, Text1), x + releaseWidth + S(2), y + S(4), S(14), S(14)));
         _releaseGraphs.CheckedChanged += (_, _) => Change(() =>
         {
+            if (_releaseGraphs.Checked && _look.Graphs.Place == GraphPlace.Off)
+                _look.Graphs = _look.Graphs with { Place = GraphPlace.Beside };
+            ShowSomeGraph();
             foreach (var id in ShownGraphs)
                 _look.Release(id, _releaseGraphs.Checked);
         });
@@ -510,7 +530,11 @@ internal sealed class AppearanceForm : Form
         _graphReadings = Put(new Button { Text = "Choose readings…" }, x + S(100), y + S(28), w - S(100), S(27));
         _graphReadings.Click += (_, _) => ChooseGraphs();
         var resetGraphs = Put(new Button { Text = "Reset" }, x, y + S(28), S(92), S(27));
-        resetGraphs.Click += (_, _) => Change(() => _look.ResetGraphs());
+        resetGraphs.Click += (_, _) => Change(() =>
+        {
+            _look.ResetGraphs();
+            ShowSomeGraph();
+        });
         _saveTip.SetToolTip(resetGraphs, "Back to the standard graphs: style, time, size and colors (where they are stays)");
         y = S(344);
 
@@ -823,10 +847,11 @@ internal sealed class AppearanceForm : Form
         _release.Visible = text && window;
         bool messages = part == Part.Status, framed = text && (part is null || messages);
         _frameButton.Visible = framed;
-        _partSpacing.Visible = part is not (null or Part.Ssd or Part.Status); // the SSD has just one value
-        _partSpacing.Value = _look.SpacingOf(part);
-        _messageX.Visible = _messageY.Visible = messages && !(window && _look.IsReleased(ModuleId.Status)); // in a window of its own it's dragged
-        (_messageX.Value, _messageY.Value) = (_look.StatusMove.X, _look.StatusMove.Y);
+        bool named = part is Part.Gpu or Part.Ram or Part.Cpu; // then it's the name that's moved
+        _moveX.Visible = _moveY.Visible = named ? !_look.NameOf(what).Hidden : part is not null && !(window && _look.IsReleased(Modules.Of(what)!.Value)); // in a window of its own it's dragged
+        (_moveX.Caption, _moveY.Caption) = named ? ("Name ↔", "Name ↕") : ("Left / right", "Up / down");
+        var move = part is Part its ? _look.MoveOf(its) : Point.Empty;
+        (_moveX.Value, _moveY.Value) = (move.X, move.Y);
         var formats = text && part is null ? ValueFormat.Examples(what) : Array.Empty<string>();
         _formatCaption.Visible = _format.Visible = formats.Length > 0;
         _ownGraphCaption.Visible = _ownGraph.Visible = text && part is null && GraphLook.ReadingOf(what) != Reading.None;
@@ -1046,6 +1071,21 @@ internal sealed class AppearanceForm : Form
         _ => what,
     };
 
+    private const string MoveTip = "Moves only this text. Everything else, also the values that belong to a name, stays where it is.";
+
+    /// <summary>Graphs that are turned on are seen: if none of the values that are shown was chosen to have one, the usual ones do.</summary>
+    private void ShowSomeGraph()
+    {
+        if (_look.Graphs.Place == GraphPlace.Off || HasGraph(_look.Graphs.Readings))
+            return;
+        var readings = _look.Graphs.Readings | GraphLook.Default.Readings;
+        _look.Graphs = _look.Graphs with { Readings = HasGraph(readings) ? readings : readings | Reading.All };
+    }
+
+    /// <summary>Whether any of these values is shown.</summary>
+    private bool HasGraph(Reading readings) => Enum.GetValues<LookColor>()
+        .Any(what => (readings & GraphLook.ReadingOf(what)) != 0 && Enum.TryParse<GridItem>(what.ToString(), out var item) && _host.IsShown(item));
+
     /// <summary>A menu of the values that can have a graph. It stays open, to change several in a row.</summary>
     private void ChooseGraphs()
     {
@@ -1062,7 +1102,12 @@ internal sealed class AppearanceForm : Form
             var item = new ToolStripMenuItem(text) { Checked = (_look.Graphs.Readings & reading) != 0 };
             item.Click += (_, _) =>
             {
-                Change(() => _look.Graphs = _look.Graphs with { Readings = _look.Graphs.Readings ^ reading });
+                Change(() =>
+                {
+                    _look.Graphs = _look.Graphs with { Readings = _look.Graphs.Readings ^ reading };
+                    if ((_look.Graphs.Readings & reading) != 0 && _look.Graphs.Place == GraphPlace.Off)
+                        _look.Graphs = _look.Graphs with { Place = GraphPlace.Beside };
+                });
                 item.Checked = (_look.Graphs.Readings & reading) != 0;
             };
             menu.Items.Add(item);
@@ -1353,6 +1398,7 @@ internal sealed class AppearanceForm : Form
         _editBoxes.Enabled = grid.On;
         var graphs = _look.Graphs;
         _graphs.SelectedIndex = Array.FindIndex(GraphLook.Places, p => p.Place == graphs.Place);
+        _graphReadings.Text = graphs.Place == GraphPlace.Off || HasGraph(graphs.Readings) ? "Choose readings…" : "None chosen: choose readings…";
         _graphHeight.Value = graphs.Height;
         _graphNames.Checked = graphs.Names;
         _releaseGraphs.Checked = ShownGraphs.Any() && ShownGraphs.All(_look.IsReleased);

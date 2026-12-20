@@ -78,7 +78,8 @@ internal static class Extras
 
     private static string Watts(float v) => $"{v:0} W";
     private static string MHz(float v) => $"{v:0} MHz";
-    private static string Speed(float v) => v < 99.95f ? $"{v:0.0} MB/s" : $"{v:0} MB/s";
+    /// <summary>In KB below 1 MB, or what's usual when nothing is being downloaded would be just 0.0.</summary>
+    private static string Speed(float v) => v * 1024 < 999.5f ? $"{v * 1024:0} KB/s" : v < 99.95f ? $"{v:0.0} MB/s" : $"{v:0} MB/s";
 
     public static Extra? Of(LookColor what) => what >= LookColor.GpuHotSpot ? Array.Find(All, e => e.What == what) : null;
 

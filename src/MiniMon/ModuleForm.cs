@@ -130,6 +130,7 @@ internal sealed class ModuleForm : Form
         {
             _arrangements = Modules.Arrangements(Id, _main.IsShown).Select(a => FrameSetup.Arrangement(a)).ToArray();
             var size = Size;
+            Size? moved = null; // the room made for a name that was moved left or up
             var (contents, _, _, around) = now;
             var before = _laidOut.Item4;
             size += new Size(around.Left + around.Right - before.Left - before.Right, around.Top + around.Bottom - before.Top - before.Bottom);
@@ -137,7 +138,11 @@ internal sealed class ModuleForm : Form
             {
                 using var next = new Readout(_textScale, oneLine: true, contents, CurrentLook, _arrangement, useGrid: false);
                 if (!next.IsEmpty)
+                {
                     size += next.Size - _readout.Size;
+                    if (next.MovesKey != _readout.MovesKey)
+                        moved = (Size)next.MadeRoom - (Size)_readout.MadeRoom;
+                }
             }
             else if (!IsGraph && NaturalSize(_textScale) is var natural && (size.Width < natural.Width / 2 || size.Height < natural.Height / 2))
             {
@@ -154,7 +159,10 @@ internal sealed class ModuleForm : Form
             {
                 // Larger or smaller, such as the status message for another status: away from what it's at.
                 var (right, bottom) = Visible ? _main.AnchorOf(this) : default;
-                Bounds = new Rectangle(right ? Right - size.Width : Left, bottom ? Bottom - size.Height : Top, size.Width, size.Height); // which lays it out
+                if (moved is Size by) // everything else stays where it is on the screen
+                    Bounds = new Rectangle(Left - by.Width, Top - by.Height, size.Width, size.Height);
+                else
+                    Bounds = new Rectangle(right ? Right - size.Width : Left, bottom ? Bottom - size.Height : Top, size.Width, size.Height); // which lays it out
             }
         }
         Redraw();

@@ -1119,6 +1119,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     private string? _wayBeforeGrid; // how the text was arranged before a frame setup
+    private float? _movedScale;   // the text size when something was last moved from its place; null like the next
+    private Size? _movedExtra;    // and how much room it was spread over
     private float? _fitScale;     // the text size the window was last fitted to; null once the user resizes it
 
     /// <summary>Another frame setup or size of all text: the window gets the size it needs, so the text isn't shrunk or stretched to fit.</summary>
@@ -1129,6 +1131,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _wayBeforeGrid = _way?.Name;
         float scale = _fitScale ?? _readoutScale;
         _fitScale = scale;
+        (_movedScale, _movedExtra, _settings.Arranged) = (null, null, null);
         _rearranged = false;
         MinimumSize = Size.Empty;
         MeasureReadouts();
@@ -1149,8 +1152,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     /// <summary>What's shown has changed: measure again and refit the text to the window.</summary>
-    private void ReadoutChanged()
+    /// <param name="asMoved">The texts stay spread as they were when something was moved from its place.</param>
+    private void ReadoutChanged(bool asMoved = false)
     {
+        if (!asMoved)
+            _movedExtra = null;
         MeasureReadouts();
         if (_rearranged)
         {
@@ -1171,9 +1177,16 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     private void MessageChanged()
     {
-        Size change;
+        Size change, before;
+        bool moved = _way is not null && _readout.MovesKey != _settings.Look.MovesKey;
         using (var next = NewReadout(_readoutScale, _way?.Name))
-            change = next.Size - _readout.Size;
+        {
+            if (moved)
+                (_settings.Arranged, _movedScale, _movedExtra) = (_way!.Name, _readoutScale, _readout.Extra);
+            if (_movedExtra is Size extra)
+                next.SpreadBy(extra);
+            (change, before) = (_movedExtra is null ? next.Size - _readout.Size : next.Extent - _readout.Extent, (Size)next.MadeRoom - (Size)_readout.MadeRoom);
+        }
         if (change != Size.Empty && IsHandleCreated && WindowState == FormWindowState.Normal)
         {
             MinimumSize = Size.Empty;
@@ -1182,9 +1195,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             int width = Math.Min(Width + change.Width, screen.Width), height = Math.Min(Height + change.Height, screen.Height);
             int left = Left + Width / 2 > screen.Left + screen.Width / 2 ? Right - width : Left;
             int top = change.Height != 0 && Top + Height / 2 > screen.Top + screen.Height / 2 ? Bottom - height : Top;
+            if (moved) // the room is made on the side it was moved to: everything else stays where it is on the screen
+                (left, top) = (Left - before.Width, Top - before.Height);
             Bounds = new Rectangle(Math.Clamp(left, screen.Left, screen.Right - width), top, width, height);
         }
-        ReadoutChanged();
+        ReadoutChanged(asMoved: true);
     }
 
     /// <summary>
@@ -1743,9 +1758,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var contents = ReadoutContents;
         if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs)
             FitToReadout();
-        else if (_readout.SpacingKey != look.SpacingKey && IsSnug)
+        else if (_readout.Spacing != look.Spacing && IsSnug)
             FitToReadout(); // it goes on being just large enough
-        else if (_readout.Contents != ReadoutContents || _readout.StatusMove != look.StatusMove) // the status message or a name
+        else if (_readout.Contents != ReadoutContents || _readout.MovesKey != look.MovesKey) // the status message or a name, or something was moved
             MessageChanged();
         else if (otherGear || _readout.FontsKey != look.FontsKey)
             ReadoutChanged();
@@ -1941,7 +1956,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             {
                 var window = Marshal.PtrToStructure<RECT>(m.LParam);
                 KeepReadable(ref window, (int)m.WParam);
-                _fitScale = null;
+                (_fitScale, _movedScale, _movedExtra, _settings.Arranged) = (null, null, null, null);
                 Marshal.StructureToPtr(window, m.LParam, false);
                 m.Result = (IntPtr)1;
                 return;
@@ -2402,12 +2417,19 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
         if (_ways.Count == 0)
             MeasureReadouts();
-        var way = Way.BestIn(_ways, area.Size);
+        // What was moved from its place stays there among the rest, until the user resizes the window.
+        var way = (_settings.Look.MovesKey.Length > 0 || _movedScale is not null ? _ways.Find(w => w.Name == _settings.Arranged) : null) ?? Way.BestIn(_ways, area.Size);
         float target = _scale * Math.Max(MinZoom, way.ZoomIn(area.Size));
         if (_readout.IsEmpty || way.Base.Width <= 1)
             target = _readoutScale; // all released: nothing to fit
         // The window was made for this text size: rounding in the zoom shouldn't make it another.
-        if (_fitScale is float made)
+        if (_movedScale is float was && way.Name == _settings.Arranged)
+        {
+            using var same = NewReadout(was, way.Name);
+            if (same.Size.Width <= area.Width && same.Size.Height <= area.Height)
+                target = was;
+        }
+        else if (_fitScale is float made)
         {
             using var same = NewReadout(made, way.Name);
             var size = same.Size;
@@ -2431,7 +2453,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _way = way;
         }
 
-        _readout.SpreadTo(area.Size);
+        if (_movedExtra is Size kept && _readoutScale == _movedScale)
+            _readout.SpreadBy(kept);
+        if (_movedExtra is null || _readout.Extent.Width > area.Width || _readout.Extent.Height > area.Height)
+            _readout.SpreadTo(area.Size);
         _readoutOrigin = new Point(area.Left + (area.Width - _readout.Extent.Width) / 2,
                                    area.Top + (area.Height - _readout.Extent.Height) / 2);
         Invalidate();
