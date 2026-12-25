@@ -4,6 +4,8 @@
 
 **A tiny hardware monitor for Windows that looks exactly the way you want it to.**
 
+![MiniMon as one see-through line over a night sky: GPU in blue, RAM in purple and CPU in yellow with their temperature, load and free memory, then the network speed and MEDIUM LOAD](docs/one-line.png)
+
 MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else, and uses next to no resources. Every number, color, font, graph and frame in it is yours to change. Or pick a finished design and change nothing at all.
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
