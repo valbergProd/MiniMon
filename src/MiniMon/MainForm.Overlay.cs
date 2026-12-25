@@ -350,6 +350,10 @@ internal sealed partial class MainForm
         public bool Minimal => Use.Setup.Minimal;
 
         public void ShowLook() => _main.OverlayChanged(keep: false);
+        public IEnumerable<(LookColor What, bool Divided)> DividerPlaces =>
+            _main._overlay?.Readout?.OnLine().Skip(1).Select(t => (t.What, t.Divided)) ?? Enumerable.Empty<(LookColor, bool)>();
+
+        public float ScaleOf(Part part) => _main._overlay?.Readout?.Scale ?? 1;
 
         public void SetDesign(bool minimal)
         {

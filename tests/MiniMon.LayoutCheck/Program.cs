@@ -267,6 +267,51 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         moves++;
     }
     Console.WriteLine($"moves: {moves} checked");
+
+    // The download and the upload, further from each other or closer.
+    int distances = 0;
+    foreach (string way in new[] { "line", "divided line", "table", "stacked", "pairs", "columns", "list", "single", "Neon", "Cards" })
+    foreach (int apart in new[] { 1, 40, 300, -1, -20, -1000 })
+    foreach (bool all in new[] { true, false })
+    foreach (var place in new[] { GraphPlace.Off, GraphPlace.Beside })
+    foreach (float scale in new[] { 0.737f, 1f, 1.5f })
+    {
+        Readout With(float px)
+        {
+            var look = new Look();
+            bool ready = way is "Neon" or "Cards";
+            if (ready)
+                look.Restore(ReadyMade.Profile(way, look, _ => true));
+            if (way == "divided line")
+                look.SetDividerBefore(LookColor.NetUp, true);
+            look.NetworkApart = px / scale;
+            var contents = withExtra with { Readings = all ? Reading.All | Reading.Extra : Reading.All | Reading.NetDown | Reading.NetUp, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal, Graphs = new GraphLayout(place, Reading.All, 60, 0) };
+            return ready ? new Readout(scale, false, contents, look) : Way.Named(way == "divided line" ? "line" : way, _ => true).Make(scale, contents, look);
+        }
+        using var usual = With(0);
+        using var there = With(apart);
+        string which = $"{way}, network {apart} px apart, {(all ? "all values" : "network only")}, graphs {place}, {scale}";
+        var (down, up, down2, up2) = (usual.AreaOf(LookColor.NetDown)!.Value, usual.AreaOf(LookColor.NetUp)!.Value, there.AreaOf(LookColor.NetDown)!.Value, there.AreaOf(LookColor.NetUp)!.Value);
+        bool aside = Math.Abs(down.Y - up.Y) < down.Height / 2, downFirst = aside ? down.X <= up.X : down.Y <= up.Y;
+        int Between(Rectangle d, Rectangle u) => (aside ? u.X - d.X : u.Y - d.Y) * (downFirst ? 1 : -1);
+        if (apart > -1000)
+            Check($"{which}: just that far, not {Between(down2, up2) - Between(down, up)}", Between(down2, up2) - Between(down, up) == apart || !aside && apart == -20 && Between(down2, up2) == 0);
+        Check($"{which}: they don't change places", Between(down2, up2) >= 0);
+        Check($"{which}: the first stays", downFirst ? down2 == down : up2 == up);
+        Check($"{which}: all within the window", there.TextAreas.All(t => t.X >= 0 && t.Y >= 0 && t.Right <= there.Size.Width + 1 && t.Bottom <= there.Size.Height + 1));
+        int Overlaps(Readout r) => r.TextAreas.SelectMany((a, i) => r.TextAreas.Skip(i + 1).Where(z => Rectangle.Intersect(a, z) is { Width: > 1, Height: > 3 })).Count();
+        if (apart > 0 && way is not ("Neon" or "Cards"))
+            Check($"{which}: nothing over anything else", Overlaps(there) <= Overlaps(usual));
+        distances++;
+    }
+    Console.WriteLine($"network distances: {distances} checked");
+    var farther = new Look { NetworkApart = -12.25f };
+    var farther2 = new Look();
+    foreach (var line in farther.Save())
+        farther2.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("the network's distance is kept", farther2.NetworkApart == -12.25f && farther2.MovesKey == farther.MovesKey && farther.MovesKey.Length > 0);
+    farther2.ResetPart(Part.Network);
+    Check("reset, the network's distance is as before", farther2.NetworkApart == 0 && farther2.MovesKey.Length == 0);
     foreach (var (mb, text) in new[] { (0f, "0 KB/s"), (0.009f, "9 KB/s"), (0.5f, "512 KB/s"), (0.99f, "1.0 MB/s"), (12.4f, "12.4 MB/s"), (118f, "118 MB/s") })
         Check($"{mb} MB/s is written {Extras.Text(Extras.Of(LookColor.NetDown)!, mb, 1)}", Extras.Text(Extras.Of(LookColor.NetDown)!, mb, 1).Replace(',', '.') == text);
 
@@ -362,13 +407,13 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         again.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
     Check("the spacing is kept", again.Spacing == 35);
     var spaced = Moved(Part.Status, new Point(-120, 35));
-    spaced.SetMove(Part.Gpu, new Point(15, 0));
-    spaced.SetMove(Part.Network, new Point(-900, 8));
+    spaced.SetMove(Part.Gpu, new PointF(15.125f, 0));
+    spaced.SetMove(Part.Network, new Point(-1900, 8));
     spaced.SetPartText(Part.Status, new TextLook { Size = 130 });
     var spaced2 = new Look();
     foreach (var line in spaced.Save())
         spaced2.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
-    Check("where each component and the message are is kept", spaced2.MovesKey == spaced.MovesKey && spaced2.MoveOf(Part.Gpu) == new Point(15, 0) && spaced2.MoveOf(Part.Ram).IsEmpty && spaced2.MoveOf(Part.Network) == new Point(-Look.MaxMoveX, 8) && spaced2.MoveOf(Part.Status) == new Point(-120, 35));
+    Check("where each component and the message are is kept", spaced2.MovesKey == spaced.MovesKey && spaced2.MoveOf(Part.Gpu) == new PointF(15.125f, 0) && spaced2.MoveOf(Part.Ram).IsEmpty && spaced2.MoveOf(Part.Network) == new Point(-Look.MaxMoveX, 8) && spaced2.MoveOf(Part.Status) == new Point(-120, 35));
     Check("a look for all status messages reaches each, and the label", spaced2.FontOf(LookColor.StatusWarning).Size == 130 && spaced2.FontOfWord(LookColor.StatusOptimal).Size == 130);
     spaced2.ResetPart(Part.Gpu);
     spaced2.ResetPart(Part.Network);
@@ -576,6 +621,77 @@ for (int gray = 0; gray < 256; gray += 5)
         Check($"{what}: one line in its own shape", Way.BestIn(ways, ways[1].Base).Name == Way.Line);
     }
 }
+// The outline is where the background is, however large that is made; its own pixels come on top.
+foreach (int thick in new[] { 1, 4, 20 })
+foreach (float dpi in new[] { 1f, 1.5f })
+foreach (var background in new[] { default, new Edges(0, -10, 0, -4), new Edges(30, 5, 7, 60) })
+{
+    var look = new Look { BorderWidth = thick, BackgroundEdges = background };
+    var window = new Size(700, 220);
+    Check($"the outline of {thick} px follows the background {background.Save()}", Chrome.Frame(look, true, dpi, window) == Chrome.Background(look, true, dpi, window));
+    look.FrameEdges = new Edges(3, 3, 3, 3);
+    var saved = new Look();
+    foreach (var line in look.Save())
+        saved.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("the outline's own pixels are kept", saved.FrameEdges == look.FrameEdges && saved.BackgroundEdges == background);
+}
+var older = new Look();
+older.Load("Look.BackgroundEdges", "0|-10|0|-4");
+older.Load("Look.FrameEdges", "0|-11|7|-11");
+Check("an outline from before 1.8.3 follows the background", older.FrameEdges == default);
+
+// Where the dividers are: the user's own choice of places is kept, and comes before the standard.
+{
+    var look = new Look();
+    Check("no choice to begin with", look.DividerBefore(LookColor.GpuTemp) is null && !look.Save().Any(l => l.StartsWith("Look.DividersAt")));
+    look.SetDividerBefore(LookColor.GpuTemp, true);
+    look.SetDividerBefore(LookColor.CpuLabel, false);
+    look.SetDividerBefore(LookColor.StatusHeavy, false);
+    var saved = new Look();
+    foreach (var line in look.Save())
+        saved.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("divider places kept", saved.DividersKey == look.DividersKey && saved.DividerBefore(LookColor.GpuTemp) == true && saved.DividerBefore(LookColor.CpuLabel) == false && saved.DividerBefore(LookColor.StatusOptimal) == false);
+    saved.Load("Look.DividersAt", "+GpuLoad,nonsense,-,+999,-RamLabel");
+    Check("divider places read", saved.DividersKey.EndsWith("-RamLabel") && saved.DividerBefore(LookColor.GpuLoad) == true && saved.DividerBefore(LookColor.GpuTemp) is null);
+    saved.ResetDividers();
+    Check("divider places reset", saved.DividersKey == new Look().DividersKey);
+}
+
+// Dividers: every style can be drawn at any size, stays in its place, and has the room it needs.
+foreach (var about in DividerLook.Styles)
+{
+    foreach (var (width, height) in new[] { (1, 1), (1, 200), (2, 4), (60, 4), (60, 200), (about.Width, 23), (about.Width, 90) })
+    foreach (bool own in new[] { false, true })
+    {
+        using var bitmap = new Bitmap(width + 40, height + 40);
+        using var g = Graphics.FromImage(bitmap);
+        g.Clear(Color.Black);
+        DividerPainter.Paint(g, new Rectangle(20, 20, width, height), about.Style, about.Color ?? Color.White, own, index: height % 2);
+        bool drawn = false, outside = false;
+        for (int px = 0; px < bitmap.Width; px++)
+        for (int py = 0; py < bitmap.Height; py++)
+        {
+            if (bitmap.GetPixel(px, py) is not { R: 0, G: 0, B: 0 })
+                (drawn, outside) = (true, outside || width >= 8 && height >= 20 && (px < 18 || px > width + 21 || py < 18 || py > height + 21));
+        }
+        Check($"divider {about.Name} {width}x{height}: drawn, in its place", drawn == (about.Style != DividerStyle.None) && !outside);
+    }
+    foreach (int height in new[] { 0, 4, 40, 200 })
+    foreach (var background in new[] { default, new Edges(0, -10, 0, -4), new Edges(5, 30, 5, 2), new Edges(0, -50, 0, 60) })
+    {
+        var look = new Look { Divider = new DividerLook(about.Style, about.Width, height), BackgroundEdges = background };
+        var room = Chrome.Around(look, minimal: true, 1);
+        var content = new Rectangle(room.Left, room.Top, 300, 37);
+        var at = look.Divider.Place(new Rectangle(100, content.Top + 7, about.Width, 23), new DividerRoom(content, background, content, 1));
+        Check($"divider {about.Name}, {height} px, background {background.Save()}: room for it", about.Style == DividerStyle.None || at.Top >= 0 && at.Bottom <= content.Bottom + room.Bottom && at.Height >= 1 && (height == 0 || at.Height == height));
+        var kept = new Look();
+        foreach (var line in look.Save())
+            kept.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+        Check($"divider {about.Name}, {height} px, is kept", kept.Divider == look.Divider);
+    }
+}
+Check("a strange divider is the standard one", DividerLook.Parse("Nothing|x") == DividerLook.Default && DividerLook.Parse("Gem|999|1") == new DividerLook(DividerStyle.Gem, DividerLook.MaxWidth, DividerLook.MinHeight));
+
 Console.WriteLine("modules, snapping, graphs, formats, colors, frames, updates and window shapes checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");

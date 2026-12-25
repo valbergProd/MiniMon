@@ -281,6 +281,9 @@ internal sealed class Readout : IDisposable
     private static readonly Cell FpsCell = new(LookColor.Fps, v => v.Fps);
 
     private readonly float _scale;
+
+    /// <summary>How large it's drawn: how many pixels on the screen one at the standard size is.</summary>
+    public float Scale => _scale;
     private readonly Look _look;
     private readonly FrameSetup? _grid;
     private readonly bool _paintsBoxes;
@@ -320,6 +323,12 @@ internal sealed class Readout : IDisposable
     /// <summary>The space between the texts it was laid out with (see <see cref="Look.Spacing"/>).</summary>
     public int Spacing { get; }
 
+    /// <summary>The width of the dividers it was laid out with (see <see cref="DividerLook.Space"/>).</summary>
+    public int DividerSpace { get; }
+
+    /// <summary>Which dividers it was made for (see <see cref="Look.DividersKey"/>).</summary>
+    public string DividersKey { get; }
+
     /// <summary>What was moved from its place, and how far (see <see cref="Look.MovesKey"/>).</summary>
     public string MovesKey { get; }
 
@@ -356,6 +365,8 @@ internal sealed class Readout : IDisposable
         GridKey = _look.Grid.Key;
         TextSize = _look.TextSize;
         Spacing = _look.Spacing;
+        DividerSpace = _look.Divider.Space;
+        DividersKey = _look.DividersKey;
         MovesKey = _look.MovesKey;
         _grid = arrangement ?? (useGrid && _look.Grid.On ? _look.Grid : null);
         _paintsBoxes = arrangement is null;
@@ -394,8 +405,77 @@ internal sealed class Readout : IDisposable
         _edgeGraphs.Clear();
         _status = null;
         _madeRoom = Point.Empty;
-        var size = (_grid is not null ? LayOutGrid(_grid) : null) ?? (OneLine || _components.Length == 0 ? LayOutLine() : LayOutTable());
+        // On one line the download and the upload are laid out as far apart as the user wants; elsewhere they're moved there.
+        Size size = _grid is not null && LayOutGrid(_grid) is Size inGrid ? SetApart(inGrid) : OneLine || _components.Length == 0 ? LayOutLine() : SetApart(LayOutTable());
         return AddEdgeGraphs(MoveParts(size));
+    }
+
+    /// <summary>Where a value is, or null if it isn't shown.</summary>
+    internal Rectangle? AreaOf(LookColor what) => _cells.FindIndex(c => c.Cell.What == what) is >= 0 and var i ? Rectangle.FromLTRB(_cells[i].Left, _cells[i].Y, _cells[i].Right, _cells[i].Y + FaceOf(what).Font.Height) : null;
+
+    /// <summary>How much further apart than usual the download and the upload are, px (see <see cref="Look.NetworkApart"/>).</summary>
+    private int Apart => (int)Math.Round(_look.NetworkApart * _scale);
+
+    /// <summary>
+    /// Moves the second of the download and the upload further from the first or closer to it: to the
+    /// side if they're side by side, else down or up. What comes after it goes along, unless it's in
+    /// boxes: those stay as they are. They can't change places.
+    /// </summary>
+    private Size SetApart(Size size)
+    {
+        int down = _cells.FindIndex(c => c.Cell.What == LookColor.NetDown), up = _cells.FindIndex(c => c.Cell.What == LookColor.NetUp);
+        if (Apart == 0 || down < 0 || up < 0)
+            return size;
+
+        int Middle(int cell) => _cells[cell].Y + FaceOf(_cells[cell].Cell.What).Font.Height / 2;
+        bool SameRow(int top, LookColor what, int cell) => Math.Abs(top + FaceOf(what).Font.Height / 2 - Middle(cell)) < LineHeight / 2;
+        bool aside = SameRow(_cells[down].Y, LookColor.NetDown, up);
+        var (first, second) = (aside ? _cells[down].Left <= _cells[up].Left : _cells[down].Y <= _cells[up].Y) ? (down, up) : (up, down);
+        int by = Math.Max(Apart, aside ? _cells[first].Right - _cells[second].Right : _cells[first].Y - _cells[second].Y);
+        var from = _cells[second];
+        bool alone = _boxes.Count > 0;
+        bool Goes(LookColor what, int left, int top) => what == from.Cell.What || !alone && (aside ? left > from.Left && SameRow(top, what, second) : top > from.Y && !SameRow(top, what, second));
+
+        // First what goes, then the moving: it's decided by where everything was.
+        var cells = _cells.Select(c => Goes(c.Cell.What, c.Left, c.Y)).ToList();
+        var labels = _labels.Select(l => Goes(l.What, l.X, l.Y)).ToList();
+        var graphs = _graphs.Select(g => Contents.Graphs.Place == GraphPlace.Row ? !aside && !alone && g.Area.Top > from.Y : _cells.FindIndex(c => c.Cell.What == g.What) is >= 0 and var owner && cells[owner]).ToList();
+        bool message = _status is Point s && Goes(StatusText, s.X, s.Y);
+        int right = aside ? by : 0, lower = aside ? 0 : by, widest = size.Width, lowest = size.Height;
+        for (int i = 0; i < cells.Count; i++)
+        {
+            if (!cells[i])
+                continue;
+            var cell = _cells[i] = _cells[i] with { Left = _cells[i].Left + right, Right = _cells[i].Right + right, Y = _cells[i].Y + lower };
+            var room = FrameRoom(cell.Cell.What);
+            widest = Math.Max(widest, cell.Right + room.Right);
+            lowest = Math.Max(lowest, cell.Y + FaceOf(cell.Cell.What).Font.Height + room.Bottom);
+        }
+        for (int i = 0; i < labels.Count; i++)
+        {
+            if (!labels[i])
+                continue;
+            var label = _labels[i] = _labels[i] with { X = _labels[i].X + right, Y = _labels[i].Y + lower };
+            widest = Math.Max(widest, label.X + WidthOf(label.What, label.Text) + FrameRoom(label.What).Right);
+            lowest = Math.Max(lowest, label.Y + FaceOf(label.What).Font.Height + FrameRoom(label.What).Bottom);
+        }
+        for (int i = 0; i < graphs.Count; i++)
+        {
+            if (!graphs[i])
+                continue;
+            var area = _graphs[i].Area;
+            area.Offset(right, lower);
+            _graphs[i] = _graphs[i] with { Area = area };
+            (widest, lowest) = (Math.Max(widest, area.Right), Math.Max(lowest, area.Bottom));
+        }
+        if (message)
+        {
+            var at = _status!.Value + new Size(right, lower);
+            _status = at;
+            widest = Math.Max(widest, at.X + WidthOf(StatusText, _message!) + FrameRoom(StatusText).Right);
+            lowest = Math.Max(lowest, at.Y + FaceOf(StatusText).Font.Height + FrameRoom(StatusText).Bottom);
+        }
+        return new Size(widest, lowest);
     }
 
     /// <summary>Moves the names and the status message as far as the user wants them from their places (see <see cref="Look.MovedWith"/>), and makes the room they need there. Nothing else moves.</summary>
@@ -407,7 +487,7 @@ internal sealed class Readout : IDisposable
             return size;
 
         var area = new Rectangle(Point.Empty, size);
-        Size By(Part? part) => part is Part its && _look.MoveOf(its) is var move ? new Size(S(move.X), S(move.Y)) : Size.Empty;
+        Size By(Part? part) => part is Part its && _look.MoveOf(its) is var move ? new Size((int)Math.Round(move.X * _scale), (int)Math.Round(move.Y * _scale)) : Size.Empty;
         void Needs(LookColor what, int left, int right, int top)
         {
             var room = FrameRoom(what);
@@ -839,12 +919,22 @@ internal sealed class Readout : IDisposable
         var row = BandOf(0, all);
 
         // Extra room goes between the values, and on both sides of the lines between the components.
-        int parts = _components.Length + (_message is null ? 0 : 1);
-        int between = _components.Sum(c => c.Cells.Count(v => v != c.Peak) - (c.Named ? 0 : 1)) + (_fps && _components.Length > 0 ? 1 : 0)
-            + Math.Max(0, _extras.Length - (_fps || _components.Length > 0 ? 0 : 1));
-        int wider = Share(_extra.Width, between + 2 * (parts - 1), 2.5f);
+        // A top temperature stays close to the temperature it belongs to.
+        int wider = Share(_extra.Width, OnLine().Skip(1).Sum(t => t.Divided ? 2 : t.IsPeak ? 0 : 1), 2.5f);
 
         int x = 0;
+        // A divider wider than a hairline has a little air on both sides, however close the rest is.
+        void Divide()
+        {
+            int between = Math.Max(Gap(28), 2 * Gap(14)) + 2 * wider, wide = DividerSpace > 1 ? Math.Max(1, S(DividerSpace)) : 1, before = Gap(14) + wider;
+            if (wide > 1)
+            {
+                between = Math.Max(between, wide + 2 * Gap(5));
+                before = (between - wide + 1) / 2;
+            }
+            _dividers.Add(new Rectangle(x + before, 0, wide, row.Height));
+            x += between;
+        }
         void Add(Cell? cell, int gap)
         {
             if (cell is null)
@@ -856,13 +946,21 @@ internal sealed class Readout : IDisposable
             x += room.Right + GraphRoom(cell.What) - GraphRoomBefore(cell.What);
         }
 
+        // Before a text: the divider if there is one, else the gap; nothing before the first.
+        int Before(LookColor what, bool standard, int gap)
+        {
+            if (x == 0)
+                return 0;
+            if (!IsDivided(what, standard))
+                return gap;
+            Divide();
+            return 0;
+        }
+
         foreach (var c in _components)
         {
-            if (x > 0)
-            {
-                _dividers.Add(new Rectangle(x + Gap(14) + wider, 0, 1, row.Height));
-                x += Math.Max(Gap(28), 2 * Gap(14)) + 2 * wider;
-            }
+            int gapBefore = Before(c.What, true, Gap(14) + wider); // moves x itself for a divider
+            x += gapBefore;
             int start = x;
             if (c.Named)
             {
@@ -870,30 +968,70 @@ internal sealed class Readout : IDisposable
                 _labels.Add((c.Label, c.What, c.Color, x + room.Left, TopOf(c.What, row)));
                 x += room.Left + RoomFor(c.What, c.Label) + room.Right;
             }
-            int First(int gap) => x == start ? 0 : gap; // nothing before it
-            Add(c.Temp, First(Gap(8) + wider));
-            Add(c.Peak, First(Gap(6)));
-            Add(c.Load, First(Gap(10) + wider));
-            Add(c.Memory, First(Gap(10) + wider));
-            Add(c.Free, First(Gap(10) + wider));
+            void Value(Cell? cell, int gap)
+            {
+                if (cell is not null)
+                    Add(cell, x == start ? 0 : Before(cell.What, false, gap));
+            }
+            Value(c.Temp, Gap(8) + wider);
+            Value(c.Peak, Gap(6));
+            Value(c.Load, Gap(10) + wider);
+            Value(c.Memory, Gap(10) + wider);
+            Value(c.Free, Gap(10) + wider);
             PlaceRowGraphs(c.Texts, new Rectangle(start, 0, x - start, row.Height));
         }
         if (_fps)
-            Add(FpsCell, x > 0 ? Gap(14) + wider : 0);
-        foreach (var extra in _extras)
-            Add(extra, x > 0 ? Gap(14) + wider : 0);
+            Add(FpsCell, Before(LookColor.Fps, false, Gap(14) + wider));
+        for (int i = 0; i < _extras.Length; i++)
+        {
+            var what = _extras[i].What;
+            bool divided = IsDivided(what, StartsGroup(i));
+            int gap = Gap(14) + wider, apart = 0;
+            if (what == LookColor.NetUp && i > 0 && _extras[i - 1].What == LookColor.NetDown)
+                apart = Math.Max(Apart, -(divided ? 0 : gap) - SlotFor(what, Contents.LargeMemory)); // they can't change places
+            if (divided)
+                x += apart / 2; // a divider stays in the middle
+            int before = Before(what, StartsGroup(i), gap);
+            Add(_extras[i], before + (divided ? apart - apart / 2 : apart));
+        }
         if (_message is not null)
         {
-            if (x > 0)
-            {
-                _dividers.Add(new Rectangle(x + Gap(14) + wider, 0, 1, row.Height));
-                x += Math.Max(Gap(28), 2 * Gap(14)) + 2 * wider;
-            }
+            int gapBefore = Before(StatusText, true, Gap(14) + wider);
+            x += gapBefore;
             var room = FrameRoom(StatusText);
             _status = new Point(x + room.Left, TopOf(StatusText, row));
             x += room.Left + WidthOf(StatusText, _message) + room.Right;
         }
         return new Size(x, row.Height);
+    }
+
+    private bool IsDivided(LookColor what, bool standard) => _look.DividerBefore(what) ?? standard;
+
+    /// <summary>
+    /// The texts in the order they have on one line, and which have a divider before them; the first never does. A
+    /// component's first text goes by the component's name, shown or not.
+    /// </summary>
+    public IEnumerable<(LookColor What, bool Divided, bool IsPeak)> OnLine()
+    {
+        foreach (var c in _components)
+        {
+            yield return (c.What, IsDivided(c.What, true), false);
+            foreach (var cell in new[] { c.Temp, c.Peak, c.Load, c.Memory, c.Free }.OfType<Cell>().Skip(c.Named ? 0 : 1))
+                yield return (cell.What, IsDivided(cell.What, false), cell == c.Peak);
+        }
+        if (_fps)
+            yield return (LookColor.Fps, IsDivided(LookColor.Fps, false), false);
+        for (int i = 0; i < _extras.Length; i++)
+            yield return (_extras[i].What, IsDivided(_extras[i].What, StartsGroup(i)), false);
+        if (_message is not null)
+            yield return (LookColor.StatusOptimal, IsDivided(StatusText, true), false);
+    }
+
+    /// <summary>Whether an extra value, on one line, is about something else than what's before it. 1% low and frame time go with the FPS.</summary>
+    private bool StartsGroup(int extra)
+    {
+        var part = Look.PartOf(_extras[extra].What);
+        return extra > 0 ? part != Look.PartOf(_extras[extra - 1].What) : _components.Length > 0 && !_fps || _fps && part is not null;
     }
 
     /// <summary>One of a box's texts, with the room it needs. Neither a value nor a name: the status message.</summary>
@@ -1167,7 +1305,8 @@ internal sealed class Readout : IDisposable
     /// <param name="background">How solid the background is, 0 to 1.</param>
     /// <param name="seeThrough">It's drawn where there's nothing to smooth the text against (see <see cref="LayeredSurface"/>).</param>
     /// <param name="behind">What's behind the window, if the colors should be told apart from that.</param>
-    public void Paint(Graphics g, Point origin, View v, Palette palette, double background = 1, bool seeThrough = false, Backdrop? behind = null)
+    /// <param name="room">What the dividers' height goes by; without it they're as tall as the texts.</param>
+    public void Paint(Graphics g, Point origin, View v, Palette palette, double background = 1, bool seeThrough = false, Backdrop? behind = null, DividerRoom? room = null)
     {
         bool minimal = !Look.IsLight(palette.Background);
         var rim = RimColor(palette, background);
@@ -1215,9 +1354,21 @@ internal sealed class Readout : IDisposable
 
         if (_dividers.Count > 0)
         {
-            using var brush = new SolidBrush(Color.FromArgb(0x60, behind is null ? palette.Peak : Backdrop.Readable(palette.Peak, behind.Average)));
-            foreach (var d in _dividers)
-                g.FillRectangle(brush, origin.X + d.X, origin.Y + d.Y, d.Width, d.Height);
+            var divider = _look.Divider;
+            bool own = _look[LookColor.Divider] is not null;
+            var color = _look[LookColor.Divider] ?? DividerLook.About(divider.Style).Color ?? palette.Peak;
+            if (behind is not null && divider.Style == DividerStyle.Line)
+                color = Backdrop.Readable(color, behind.Average);
+            var state = g.Save();
+            if (room is DividerRoom within)
+                g.SetClip(within.Limit, System.Drawing.Drawing2D.CombineMode.Intersect);
+            for (int i = 0; i < _dividers.Count; i++)
+            {
+                var line = _dividers[i];
+                line.Offset(origin);
+                DividerPainter.Paint(g, room is DividerRoom its ? divider.Place(line, its) : line, divider.Style, color, own, i);
+            }
+            g.Restore(state);
         }
         foreach (var (text, what, color, x, y) in _labels)
             Draw(what, text, x, x + WidthOf(what, text), y, color(palette), Left);

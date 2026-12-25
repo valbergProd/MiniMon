@@ -3,7 +3,13 @@ namespace MiniMon;
 /// <summary>Settings → Sound alerts: what to play a sound for, and which.</summary>
 internal sealed class SoundAlertsForm : DarkForm
 {
-    private const string None = "No sound";
+    private const string None = "No sound", ImportOwn = "Import your own…";
+
+    /// <summary>A line in the list of sounds that says what kind comes next.</summary>
+    private sealed record Heading(string Text)
+    {
+        public override string ToString() => Text;
+    }
 
     private readonly AppSettings _settings;
     private readonly List<(Alert Alert, ComboBox Sound)> _sounds = new();
@@ -42,7 +48,11 @@ internal sealed class SoundAlertsForm : DarkForm
         var repeat = Check("Repeat every minute while it's too hot", 16, y + 32, 300);
         repeat.Checked = settings.SoundRepeat;
         repeat.CheckedChanged += (_, _) => Keep(() => settings.SoundRepeat = repeat.Checked);
-        Press("Import sounds…", 16, 362, 120, Import);
+        Press("Import sounds…", 16, 362, 120, () =>
+        {
+            Import();
+            FillSounds();
+        });
         Press("Close", 378, 362, 76, Close);
         FillSounds();
     }
@@ -50,10 +60,36 @@ internal sealed class SoundAlertsForm : DarkForm
     private void AddSound(Alert alert, int y)
     {
         var sound = Choose(206, y, 190);
+        sound.DrawMode = DrawMode.OwnerDrawFixed;
+        sound.MaxDropDownItems = 22;
+        sound.DropDownWidth = (int)(sound.Width * 1.25);
+        sound.DrawItem += DrawSound;
+        int last = 0;
         sound.SelectedIndexChanged += (_, _) =>
         {
+            int from = last;
+            last = sound.SelectedIndex;
             if (_filling)
                 return;
+            if (sound.SelectedItem is Heading)
+            {
+                sound.SelectedIndex += sound.SelectedIndex < from ? -1 : 1; // on to what's next, the way it was going
+                return;
+            }
+            if (sound.SelectedItem is ImportOwn)
+            {
+                // Not until the list has closed. Without a file, the sound it had stays.
+                BeginInvoke(() =>
+                {
+                    if (Import() is string own)
+                    {
+                        Keep(() => _settings.SetSound(alert, _settings.SoundOf(alert) with { Sound = own }));
+                        Sounds.Play(own, _settings.SoundVolume);
+                    }
+                    FillSounds();
+                });
+                return;
+            }
             string name = sound.SelectedIndex > 0 ? (string)sound.SelectedItem! : "";
             Keep(() => _settings.SetSound(alert, _settings.SoundOf(alert) with { Sound = name }));
             Sounds.Play(name, _settings.SoundVolume);
@@ -62,10 +98,27 @@ internal sealed class SoundAlertsForm : DarkForm
         Press("▶", 402, y - 1, 52, () => Sounds.Play(_settings.SoundOf(alert).Sound, _settings.SoundVolume));
     }
 
+    private void DrawSound(object? sender, DrawItemEventArgs e)
+    {
+        var box = (ComboBox)sender!;
+        if (e.Index < 0)
+            return;
+        bool heading = box.Items[e.Index] is Heading, chosen = (e.State & DrawItemState.Selected) != 0 && !heading;
+        using (var back = new SolidBrush(chosen ? SystemColors.Highlight : box.BackColor))
+            e.Graphics.FillRectangle(back, e.Bounds);
+        var area = e.Bounds;
+        int indent = heading || e.Index == 0 || (e.State & DrawItemState.ComboBoxEdit) != 0 ? 2 : box.ItemHeight / 2;
+        area = Rectangle.FromLTRB(area.Left + indent, area.Top, area.Right, area.Bottom);
+        using var bold = heading ? new Font(box.Font, FontStyle.Bold) : null;
+        TextRenderer.DrawText(e.Graphics, box.Items[e.Index]!.ToString(), bold ?? box.Font, area, chosen ? SystemColors.HighlightText : heading ? Color.Gray : box.ForeColor,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
     private void FillSounds()
     {
         _filling = true;
-        var all = Sounds.Standard.Concat(Sounds.Own).Cast<object>().ToArray();
+        var all = Sounds.General.Cast<object>().Prepend(new Heading("General"))
+            .Append(new Heading("Your own")).Concat(Sounds.Own).Append(ImportOwn).ToArray();
         foreach (var (alert, box) in _sounds)
         {
             box.Items.Clear();
@@ -82,20 +135,29 @@ internal sealed class SoundAlertsForm : DarkForm
         _settings.Save();
     }
 
-    private void Import()
+    /// <summary>Asks for sound files and adds them.</summary>
+    /// <returns>The first one's name, if any was added.</returns>
+    private string? Import()
     {
         using var dialog = new OpenFileDialog { Title = "Import sounds", Filter = Sounds.FileTypes, Multiselect = true, RestoreDirectory = true };
         if (dialog.ShowDialog(this) != DialogResult.OK)
-            return;
+            return null;
+        string? first = null;
+        UseWaitCursor = true;
         foreach (var file in dialog.FileNames)
         {
-            try { Sounds.Import(file); }
+            try
+            {
+                string added = Sounds.Import(file);
+                first ??= added;
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 MessageBox.Show(this, $"Couldn't import {Path.GetFileName(file)}: {e.Message}", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
-        FillSounds();
+        UseWaitCursor = false;
+        return first;
     }
 
     protected override void Dispose(bool disposing)

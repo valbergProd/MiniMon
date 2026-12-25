@@ -122,7 +122,7 @@ internal sealed partial class MainForm
         _inTray = true;
         _settings.InTray = true;
         _settings.Save();
-        foreach (var window in Application.OpenForms.Cast<Form>().Where(f => f.Visible && f != this && f is not (ModuleForm or ProcessTab or SearchTab or OverlayForm)).ToList())
+        foreach (var window in Application.OpenForms.Cast<Form>().Where(f => f.Visible && f != this && f is not (ModuleForm or ProcessTab or SearchTab or LockButton or OverlayForm)).ToList())
         {
             _hiddenWindows.Add(window);
             window.Hide();

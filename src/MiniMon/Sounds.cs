@@ -25,16 +25,37 @@ internal static class Sounds
         ("Alarm", 1.4, t => Soft((int)(t / 0.175) % 2 == 0 ? 880 : 660, t) * 0.8),
         ("Siren", 2.2, t => Soft(1, 800 * t - 250 / (2 * Math.PI * 0.9) * Math.Cos(2 * Math.PI * 0.9 * t)) * 0.8),
         ("Red alert", 1.8, t => Soft(1, 500 * (t % 0.6) + 300 * (t % 0.6) * (t % 0.6)) * 0.8),
+        ("Doorbell", 1.6, t => Bell(t, 0, 659.3) + Bell(t, 0.5, 523.3)),
+        ("Marimba", 1.1, t => Wood(t, 0, 523.3) + Wood(t, 0.12, 659.3) + Wood(t, 0.24, 784) + Wood(t, 0.42, 1046.5)),
+        ("Harp", 1.6, t => new[] { 523.3, 587.3, 659.3, 784, 880, 1046.5, 1174.7, 1318.5 }.Select((hertz, i) => Note(t, i * 0.07, hertz, 3.5)).Sum() * 0.8),
+        ("Knock knock", 0.9, t => Thud(t, 0, 170) + Thud(t, 0.16, 170) + Thud(t, 0.5, 150)),
+        ("Gong", 3, t => (Sine(98, t) + 0.8 * Sine(147.3, t) + 0.6 * Sine(211, t) + 0.5 * Sine(293, t) * Fade(t, 1) + 0.4 * Sine(419, t) * Fade(t, 2)) * Fade(t, 1.3) * Math.Min(1, t * 25) * 0.4),
+        ("Smoke detector", 1.5, t => t % 0.5 < 0.32 ? Soft(3100, t) * 0.6 : 0),
+        ("Klaxon", 1.8, t => t % 0.9 < 0.72 ? Brass(t % 0.9 < 0.2 ? 220 * (t % 0.9) + 300 * (t % 0.9) * (t % 0.9) : 340 * (t % 0.9) - 12) * 0.8 : 0),
+        ("Morse SOS", 2.4, t => "1010100011101110111000101010"[Math.Min(27, (int)(t / 0.085))] == '1' ? Sine(760, t) * 0.7 : 0),
     };
 
     private static double Sine(double hertz, double t) => Math.Sin(2 * Math.PI * hertz * t);
     private static double Soft(double hertz, double t) => Math.Tanh(2.2 * Sine(hertz, t)); // between a sine and a square
     private static double Fade(double t, double speed) => t < 0 ? 0 : Math.Exp(-speed * t);
     private static double Note(double t, double from, double hertz, double speed) => t < from ? 0 : 0.45 * Sine(hertz, t - from) * Fade(t - from, speed);
+    private static double Bell(double t, double from, double hertz) => t < from ? 0 : (Sine(hertz, t - from) + 0.4 * Sine(hertz * 2, t - from) * Fade(t - from, 2) + 0.25 * Sine(hertz * 3, t - from) * Fade(t - from, 4)) * Fade(t - from, 3) * 0.5;
+    private static double Wood(double t, double from, double hertz) => t < from ? 0 : (Sine(hertz, t - from) * Fade(t - from, 9) + 0.5 * Sine(hertz * 3.93, t - from) * Fade(t - from, 30)) * 0.6;
+    private static double Thud(double t, double from, double hertz) => t < from ? 0 : (Sine(1, hertz * (t - from) - 200 * (t - from) * (t - from)) * Fade(t - from, 22) + 0.3 * Noise(t) * Fade(t - from, 90)) * 0.9;
+    /// <summary>A buzzing tone, from how many waves have gone by.</summary>
+    private static double Brass(double waves) => (Sine(1, waves) + 0.7 * Sine(2, waves) + 0.5 * Sine(3, waves) + 0.35 * Sine(4, waves) + 0.25 * Sine(5, waves) + 0.15 * Sine(6, waves)) / 1.9;
+
+    /// <summary>Noise: the same at the same moment.</summary>
+    private static double Noise(double t)
+    {
+        double x = Math.Sin(Math.Round(t * Rate) * 12.9898) * 43_758.5453;
+        return (x - Math.Floor(x)) * 2 - 1;
+    }
+
     private static double Scatter(double t) => Math.Sin(t * 12_345.678) * Math.Sin(t * 7_654.321);
 
     /// <summary>The names of those that come with MiniMon.</summary>
-    public static IEnumerable<string> Standard => Made.Select(s => s.Name);
+    public static IEnumerable<string> General => Made.Select(s => s.Name);
 
     private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon", "sounds");
 
@@ -48,23 +69,50 @@ internal static class Sounds
         }
     }
 
-    public const string FileTypes = "Sounds (*.wav;*.mp3;*.wma)|*.wav;*.mp3;*.wma";
+    public const string FileTypes = "Sounds|*.wav;*.mp3;*.wma;*.flac;*.m4a;*.m4b;*.aac;*.alac;*.aif;*.aiff;*.amr;*.mka;*.3gp;*.mp4|All files|*.*";
 
-    private static bool IsSound(string file) => Path.GetExtension(file).ToLowerInvariant() is ".wav" or ".mp3" or ".wma";
+    private static bool IsSound(string file) => Path.GetExtension(file).ToLowerInvariant() is ".wav" or ".mp3" or ".wma" or ".aif" or ".aiff";
 
-    /// <summary>Copies a sound file to the user's own sounds.</summary>
+    /// <summary>The most that's kept of a file that has to be converted, s.</summary>
+    private const int LongestConverted = 120;
+
+    /// <summary>
+    /// Adds a sound file to the user's own sounds: a copy of one that can be played as it is, or else
+    /// the sound in it as a WAV file, if Windows can read it.
+    /// </summary>
     /// <returns>Its name there.</returns>
     public static string Import(string file)
     {
         string name = Path.GetFileName(file), copy = Path.Combine(Folder, name);
-        if (!IsSound(name))
-            throw new IOException("It isn't a sound file MiniMon can play.");
-        if (new FileInfo(file).Length > 20_000_000)
-            throw new IOException("It's larger than 20 MB.");
+        if (!IsSound(name) || new FileInfo(file).Length > 20_000_000 || !CanPlay(file))
+        {
+            var (samples, channels, rate) = ReadAny(file);
+            name = $"{Path.GetFileNameWithoutExtension(file)} ({Path.GetExtension(file).TrimStart('.').ToLowerInvariant()}).wav";
+            Directory.CreateDirectory(Folder);
+            File.WriteAllBytes(Path.Combine(Folder, name), WavFile(samples, channels, rate));
+            return name;
+        }
         Directory.CreateDirectory(Folder);
         if (!string.Equals(Path.GetFullPath(file), copy, StringComparison.OrdinalIgnoreCase))
             File.Copy(file, copy, overwrite: true);
         return name;
+    }
+
+    private static (byte[] Samples, int Channels, int Rate) ReadAny(string file)
+    {
+        try { return AudioFile.Read(file, LongestConverted); }
+        catch (IOException) when (Path.GetExtension(file).ToLowerInvariant() is ".ogg" or ".oga" or ".opus" or ".ac3")
+        {
+            throw new IOException("Windows can't read this kind of file. Convert it to MP3, WAV or FLAC first.");
+        }
+    }
+
+    private static bool CanPlay(string file)
+    {
+        if (mciSendString($"open \"{file}\" type mpegvideo alias MiniMonTry", IntPtr.Zero, 0, IntPtr.Zero) != 0)
+            return false;
+        _ = mciSendString("close MiniMonTry", IntPtr.Zero, 0, IntPtr.Zero);
+        return true;
     }
 
     private static SoundPlayer? _player; // kept: it plays from its own memory
@@ -93,33 +141,40 @@ internal static class Sounds
         _ = mciSendString("play MiniMonAlert", IntPtr.Zero, 0, IntPtr.Zero);
     }
 
-    /// <summary>One of MiniMon's own sounds as a WAV file, or null if it isn't one.</summary>
+    /// <summary>One of the sounds that are made here as a WAV file, or null if it isn't one.</summary>
     public static byte[]? Find(string name, int volume) =>
         Array.Find(Made, s => s.Name == name) is { Name: not null } made ? WavOf(made.Length, made.Wave, volume / 100.0) : null;
 
     /// <summary>16 bits, mono.</summary>
     private static byte[] WavOf(double length, Func<double, double> wave, double volume)
     {
-        int count = (int)(length * Rate);
-        var file = new MemoryStream(44 + 2 * count);
+        var samples = new byte[2 * (int)(length * Rate)];
+        for (int i = 0; i < samples.Length / 2; i++)
+        {
+            double t = i / (double)Rate, edge = Math.Min(1, Math.Min(t, length - t) / 0.006); // no click at either end
+            BitConverter.TryWriteBytes(samples.AsSpan(2 * i), (short)(Math.Clamp(wave(t) * edge * volume * 0.8, -1, 1) * short.MaxValue));
+        }
+        return WavFile(samples, 1, Rate);
+    }
+
+    /// <summary>16-bit samples as a WAV file.</summary>
+    private static byte[] WavFile(byte[] samples, int channels, int rate)
+    {
+        var file = new MemoryStream(44 + samples.Length);
         using var w = new BinaryWriter(file, System.Text.Encoding.ASCII, leaveOpen: true);
         w.Write("RIFF"u8);
-        w.Write(36 + 2 * count);
+        w.Write(36 + samples.Length);
         w.Write("WAVEfmt "u8);
         w.Write(16);
         w.Write((short)1);
-        w.Write((short)1);
-        w.Write(Rate);
-        w.Write(2 * Rate);
-        w.Write((short)2);
+        w.Write((short)channels);
+        w.Write(rate);
+        w.Write(2 * channels * rate);
+        w.Write((short)(2 * channels));
         w.Write((short)16);
         w.Write("data"u8);
-        w.Write(2 * count);
-        for (int i = 0; i < count; i++)
-        {
-            double t = i / (double)Rate, edge = Math.Min(1, Math.Min(t, length - t) / 0.006); // no click at either end
-            w.Write((short)(Math.Clamp(wave(t) * edge * volume * 0.8, -1, 1) * short.MaxValue));
-        }
+        w.Write(samples.Length);
+        w.Write(samples);
         w.Flush();
         return file.ToArray();
     }

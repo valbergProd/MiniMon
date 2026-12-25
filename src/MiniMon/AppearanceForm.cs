@@ -18,6 +18,12 @@ internal interface IAppearanceHost
     Look Look { get; }
     void ShowLook();
 
+    /// <summary>What's shown now that can have a divider before it, in order, and whether it does.</summary>
+    IEnumerable<(LookColor What, bool Divided)> DividerPlaces { get; }
+
+    /// <summary>How many pixels on the screen one at the standard size is, where this part is shown.</summary>
+    float ScaleOf(Part part);
+
     /// <summary>The Minimal design, else Classic.</summary>
     bool Minimal { get; }
     void SetDesign(bool minimal);
@@ -64,7 +70,7 @@ internal sealed class AppearanceForm : Form
     // What can be colored, under headings.
     private static readonly (string Heading, (LookColor? What, string Name)[] Items)[] Groups =
     {
-        ("All text", new (LookColor?, string)[] { (null, "Font"), (LookColor.Outline, "Outline") }),
+        ("All text", new (LookColor?, string)[] { (null, "Font"), (LookColor.Outline, "Outline"), (LookColor.Divider, "Dividers") }),
         ("Automatic colors", new (LookColor?, string)[] { (LookColor.Low, "Low"), (LookColor.Medium, "Medium"), (LookColor.High, "High") }),
         ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
         ("GPU", new (LookColor?, string)[] { (LookColor.GpuLabel, "Name"), (LookColor.GpuTemp, "Temperature"), (LookColor.GpuLoad, "Load"), (LookColor.GpuMemory, "VRAM used"), (LookColor.GpuFree, "VRAM free") }),
@@ -104,7 +110,7 @@ internal sealed class AppearanceForm : Form
     }
 
     /// <summary>The settings below the color, of which only those for what's selected are shown.</summary>
-    private enum Page { None, Text, Font, Background, Outline, Frame, Grid, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
+    private enum Page { None, Text, Font, Background, Outline, Dividers, Frame, Grid, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
 
     private readonly List<(Control Control, Page Page)> _pages = new();
     private Page _making; // the page that controls being made belong to
@@ -121,8 +127,8 @@ internal sealed class AppearanceForm : Form
     private readonly Button _default;
     private readonly ComboBox _theme, _fontName;
     private readonly CheckBox _boldText, _shadow, _rounded, _minimalBox, _classicBox;
-    private readonly Button _save;
-    private readonly PercentSlider _backgroundSlider, _textSlider, _spacing, _moveX, _moveY;
+    private readonly Button _save, _saveToProfile;
+    private readonly PercentSlider _backgroundSlider, _textSlider, _spacing, _moveX, _moveY, _apart;
     private string _saved;
     private bool _hasSaved;
     private const string Same = "As all text";
@@ -136,6 +142,29 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _gridSetup, _gridAlign;
     private readonly NumericUpDown _gridLine, _gridCorner, _gridPadding, _gridGap, _gridFill;
     private readonly Button _editBoxes;
+    private readonly ComboBox _divider;
+    private readonly NumericUpDown _dividerWidth, _dividerHeight;
+    private readonly CheckBox _dividerFollows;
+    private readonly CheckedListBox _dividersAt;
+
+    /// <summary>Something in the list of what can have a divider before it.</summary>
+    private sealed record DividerPlace(LookColor What)
+    {
+        public override string ToString()
+        {
+            if (What == LookColor.StatusOptimal)
+                return "Status message";
+            foreach (var (heading, items) in Groups)
+            {
+                foreach (var (what, name) in items)
+                {
+                    if (what == What)
+                        return Look.IsName(What) ? heading : heading is "GPU" or "RAM" or "CPU" or "SSD" && !name.StartsWith("VRAM", StringComparison.Ordinal) ? $"{heading} {name.ToLowerInvariant()}" : name;
+                }
+            }
+            return What.ToString();
+        }
+    }
     private FrameSetupForm? _boxes;
     private readonly ComboBox _graphs, _graphStyle, _graphTime;
     private readonly NumericUpDown _graphWidth, _graphLine, _graphOpacity;
@@ -207,6 +236,7 @@ internal sealed class AppearanceForm : Form
                 _list.Items.Add(new Row(heading, name, what));
         }
         _list.DrawItem += DrawRow;
+        Activated += (_, _) => FillDividerPlaces(); // values may have been turned on or off in Settings
         _list.SelectedIndexChanged += (_, _) =>
         {
             // A heading that isn't a part of the PC has nothing to change: on to what's next, the way it was going.
@@ -265,7 +295,7 @@ internal sealed class AppearanceForm : Form
         Put(new Label { Text = "Low, medium or high by the value (see Automatic colors). Off: each value keeps one color.", ForeColor = Text2 }, x, y + S(128), w, S(34));
 
         // How close the texts are to each other: not through Change either, for the same reason as below.
-        _spacing = Put(new PercentSlider(scale, _font, "Spacing", Look.MaxSpacing) { BackColor = Back, Standard = 100 }, x - S(8), y + S(34), w + S(8), S(28));
+        _spacing = Put(new PercentSlider(scale, _font, "Spacing", Look.MaxSpacing) { BackColor = Back, Standard = 100, Precise = true }, x - S(8), y + S(34), w + S(8), S(28));
         _spacing.Changed += percent =>
         {
             _look.Spacing = percent;
@@ -350,6 +380,8 @@ internal sealed class AppearanceForm : Form
                 _look.ResetPart(part);
             else
                 _look.ResetText(Selected);
+            if (MovedPart is Part moved)
+                _look.SetMove(moved, Point.Empty);
         });
         _saveTip.SetToolTip(resetText, "Back to the standard look for this: color, font, frame and the rest");
         Caption("Outline", y += S(29));
@@ -374,8 +406,8 @@ internal sealed class AppearanceForm : Form
             if (_ownGraph.SelectedIndex > 0) // to see it is why it was picked
                 _look.ShowGraph(GraphLook.ReadingOf(Selected));
         });
-        // Whether a name is shown at all, in the same place.
-        _showName = Put(Check("Show the name"), x, y - S(29), w, S(24));
+        // Whether a name is shown at all: below its sliders and Release.
+        _showName = Put(Check("Show the name"), x, y + S(53), w, S(22));
         _showName.CheckedChanged += (_, _) => ChangeName(n => n with { Hidden = !_showName.Checked });
         _saveTip.SetToolTip(_showName, "Unchecked, only the values are shown.");
         // The word that goes with all four status messages, where a value has its format and its graph.
@@ -391,13 +423,17 @@ internal sealed class AppearanceForm : Form
             ShowSaveState();
         };
         _statusLabelText.Leave += (_, _) => ShowSelected(); // emptied, it has its standard text back
-        // Where the name of a part of the PC is, or the status message: only that moves.
-        _moveX = Put(new PercentSlider(scale, _font, "Left / right", Look.MaxMoveX) { BackColor = Back, Minimum = -Look.MaxMoveX, Standard = 0, Unit = " px" }, x - S(8), y - S(31), w + S(8), S(28));
+        // Where the name of a part of the PC is (on its own page, too), or the status message: only that moves.
+        _moveX = Put(new PercentSlider(scale, _font, "Left / right", ReachX) { BackColor = Back, Reach = ReachX, Standard = 0, Unit = "px", Precise = true }, x - S(8), y - S(31), w + S(8), S(28));
         _saveTip.SetToolTip(_moveX, MoveTip);
-        _moveX.Changed += px => Slide(() => _look.SetMove(SelectedPart!.Value, _look.MoveOf(SelectedPart!.Value) with { X = px }));
-        _moveY = Put(new PercentSlider(scale, _font, "Up / down", Look.MaxMoveY) { BackColor = Back, Minimum = -Look.MaxMoveY, Standard = 0, Unit = " px" }, x - S(8), y - S(3), w + S(8), S(28));
+        _moveX.Changed += px => Slide(() => _look.SetMove(MovedPart!.Value, _look.MoveOf(MovedPart!.Value) with { X = AtStandardSize(px) }));
+        _moveY = Put(new PercentSlider(scale, _font, "Up / down", ReachY) { BackColor = Back, Reach = ReachY, Standard = 0, Unit = "px", Precise = true }, x - S(8), y - S(3), w + S(8), S(28));
         _saveTip.SetToolTip(_moveY, MoveTip);
-        _moveY.Changed += px => Slide(() => _look.SetMove(SelectedPart!.Value, _look.MoveOf(SelectedPart!.Value) with { Y = px }));
+        _moveY.Changed += px => Slide(() => _look.SetMove(MovedPart!.Value, _look.MoveOf(MovedPart!.Value) with { Y = AtStandardSize(px) }));
+        // The network's two values, from each other: between the other two sliders and Release (see ShowSelected).
+        _apart = Put(new PercentSlider(scale, _font, "Distance", ReachX) { BackColor = Back, Reach = ReachX, Standard = 0, Unit = "px", Precise = true }, x - S(8), y + S(25), w + S(8), S(28));
+        _saveTip.SetToolTip(_apart, "How far the download and the upload are from each other: 0 is the standard, below 0 is closer.\nOne step is one pixel on the screen: use − and +, or type the number.");
+        _apart.Changed += px => Slide(() => _look.NetworkApart = AtStandardSize(px));
         _statusLabelMove = Put(new Label { Text = "Move it right and down, px", TextAlign = ContentAlignment.MiddleLeft }, x, y, S(176), S(24));
         _statusLabelX = Put(Number(-StatusLabel.MaxMove, StatusLabel.MaxMove), x + S(180), y, S(56), S(24));
         _statusLabelX.ValueChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { X = (int)_statusLabelX.Value });
@@ -425,12 +461,44 @@ internal sealed class AppearanceForm : Form
         _outline = Put(Number(0, Look.MaxOutline), x + S(100), y, S(56), S(24));
         _outline.ValueChanged += (_, _) => Change(() => _look.OutlineWidth = (int)_outline.Value);
 
+        _making = Page.Dividers;
+        Caption("Style", y);
+        _divider = Put(Combo(), x + S(100), y, w - S(100), S(24));
+        _divider.MaxDropDownItems = DividerLook.Styles.Length;
+        _divider.Items.AddRange(DividerLook.Styles.Select(s => (object)s.Name).ToArray());
+        _divider.SelectedIndexChanged += (_, _) => Change(() =>
+        {
+            var style = DividerLook.Styles[_divider.SelectedIndex];
+            _look.Divider = _look.Divider with { Style = style.Style, Width = style.Width };
+        });
+        Caption("Width", y + S(30), "px");
+        _dividerWidth = Put(Number(1, DividerLook.MaxWidth), x + S(100), y + S(30), S(56), S(24));
+        _dividerWidth.ValueChanged += (_, _) => Change(() => _look.Divider = _look.Divider with { Width = (int)_dividerWidth.Value });
+        Caption("Height", y + S(60), "px");
+        _dividerHeight = Put(Number(DividerLook.MinHeight, DividerLook.MaxHeight), x + S(100), y + S(60), S(56), S(24));
+        _dividerHeight.Value = 40; // to start from, when it doesn't follow the background any more
+        _dividerHeight.ValueChanged += (_, _) => Change(() => _look.Divider = _look.Divider with { Height = (int)_dividerHeight.Value });
+        _dividerFollows = Put(Check("Height follows the background"), x + S(100), y + S(86), w - S(100), S(22));
+        _dividerFollows.CheckedChanged += (_, _) => Change(() => _look.Divider = _look.Divider with { Height = _dividerFollows.Checked ? 0 : (int)_dividerHeight.Value });
+        var resetDivider = Put(new Button { Text = "Reset" }, x + w - S(76), y + S(43), S(76), S(27));
+        resetDivider.Click += (_, _) => Change(_look.ResetDividers);
+        _saveTip.SetToolTip(resetDivider, "Back to the thin line, where they are to begin with");
+        Put(new Label { Text = "A divider before:", TextAlign = ContentAlignment.MiddleLeft }, x, y + S(110), w, S(20));
+        _dividersAt = Put(new CheckedListBox { CheckOnClick = true, BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.None, IntegralHeight = false }, x, y + S(131), w, S(88));
+        _dividersAt.ItemCheck += (_, e) =>
+        {
+            if (_updating || _dividersAt.Items[e.Index] is not DividerPlace place)
+                return;
+            bool on = e.NewValue == CheckState.Checked;
+            BeginInvoke(() => Change(() => _look.SetDividerBefore(place.What, on))); // the list is filled in again, which can't be done in the middle of this
+        };
+
         _making = Page.Frame;
         Caption("Thickness", y, "px");
         _border = Put(Number(0, Look.MaxBorder), x + S(100), y, S(56), S(24));
         _border.ValueChanged += (_, _) => Change(() => _look.BorderWidth = (int)_border.Value);
         _rounded = Put(Check("Rounded corners"), x, y + S(30), S(200), S(22));
-        _frameEdges = EdgeNumbers(y + S(60), edges => _look.FrameEdges = edges);
+        _frameEdges = EdgeNumbers(y + S(60), edges => _look.FrameEdges = edges, "It follows the background. Pixels to add to that:");
         _rounded.CheckedChanged += (_, _) => Change(() => _look.Rounded = _rounded.Checked);
 
         _making = Page.Grid;
@@ -642,21 +710,25 @@ internal sealed class AppearanceForm : Form
         Put(new Label { Text = "Check the ones to show. Each has its own color, font and graph in the list to the left. The CPU's, 1% low and frame time need MiniMon to run as administrator.", ForeColor = Text2 }, x, S(50) + Extras.All.Length * S(26), w, S(70));
         _making = Page.None;
 
-        y = S(590);
-        _profile = Put(Combo(), x, y, S(138), S(24));
+        y = S(574);
+        _profile = Put(Combo(), x, y, S(178), S(24));
         _profile.SelectedIndexChanged += (_, _) => SwitchProfile();
-        var saveProfile = Put(new Button { Text = "Save profile" }, x + S(144), y - S(1), S(90), S(27));
+        _saveToProfile = Put(new Button { Text = "Save to profile" }, x + S(184), y - S(1), S(116), S(27));
+        _saveToProfile.Click += (_, _) => SaveToProfile();
+        y = S(605);
+        var saveProfile = Put(new Button { Text = "Save as…" }, x, y - S(1), S(70), S(27));
         saveProfile.Click += (_, _) => SaveProfile();
-        var deleteProfile = Put(new Button { Text = "Delete" }, x + S(240), y - S(1), S(60), S(27));
+        _saveTip.SetToolTip(saveProfile, "Saves the look as a new profile, under a name you choose");
+        var deleteProfile = Put(new Button { Text = "Delete" }, x + S(77), y - S(1), S(70), S(27));
         deleteProfile.Click += (_, _) => DeleteProfile();
 
         // The design: two boxes of which one is always checked.
-        y = S(628);
+        y = S(636);
         _minimalBox = Put(Check("Minimal"), x, y, S(76), S(22));
         _classicBox = Put(Check("Classic"), x + S(80), y, S(70), S(22));
-        var import = Put(new Button { Text = "Import…" }, x + S(158), y - S(3), S(68), S(27));
+        var import = Put(new Button { Text = "Import…" }, x + S(154), S(604), S(70), S(27));
         import.Click += (_, _) => ImportProfile();
-        var export = Put(new Button { Text = "Export…" }, x + S(232), y - S(3), S(68), S(27));
+        var export = Put(new Button { Text = "Export…" }, x + S(230), S(604), S(70), S(27));
         export.Click += (_, _) => ExportProfile();
         foreach (var box in new[] { _minimalBox, _classicBox })
         {
@@ -722,10 +794,10 @@ internal sealed class AppearanceForm : Form
     }
 
     /// <summary>Four numbers for what to add on each side of the background or the frame: left, top, right, bottom.</summary>
-    private NumericUpDown[] EdgeNumbers(int y, Action<Edges> set)
+    private NumericUpDown[] EdgeNumbers(int y, Action<Edges> set, string note = "Pixels to add on each side; below 0 takes off.")
     {
         int x = S(248);
-        _minimalOnly.Add(Put(new Label { Text = "Pixels to add on each side; below 0 takes off.", ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, x, y, S(300), S(20)));
+        _minimalOnly.Add(Put(new Label { Text = note, ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, x, y, S(300), S(20)));
         var numbers = new NumericUpDown[4];
         foreach (var (i, text, column, row) in new[] { (0, "Left", 0, 0), (2, "Right", 1, 0), (1, "Top", 0, 1), (3, "Bottom", 1, 1) })
         {
@@ -822,6 +894,7 @@ internal sealed class AppearanceForm : Form
         {
             _ when Look.IsText(what) => Page.Text,
             LookColor.Outline => Page.Outline,
+            LookColor.Divider => Page.Dividers,
             LookColor.Background => Page.Background,
             LookColor.Border => Page.Frame,
             LookColor.GridLine => Page.Grid,
@@ -831,6 +904,7 @@ internal sealed class AppearanceForm : Form
             LookColor.Low or LookColor.Medium or LookColor.High => Page.Limits,
             _ => Page.None,
         };
+        FillDividerPlaces(); // the overlay may have appeared, or other values been chosen, since
         foreach (var (control, on) in _pages)
             control.Visible = on == page && (_host.Minimal || !_minimalOnly.Contains(control)) && (window || !_windowOnly.Contains(control));
         _picker.Visible = _hex.Visible = colored;
@@ -847,11 +921,21 @@ internal sealed class AppearanceForm : Form
         _release.Visible = text && window;
         bool messages = part == Part.Status, framed = text && (part is null || messages);
         _frameButton.Visible = framed;
-        bool named = part is Part.Gpu or Part.Ram or Part.Cpu; // then it's the name that's moved
+        _apart.Visible = part == Part.Network;
+        _release.Top = _apart.Visible ? _apart.Bottom : _releaseGraph.Top;
+        _releaseInfo.Top = _release.Top + S(4);
+        bool named = name || part is Part.Gpu or Part.Ram or Part.Cpu; // then it's the name that's moved
         _moveX.Visible = _moveY.Visible = named ? !_look.NameOf(what).Hidden : part is not null && !(window && _look.IsReleased(Modules.Of(what)!.Value)); // in a window of its own it's dragged
-        (_moveX.Caption, _moveY.Caption) = named ? ("Name ↔", "Name ↕") : ("Left / right", "Up / down");
-        var move = part is Part its ? _look.MoveOf(its) : Point.Empty;
-        (_moveX.Value, _moveY.Value) = (move.X, move.Y);
+        (_moveX.Caption, _moveY.Caption) = named && !name ? ("Name ↔", "Name ↕") : ("Left / right", "Up / down");
+        if (MovedPart is Part its)
+        {
+            var move = _look.MoveOf(its);
+            float scale = _host.ScaleOf(its);
+            // Text that's drawn larger can be moved as much further.
+            _moveX.Show((int)Math.Round(move.X * scale), (int)Math.Round(ReachX * Math.Max(1, scale)));
+            _moveY.Show((int)Math.Round(move.Y * scale), (int)Math.Round(ReachY * Math.Max(1, scale)));
+            _apart.Show((int)Math.Round(_look.NetworkApart * scale), (int)Math.Round(ReachX * Math.Max(1, scale)));
+        }
         var formats = text && part is null ? ValueFormat.Examples(what) : Array.Empty<string>();
         _formatCaption.Visible = _format.Visible = formats.Length > 0;
         _ownGraphCaption.Visible = _ownGraph.Visible = text && part is null && GraphLook.ReadingOf(what) != Reading.None;
@@ -881,7 +965,7 @@ internal sealed class AppearanceForm : Form
         _statusLabelText.Enabled = _statusLabelX.Enabled = _statusLabelY.Enabled = label.On;
         if (_statusLabelText.Text.Trim() != label.Text || !_statusLabelText.Focused)
             _statusLabelText.Text = label.Text;
-        _title.Text = row.IsExtras ? Extras.Title : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
+        _title.Text = row.IsExtras ? Extras.Title : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" && what != LookColor.Divider ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
         _picker.Color = shown ?? _look.PaletteFor(_host.Minimal).Cool;
         _hex.Text = shown is Color color ? Look.ToHex(color) : "";
         if (text)
@@ -942,6 +1026,7 @@ internal sealed class AppearanceForm : Form
             : ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
             : what is LookColor.Low or LookColor.Medium or LookColor.High ? "Used by every value that's set to automatic."
             : what == LookColor.Outline ? "Picking a color turns the outline on."
+            : what == LookColor.Divider ? "Between the values, when they're all on one line. Choose below where you want one."
             : what == LookColor.Arrow ? "The arrow that opens the process list."
             : what == LookColor.Gear ? "The Settings button, in the Minimal design. Without it, right-click MiniMon for the settings."
             : what == LookColor.StatusWord ? "The same color as the message, until you pick one here."
@@ -1071,7 +1156,15 @@ internal sealed class AppearanceForm : Form
         _ => what,
     };
 
-    private const string MoveTip = "Moves only this text. Everything else, also the values that belong to a name, stays where it is.";
+    /// <summary>What the sliders move: what goes with the whole part that's selected, or the name that is.</summary>
+    private Part? MovedPart => SelectedPart ?? (Look.IsName(Selected) ? Look.MovedWith(Selected) : null);
+
+    private const int ReachX = 300, ReachY = 100; // of the sliders, px
+
+    /// <summary>The sliders count pixels on the screen; a look keeps them for the standard size, so everything stays in place at any size.</summary>
+    private float AtStandardSize(int pixels) => pixels / _host.ScaleOf(MovedPart!.Value);
+
+    private const string MoveTip = "Moves only this text. Everything else, also the values that belong to a name, stays where it is.\nOne step is one pixel on the screen: use − and +, or type the number.";
 
     /// <summary>Graphs that are turned on are seen: if none of the values that are shown was chosen to have one, the usual ones do.</summary>
     private void ShowSomeGraph()
@@ -1198,6 +1291,15 @@ internal sealed class AppearanceForm : Form
         ShowSaveState();
     }
 
+    /// <summary>Saves the look to the profile in use without asking; without one, asks for a new one's name.</summary>
+    private void SaveToProfile()
+    {
+        if (_host.Profile is null)
+            SaveProfile();
+        else
+            Save();
+    }
+
     private void SaveProfile()
     {
         if (NameDialog.Ask(this, SelectedProfile ?? "", _scale) is not string name)
@@ -1320,6 +1422,8 @@ internal sealed class AppearanceForm : Form
         bool changes = HasChanges;
         _save.BackColor = changes ? Accent : Field;
         _save.Text = !changes && _hasSaved ? "Saved" : "Save";
+        _saveToProfile.Text = !changes && _hasSaved && _host.Profile is not null ? "Saved to profile" : "Save to profile";
+        _saveTip.SetToolTip(_saveToProfile, _host.Profile is string used ? $"Saves the look to \"{used}\", the profile that's selected" : "No profile is selected: saves the look as a new one");
         _saveTip.SetToolTip(_save, _host.Profile is string profile ? $"Saves to the profile \"{profile}\"" : null);
     }
 
@@ -1347,6 +1451,23 @@ internal sealed class AppearanceForm : Form
         _host.ShowLook();
         FillIn();
         ShowSaveState();
+    }
+
+    /// <summary>The list of what can have a divider before it: what's on the line now.</summary>
+    private void FillDividerPlaces()
+    {
+        bool updating = _updating;
+        _updating = true;
+        var places = _host.DividerPlaces.DistinctBy(p => p.What).ToList();
+        if (!_dividersAt.Items.Cast<DividerPlace>().Select(p => p.What).SequenceEqual(places.Select(p => p.What))) // else it stays where it's scrolled to
+        {
+            _dividersAt.Items.Clear();
+            _dividersAt.Items.AddRange(places.Select(p => (object)new DividerPlace(p.What)).ToArray());
+        }
+        for (int i = 0; i < places.Count; i++)
+            _dividersAt.SetItemChecked(i, places[i].Divided);
+        _dividersAt.Enabled = _look.Divider.Style != DividerStyle.None;
+        _updating = updating;
     }
 
     /// <summary>A slider being dragged: nothing else here depends on it, so the rest isn't filled in again on every step.</summary>
@@ -1387,6 +1508,15 @@ internal sealed class AppearanceForm : Form
         _outline.Value = _look.OutlineWidth;
         _border.Value = _look.BorderWidth;
         _rounded.Checked = _look.Rounded;
+        var divider = _look.Divider;
+        _divider.SelectedIndex = Array.FindIndex(DividerLook.Styles, s => s.Style == divider.Style);
+        _dividerWidth.Value = divider.Width;
+        _dividerFollows.Checked = divider.Height == 0;
+        if (divider.Height > 0)
+            _dividerHeight.Value = divider.Height;
+        _dividerWidth.Enabled = _dividerFollows.Enabled = divider.Style != DividerStyle.None;
+        _dividerHeight.Enabled = _dividerFollows.Enabled && divider.Height > 0;
+        FillDividerPlaces();
         var grid = _look.Grid;
         _gridSetup.SelectedIndex = !grid.On ? 0 : grid.Preset is >= 0 and var preset ? preset + 1 : FrameSetup.Presets.Length + 1;
         _gridLine.Value = grid.Line;

@@ -18,6 +18,8 @@ internal readonly record struct Edges(int Left, int Top, int Right, int Bottom)
     public static Edges Larger(Edges a, Edges b) =>
         new(Math.Max(a.Left, b.Left), Math.Max(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
 
+    public static Edges operator +(Edges a, Edges b) => new(a.Left + b.Left, a.Top + b.Top, a.Right + b.Right, a.Bottom + b.Bottom);
+
     /// <summary>A rectangle made larger by this.</summary>
     public Rectangle Around(Rectangle r) =>
         Rectangle.FromLTRB(r.Left - Left, r.Top - Top, Math.Max(r.Left - Left + 1, r.Right + Right), Math.Max(r.Top - Top + 1, r.Bottom + Bottom));
@@ -33,12 +35,15 @@ internal readonly record struct Edges(int Left, int Top, int Right, int Bottom)
 
 /// <summary>
 /// What a window's background and frame are like: the frame's thickness (0 is none) and corners, and how
-/// much larger or smaller than what's in the window each of them is. The MiniMon window's are the look's
+/// much larger or smaller than what's in the window the background is, and the frame than the background. The MiniMon window's are the look's
 /// (Window → Background and Frame); a module has its own frame, and a background just as large as it is.
 /// </summary>
 internal readonly record struct WindowShape(int Border, bool Rounded, Edges BackgroundEdges, Edges FrameEdges)
 {
-    public static WindowShape Of(Look look) => new(look.BorderWidth, look.Rounded, look.BackgroundEdges, look.FrameEdges);
+    /// <summary>The dividers in it, which may go beyond the background; a frame setup has none.</summary>
+    public DividerLook Dividers { get; init; } = DividerLook.Default;
+
+    public static WindowShape Of(Look look) => new(look.BorderWidth, look.Rounded, look.BackgroundEdges, look.FrameEdges) { Dividers = look.Grid.On ? DividerLook.Default : look.Divider };
 
     public static WindowShape Of(TextFrame frame) => new(frame.Width, frame.Rounded, default, frame.IsOn ? frame.Edges : default);
 }
@@ -53,7 +58,19 @@ internal static class Chrome
     public static Edges Around(Look look, bool minimal, float scale) => Around(WindowShape.Of(look), minimal, scale);
 
     public static Edges Around(WindowShape shape, bool minimal, float scale) =>
-        !minimal ? default : Edges.Larger(default, Edges.Larger(BackgroundEdges(shape, scale), shape.Border > 0 ? FrameEdges(shape, scale) : default));
+        !minimal ? default : Edges.Larger(WithoutDividers(shape, scale), shape.Dividers.Beyond(shape.BackgroundEdges).Scaled(scale));
+
+    private static Edges WithoutDividers(WindowShape shape, float scale) =>
+        Edges.Larger(default, Edges.Larger(BackgroundEdges(shape, scale), shape.Border > 0 ? FrameEdges(shape, scale) : default));
+
+    /// <summary>How much of that only the dividers need: the window's edge is that far from what looks like it.</summary>
+    public static Edges ForDividers(Look look, bool minimal, float scale)
+    {
+        if (!minimal)
+            return default;
+        var (all, rest) = (Around(look, minimal, scale), WithoutDividers(WindowShape.Of(look), scale));
+        return new Edges(0, all.Top - rest.Top, 0, all.Bottom - rest.Bottom);
+    }
 
     /// <summary>The thickest frame that fits in the space there is around the text anyway, px.</summary>
     private const int Slim = 5;
@@ -66,7 +83,22 @@ internal static class Chrome
 
     private static Edges Plus(Edges e, int more) => new(e.Left + more, e.Top + more, e.Right + more, e.Bottom + more);
     private static Edges BackgroundEdges(WindowShape shape, float scale) => Plus(shape.BackgroundEdges.Scaled(scale), Thick(shape.Border, scale));
-    private static Edges FrameEdges(WindowShape shape, float scale) => Plus(shape.FrameEdges.Scaled(scale), Thick(shape.Border, scale));
+    private static Edges FrameEdges(WindowShape shape, float scale) => Plus((shape.BackgroundEdges + shape.FrameEdges).Scaled(scale), Thick(shape.Border, scale));
+
+    /// <summary>
+    /// A line between readings, as tall as it should be for the background: it takes up the same share of the
+    /// background's height as it does of the content's, so it follows when the background is made larger or smaller.
+    /// </summary>
+    /// <param name="edges">What the background adds to the content, px.</param>
+    public static Rectangle Follow(Rectangle line, Rectangle content, Edges edges)
+    {
+        if (content.Height <= 0 || edges is { Top: 0, Bottom: 0 })
+            return line;
+        var background = edges.Around(content);
+        int At(int y) => background.Top + (int)Math.Round((y - content.Top) * (double)background.Height / content.Height);
+        int top = At(line.Top);
+        return new Rectangle(line.X, top, line.Width, Math.Max(1, At(line.Bottom) - top));
+    }
 
     /// <summary>Whether the background fills the whole window, or there's something see-through around it.</summary>
     public static bool Fills(Look look, bool minimal, float scale) => !minimal || BackgroundEdges(WindowShape.Of(look), scale) == Around(look, minimal, scale);

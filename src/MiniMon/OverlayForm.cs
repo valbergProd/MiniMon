@@ -103,7 +103,10 @@ internal sealed class OverlayForm : Form
             _readout!.PaintBoxes(g, _origin, minimal);
             _readout.PaintGraphs(g, _origin, history, palette, minimal, null);
         }
-        void Values(Graphics g) => _readout!.Paint(g, _origin, view, palette, background, seeThrough: true);
+        var around = Chrome.Around(look, minimal, _scale);
+        var content = Rectangle.FromLTRB(around.Left, around.Top, size.Width - around.Right, size.Height - around.Bottom);
+        void Values(Graphics g) => _readout!.Paint(g, _origin, view, palette, background, seeThrough: true,
+            room: new DividerRoom(content, minimal ? look.BackgroundEdges.Scaled(_scale) : default, new Rectangle(Point.Empty, size), _scale));
         void Edge(Graphics g)
         {
             if (look.BorderWidth > 0)

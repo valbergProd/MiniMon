@@ -36,9 +36,117 @@ internal sealed partial class MainForm
         if (!locked || _toldAboutLock)
             return;
         _toldAboutLock = true;
-        string key = _settings.HotkeyOf(HotkeyAction.Lock) is { IsNone: false } hotkey ? $", or press {hotkey}" : "";
-        _tray?.Tell("MiniMon is locked", $"Clicks go through it. To unlock it, right-click this icon{key}.");
+        string key = _settings.HotkeyOf(HotkeyAction.Lock) is { IsNone: false } hotkey && !_takenHotkeys.Contains(HotkeyAction.Lock) ? $", press {hotkey}" : "";
+        _tray?.Tell("MiniMon is locked", $"Clicks go through it. To unlock it, hold the mouse over it and click Unlock{key}, or right-click this icon.");
     }
+
+    // ---- the button that unlocks it --------------------------------------------------------
+
+    private const int LockRest = 400, LockStay = 700; // ms the mouse rests over MiniMon before it's there, and is away before it's gone
+
+    private LockButton? _lockButton;
+    private System.Windows.Forms.Timer? _lockTimer;
+    private long? _overSince;
+    private long _overLast;
+
+    /// <summary>Watches the mouse while MiniMon is locked: a window that clicks go through isn't told about it.</summary>
+    private void UpdateLock()
+    {
+        if (!_settings.Locked || _closing)
+        {
+            _lockTimer?.Stop();
+            _lockButton?.Hide();
+            _overSince = null;
+            return;
+        }
+        if (_lockTimer is null)
+        {
+            _lockTimer = new System.Windows.Forms.Timer { Interval = 150 };
+            // A game that has hidden the pointer uses the mouse for something else.
+            _lockTimer.Tick += (_, _) => WatchLock(PointerShown() ? Cursor.Position : null);
+        }
+        _lockTimer.Start();
+    }
+
+    /// <summary>Shows the button on the window the mouse rests over, MiniMon's own or a module's, and hides it when the mouse has left.</summary>
+    private void WatchLock(Point? mouse)
+    {
+        if (!_settings.Locked || _closing)
+            return;
+        long now = Environment.TickCount64;
+        Rectangle? over = null;
+        if (mouse is Point at && Visible && !_inTray && WindowState != FormWindowState.Minimized)
+        {
+            if (_lockButton is { Visible: true } button && button.Bounds.Contains(at))
+            {
+                _overLast = now;
+                return;
+            }
+            foreach (var window in _modules.Values.Where(m => m.Visible).Cast<Form>().Append(this))
+            {
+                var bounds = window is ModuleForm module ? module.VisibleBounds : VisibleBounds;
+                if (bounds.Contains(at) && !IsCovered(window.Handle, at))
+                {
+                    over = bounds;
+                    break;
+                }
+            }
+        }
+        if (over is not Rectangle place)
+        {
+            _overSince = null;
+            if (now - _overLast > LockStay || !Visible)
+                _lockButton?.Hide();
+            return;
+        }
+        _overLast = now;
+        _overSince ??= now;
+        if (now - _overSince < LockRest)
+            return;
+        if (_lockButton is null)
+        {
+            _lockButton = new LockButton(_scale) { Owner = this };
+            _lockButton.Unlock += () => SetLocked(false);
+        }
+        var size = _lockButton.ButtonSize;
+        var screen = Screen.FromRectangle(place).Bounds;
+        int x = Math.Clamp(place.Right - size.Width - S(4), screen.Left, screen.Right - size.Width);
+        int y = Math.Clamp(place.Top + (place.Height > size.Height * 2 ? S(4) : (place.Height - size.Height) / 2), screen.Top, screen.Bottom - size.Height);
+        _lockButton.Bounds = new Rectangle(new Point(x, y), size);
+        if (!_lockButton.Visible)
+            _lockButton.Show();
+        SetWindowPos(_lockButton.Handle, _settings.HoverOver ? HWND_TOPMOST : IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    /// <summary>Whether another program's window is in front of this one there.</summary>
+    private static bool IsCovered(IntPtr window, Point at)
+    {
+        for (var above = GetWindow(window, 3 /* GW_HWNDPREV */); above != IntPtr.Zero; above = GetWindow(above, 3))
+        {
+            if (!IsWindowVisible(above) || !GetWindowRect(above, out RECT r) || at.X < r.Left || at.X >= r.Right || at.Y < r.Top || at.Y >= r.Bottom)
+                continue;
+            GetWindowThreadProcessId(above, out uint process);
+            if (process == (uint)Environment.ProcessId || WindowLayer.IsClickThrough(above))
+                continue;
+            if (DwmGetWindowAttribute(above, 14 /* DWMWA_CLOAKED: there, but not shown */, out int cloaked, 4) == 0 && cloaked != 0)
+                continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool PointerShown()
+    {
+        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        return !GetCursorInfo(ref info) || info.Flags == 1 /* CURSOR_SHOWING */;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorInfo { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorInfo(ref CursorInfo info);
+
 
     // ---- hotkeys ---------------------------------------------------------------------------
 
@@ -125,6 +233,8 @@ internal static class WindowLayer
 
     /// <summary>The styles for it, for when the window is made.</summary>
     public static int Styles(bool seeThrough, bool locked) => (seeThrough || locked ? WsExLayered : 0) | (locked ? WsExTransparent : 0);
+
+    public static bool IsClickThrough(IntPtr window) => (GetWindowLong(window, GwlExStyle) & WsExTransparent) != 0;
 
     /// <summary>Gives a window that's there the styles it needs now; whether they changed.</summary>
     public static bool Apply(IntPtr window, bool seeThrough, bool locked)

@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\MiniMon\Graphs.cs" Link="Graphs.cs" />
     <Compile Include="..\..\src\MiniMon\GraphPainter.cs" Link="GraphPainter.cs" />
     <Compile Include="..\..\src\MiniMon\Chrome.cs" Link="Chrome.cs" />
+    <Compile Include="..\..\src\MiniMon\Dividers.cs" Link="Dividers.cs" />
     <Compile Include="..\..\src\MiniMon\ValueFormat.cs" Link="ValueFormat.cs" />
     <Compile Include="..\..\src\MiniMon\Updates.cs" Link="Updates.cs" />
     <Compile Include="..\..\src\MiniMon\Ways.cs" Link="Ways.cs" />

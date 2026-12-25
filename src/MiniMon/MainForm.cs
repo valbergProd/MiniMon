@@ -319,7 +319,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private bool IsOnScreen(Point location)
     {
         // Require the top of the window to be on some monitor, so a removed display can't hide it.
-        var top = new Rectangle(location, new Size(Width, S(20)));
+        var top = new Rectangle(location.X, location.Y + Around.Top, Width, S(20)); // what's above is mostly empty
         return Screen.AllScreens.Any(s => s.Bounds.IntersectsWith(top));
     }
 
@@ -909,6 +909,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         if (_closing || !IsHandleCreated)
             return;
+        UpdateLock();
         if (!ProcessesEnabled || !Visible || _settings.Locked /* no use: clicks go through */ || WindowState == FormWindowState.Minimized)
         {
             _tab.Hide();
@@ -927,11 +928,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var content = RectangleToScreen(new Rectangle(ContentLeft, 0, ContentRight - ContentLeft, 1));
         var size = _tab.TabSize;
         int x = content.Left + (content.Width - size.Width) / 2;
+        var beyond = Chrome.ForDividers(_settings.Look, _minimal, _scale); // room for tall dividers doesn't count: nothing else is there
         // On the readout's bottom edge, its tip just overlapping the window, open or closed: an open
         // list grows the window down past it.
-        int y = !_listAbove ? Math.Min(frame.Bottom - (_processesOpen ? Around.Bottom + ListHeight : 0) - S(4), screen.Bottom - size.Height)
+        int y = !_listAbove ? Math.Min(frame.Bottom - (_processesOpen ? Around.Bottom + ListHeight : beyond.Bottom) - S(4), screen.Bottom - size.Height)
             : _processesOpen ? content.Top + TitleHeight + Around.Top + ListHeight - size.Height + S(4)
-            : Math.Max(frame.Top - size.Height + S(4), screen.Top);
+            : Math.Max(frame.Top + beyond.Top - size.Height + S(4), screen.Top);
         _tab.Bounds = new Rectangle(new Point(x, y), size);
         if (_tab.Owner is null)
             _tab.Owner = this;
@@ -941,7 +943,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_processesOpen)
         {
             var searchSize = _search.TabSize;
-            int searchY = _listAbove ? Math.Max(frame.Top - searchSize.Height, screen.Top) : Math.Min(frame.Bottom, screen.Bottom - searchSize.Height);
+            int searchY = _listAbove ? Math.Max(frame.Top + beyond.Top - searchSize.Height, screen.Top) : Math.Min(frame.Bottom - beyond.Bottom, screen.Bottom - searchSize.Height);
             _search.Bounds = new Rectangle(new Point(content.Left, searchY), searchSize);
             if (_search.Owner is null)
                 _search.Owner = this;
@@ -1247,7 +1249,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (show)
         {
             // The frame goes around the list, too, or through where it is if the user has made it smaller.
-            var edges = _minimal ? _settings.Look.FrameEdges.Scaled(_scale) : default;
+            var edges = _minimal ? (_settings.Look.BackgroundEdges + _settings.Look.FrameEdges).Scaled(_scale) : default;
             int Inside(int edge) => _settings.Look.BorderWidth == 0 ? 0 : Math.Max(0, Chrome.FrameWidth(_settings.Look.BorderWidth, _minimal) - edge - (_minimal ? Chrome.Thick(_settings.Look.BorderWidth, _scale) : 0));
             int left = _heatLeft > 0 ? 0 : Inside(edges.Left), right = _heatRight > 0 ? 0 : Inside(edges.Right), outer = Inside(_listAbove ? edges.Top : edges.Bottom);
             _processPanel.SetAbove(_listAbove);
@@ -1537,6 +1539,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareNames.Of(label, _settings.GpuName, brief);
     bool IAppearanceHost.IsShown(GridItem item) => IsShown(item);
     void IAppearanceHost.ShowLook() => ApplyLook();
+    IEnumerable<(LookColor What, bool Divided)> IAppearanceHost.DividerPlaces =>
+        _modules.Values.Where(m => m.Visible).Select(m => m.Values).OfType<Readout>().Prepend(_readout).SelectMany(r => r.OnLine().Skip(1)).Select(t => (t.What, t.Divided));
+    float IAppearanceHost.ScaleOf(Part part) =>
+        _modules.Values.Where(m => m.Visible).Select(m => m.Values).OfType<Readout>().Prepend(_readout).FirstOrDefault(r => r.PlacesByPart.Any(p => p.Part == part), _readout).Scale;
     Reading IAppearanceHost.Extra
     {
         get => ShownExtras;
@@ -1754,13 +1760,16 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _gearFont.Dispose();
             _gearFont = NewGearFont();
         }
+        // Other dividers may need another width too, below: the text shouldn't be fitted to the window between the two.
+        _switchingDesign = _readout.DividersKey != look.DividersKey;
         MakeRoomAround();
+        _switchingDesign = false;
         var contents = ReadoutContents;
         if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs)
             FitToReadout();
         else if (_readout.Spacing != look.Spacing && IsSnug)
             FitToReadout(); // it goes on being just large enough
-        else if (_readout.Contents != ReadoutContents || _readout.MovesKey != look.MovesKey) // the status message or a name, or something was moved
+        else if (_readout.Contents != ReadoutContents || _readout.MovesKey != look.MovesKey || _readout.DividersKey != look.DividersKey) // the status message or a name, or something was moved
             MessageChanged();
         else if (otherGear || _readout.FontsKey != look.FontsKey)
             ReadoutChanged();
@@ -2233,6 +2242,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _fpsTimer.Dispose();
             _tab.Dispose();
             _search.Dispose();
+            _lockTimer?.Dispose();
+            _lockButton?.Dispose();
             _fpsMeter?.Dispose();
             _overlay?.Dispose();
             _graphHover.Dispose();
@@ -2550,8 +2561,23 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private void PaintText(Graphics g)
     {
-        _readout.Paint(g, _readoutOrigin, _view, Palette, SeeThrough ? BackgroundOpacity : 1, SeeThrough, Behind);
+        _readout.Paint(g, _readoutOrigin, _view, Palette, SeeThrough ? BackgroundOpacity : 1, SeeThrough, Behind, DividerRoom);
         PaintHeat(g);
+    }
+
+    /// <summary>What the dividers' height goes by: the readings' part of the window, and the background's size.</summary>
+    private DividerRoom DividerRoom
+    {
+        get
+        {
+            var edges = _minimal ? _settings.Look.BackgroundEdges.Scaled(_scale) : default;
+            if (_processesOpen) // not into the list, which is between the readings and that edge
+                edges = _listAbove ? edges with { Top = Math.Min(edges.Top, 0) } : edges with { Bottom = Math.Min(edges.Bottom, 0) };
+            var content = Rectangle.FromLTRB(ContentLeft, TitleHeight + Around.Top + ListAbove, ContentRight, ClientSize.Height - Around.Bottom - ListBelow);
+            // Beyond the background only where there's nothing else: not in the list, or the classic design's title line.
+            int top = !_minimal || ListAbove > 0 ? content.Top : 0, bottom = !_minimal || ListBelow > 0 ? content.Bottom : ClientSize.Height;
+            return new DividerRoom(content, edges, Rectangle.FromLTRB(0, top, ClientSize.Width, bottom), _scale);
+        }
     }
 
     private void PaintGearAndFrame(Graphics g)

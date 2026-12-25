@@ -12,7 +12,17 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 *All of these are the same MiniMon, on different wallpapers. Nothing but its own settings was used to make them.*
 
-## New in 1.8.2
+## New in 1.8.3
+
+- **Unlock with the mouse:** hold it over a locked MiniMon, and click **Unlock**.
+- **Stylish dividers:** ten new designs for what's between GPU, RAM and CPU, such as lightsabers, lightning, flames and swords, some taller than MiniMon itself. Choose their width, height and color, and where you want one, also between the extra values. [More](#dividers)
+- **Place text by the pixel:** the sliders that move a name, a value or the status message now have **−** and **+** for one pixel at a time, and a box to type the exact number in.
+- **More sounds** to choose from for the alerts, such as a doorbell, a gong and a smoke detector.
+- **Your own sounds:** import almost any sound file, right from the list of sounds.
+- **The window outline follows the background** when you make that larger or smaller.
+- **Save to profile:** one click in **Appearance…** saves the look to the profile you've selected.
+
+And in 1.8.2:
 
 - **Put each name where you want it:** sliders move only the text *GPU*, *RAM* or *CPU*, left, right, up or down. The numbers and everything else stay where they are.
 - **Network speed in KB/s** below 1 MB/s, so it no longer says 0.0 when there's only a little traffic.
@@ -185,6 +195,12 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 
 </details>
 
+### Dividers
+
+![MiniMon ten times, with neon tubes, lightsabers, lightning, flames, racing stripes, gems, swords, DNA, star flares and rainbows between GPU, RAM and CPU](docs/dividers.png)
+
+Under **All text → Dividers** in **Appearance…**, choose what's between the values when they're all on one line: a thin line, nothing, or one of ten designs. To begin with there's one before each component, each group of extra values and the status message; under **A divider before**, check or uncheck any value to have one there or not. Set the width and height by the pixel, or let the height follow the background; some of the designs go beyond it. Each has colors of its own until you pick one.
+
 <details>
 <summary><b>Everything in Appearance</b></summary>
 
@@ -192,7 +208,7 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Automatic colors:** the low, medium and high colors, and the limits between them. Turn them off for all values with **Automatic colors for all values** under **Font**, or for one value on its page; a value that isn't colored by its value has the color of other text, or one you pick for it.
 - **All text:** font, size (50–200%; the window grows or shrinks with it), **Spacing** (how close the values are to each other, 0–200%), bold, shadow, and an outline of 1–12 px. With the background see-through, an outline keeps the text readable over anything.
 - **All of one component:** click a heading in the list (**GPU**, **RAM**, **CPU**, **SSD** or **Network**) to change the font, weight, size, outline and color of everything about it, and to move its name left, right, up or down: only the name moves, not its values. The SSD and the network have no name, so there it's the value that moves. What one text has of its own comes first.
-- **Window:** an outline of 1–50 px (1–5 px in the Classic design), and rounded corners. The background and the outline can each be made larger or smaller on every side, by the pixel (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
+- **Window:** an outline of 1–50 px (1–5 px in the Classic design), and rounded corners. The background can be made larger or smaller on every side, by the pixel, and the outline always follows it; the outline can have some pixels more or less of its own (Minimal design). These, and **Frame setup**, are the MiniMon window's only: released modules have frames of their own.
 - **Transparency** (Minimal design): the background, up to 100%, under **Background**; all text, up to 80%, under **Font**. The open process list keeps some background so it stays readable.
 - **Adapt text and frame to what's behind the window**, under **Background**: with a see-through background, MiniMon looks at what's behind it about once a second, and makes its text, frame, arrow and gear lighter or darker so they can be told apart from it. It only looks at the colors; nothing of your screen is saved.
 - **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
@@ -201,7 +217,7 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
 - **Graphs and modules:** see [below](#graphs-and-modules).
-- **Profiles:** **Save profile** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. While one is in use, **Save** saves to it. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
+- **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
 - **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
 - **Themes:** ready-made looks to start from. **Reset all** brings back the standard look, with a solid background.
 
@@ -252,7 +268,7 @@ A module is a part of MiniMon in a window of its own:
 - **Profiles:** the twelve designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
-- **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, right-click MiniMon's icon by the clock, or press the hotkey.
+- **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.
 - **Hotkeys…:** the keys that show or hide the game overlay (Ctrl+Shift+F9) or all of MiniMon (Ctrl+Shift+F10), and lock or unlock it (Ctrl+Shift+F11). They work in any program. Click one and press others, or choose **None**.
 - **Snappy modules:** released parts of MiniMon click into place next to each other. On by default.
 - **Module physics:** they have a little weight when you drop them. On by default.
@@ -284,7 +300,9 @@ Choose the sounds under **Sound alerts…** in Settings. There are none until yo
 
 - **Components:** a sound when the GPU, RAM or CPU gets hotter than a limit you set (85 °C for the GPU and CPU and 70 °C for RAM, to begin with). It's played once, and not again until the component has cooled a few degrees, or every minute if you turn on **Repeat every minute while it's too hot**.
 - **Status message:** a sound of its own for each of the four messages, played when the message changes.
-- **Sounds:** 14 to choose from (ping, chime, blip, coin, bell, sonar, bubble, level up, power down, laser, Geiger, alarm, siren and red alert). **Import sounds…** adds your own: WAV, MP3 or WMA. ▶ plays one, and there's one volume for all.
+- **General sounds:** 22, from a ping, a chime or a doorbell to a siren, a smoke detector and a red alert.
+- **Your own:** pick **Import your own…** in a list, or **Import sounds…**. WAV, MP3, WMA, AIFF, FLAC, M4A, AAC and AMR work, and the sound in an MP4 or MKA. Windows can't read OGG, Opus or AC3: convert those first. Of a file that has to be converted, the first two minutes are kept.
+- ▶ plays one, and there's one volume for all.
 
 </details>
 
@@ -384,6 +402,24 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>1.8.3</b></summary>
+
+- **Unlock with the mouse:** a locked MiniMon could only be unlocked with the hotkey or from its icon by the clock, which Windows often hides. Now, hold the mouse over MiniMon or one of its modules, and click **Unlock**.
+- **Dividers:** a page of their own under **All text** in **Appearance…**, with ten designs (neon tube, lightsaber, lightning, flames, racing stripes, gem, sword, DNA, star flare and rainbow), width, height and color. Some go beyond the background.
+- **Dividers anywhere:** choose which values have a divider before them.
+- **Dividers for extra nerdy monitoring, too:** on one line, the extra values have dividers before those of the GPU, the CPU, the SSD and the network.
+- **Pixel by pixel:** the sliders for left, right, up and down have **−** and **+** at their ends (hold one down to go on), and a box with the number, to type it in. The number is now real pixels on your screen; before, it followed the size of the text, so it may say something else than it did, but nothing has moved. **Spacing** has them too, in percent.
+- **Download and upload closer or further apart:** **Network** in **Appearance…** has a **Distance** slider, by the pixel too. What comes after them on the line follows.
+- **The sliders for a name are on its own page, too:** click **Name** under **GPU**, **RAM** or **CPU**.
+- **More sound alerts:** eight more sounds. The list has MiniMon's under **General**, and those you've imported under **Your own**.
+- **Import almost any sound file:** also AIFF, FLAC, M4A, AAC and more, from the list of sounds itself.
+- **Save to profile** in **Appearance…** saves the look to the selected profile, without asking for a name. **Save profile** is now called **Save as…**.
+- **The window outline follows the background** when that's made larger or smaller. Before, you had to change both. If you'd given both a size of their own, the outline's is set back to the background's.
+- **Dividers follow the background:** the thin lines between the components kept their height when you made the background larger or smaller in pixels, so they stuck out of a small one. Now they follow it, in the overlay too.
+
+</details>
 
 <details>
 <summary><b>1.8.2</b></summary>

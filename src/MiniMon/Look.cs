@@ -12,7 +12,7 @@ internal enum LookColor
     Low, Medium, High,
     Background, Outline, Border, Arrow, Gear,
     StatusOptimal, StatusMedium, StatusHeavy, StatusWarning,
-    GridLine, GridFill, GraphCool, GraphHot,
+    GridLine, GridFill, GraphCool, GraphHot, Divider,
     StatusWord,
     GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
 }
@@ -208,25 +208,63 @@ internal sealed class Look
     public int Spacing { get; set; } = 100;
     public const int MaxSpacing = 200;
 
-    private readonly Dictionary<Part, Point> _moves = new();
-    public const int MaxMoveX = 300, MaxMoveY = 100;
+    /// <summary>The dividers between the components; their color is <see cref="LookColor.Divider"/>.</summary>
+    public DividerLook Divider { get; set; } = DividerLook.Default;
+
+    private readonly Dictionary<LookColor, bool> _dividersAt = new();
+
+    /// <summary>The user's own choice of whether there's a divider before a text on one line; null for the standard: before each component, and so on.</summary>
+    public bool? DividerBefore(LookColor what) => _dividersAt.TryGetValue(DividerPlace(what), out bool on) ? on : null;
+    public void SetDividerBefore(LookColor what, bool? on)
+    {
+        if (on is bool set)
+            _dividersAt[DividerPlace(what)] = set;
+        else
+            _dividersAt.Remove(DividerPlace(what));
+    }
+    public void ResetDividers()
+    {
+        Divider = DividerLook.Default;
+        this[LookColor.Divider] = null;
+        _dividersAt.Clear();
+    }
+
+    /// <summary>The status messages are one place, whichever is shown.</summary>
+    public static LookColor DividerPlace(LookColor what) => PartOf(what) == Part.Status || what == LookColor.StatusWord ? LookColor.StatusOptimal : what;
+
+    /// <summary>What the dividers take room for, and where they are.</summary>
+    public string DividersKey => $"{Divider.Space} {DividersAt}";
+    private string DividersAt => string.Join(',', _dividersAt.OrderBy(d => d.Key).Select(d => $"{(d.Value ? '+' : '-')}{d.Key}"));
+
+    private readonly Dictionary<Part, PointF> _moves = new();
+    public const int MaxMoveX = 1000, MaxMoveY = 400;
 
     /// <summary>What a text is moved with: the name of the GPU, RAM or CPU on its own, without its values; the SSD's and the network's values, which have no name; and the status message.</summary>
     public static Part? MovedWith(LookColor what) => PartOf(what) is Part part && (IsName(what) || part is Part.Ssd or Part.Network or Part.Status) ? part : null;
 
-    /// <summary>How far that is moved right and down from its place, in pixels at the standard size. Everything else stays where it is.</summary>
-    public Point MoveOf(Part part) => _moves.GetValueOrDefault(part);
+    /// <summary>How far that is moved right and down from its place, in pixels at the standard size: not whole ones, so that it can be moved by one pixel on the screen at any size. Everything else stays where it is.</summary>
+    public PointF MoveOf(Part part) => _moves.GetValueOrDefault(part);
 
-    public void SetMove(Part part, Point move)
+    public void SetMove(Part part, PointF move)
     {
         if (move.IsEmpty)
             _moves.Remove(part);
         else
-            _moves[part] = new Point(Math.Clamp(move.X, -MaxMoveX, MaxMoveX), Math.Clamp(move.Y, -MaxMoveY, MaxMoveY));
+            _moves[part] = new PointF(Math.Clamp(move.X, -MaxMoveX, MaxMoveX), Math.Clamp(move.Y, -MaxMoveY, MaxMoveY));
+    }
+
+    private float _networkApart;
+
+    /// <summary>How much further from each other the download and the upload are than usual, or closer if it's below 0: pixels at the standard size, like <see cref="MoveOf"/>.</summary>
+    public float NetworkApart
+    {
+        get => _networkApart;
+        set => _networkApart = Math.Clamp(value, -MaxMoveX, MaxMoveX);
     }
 
     /// <summary>Changes whenever something is moved.</summary>
-    public string MovesKey => string.Join(',', _moves.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value.X} {m.Value.Y}"));
+    public string MovesKey => string.Join(',', _moves.OrderBy(m => m.Key).Select(m => FormattableString.Invariant($"{m.Key} {m.Value.X:0.###} {m.Value.Y:0.###}"))
+        .Concat(NetworkApart != 0 ? new[] { FormattableString.Invariant($"apart {NetworkApart:0.###}") } : Array.Empty<string>()));
 
     /// <summary>Thickness of the outline around the text, px; 0 is none.</summary>
     public int OutlineWidth { get; set; }
@@ -238,8 +276,10 @@ internal sealed class Look
 
     public bool Rounded { get; set; }
 
-    /// <summary>How much larger (or smaller) than what's in the window its background is, and its frame. Minimal design only.</summary>
+    /// <summary>How much larger (or smaller) than what's in the window its background is. Minimal design only.</summary>
     public Edges BackgroundEdges { get; set; }
+
+    /// <summary>What the frame has on top of that: it follows the background.</summary>
     public Edges FrameEdges { get; set; }
 
     /// <summary>
@@ -330,6 +370,8 @@ internal sealed class Look
     {
         _parts.Remove(part);
         _moves.Remove(part);
+        if (part == Part.Network)
+            NetworkApart = 0;
         foreach (var what in TextsOf(part))
             ResetText(what);
     }
@@ -366,7 +408,7 @@ internal sealed class Look
     }
 
     /// <summary>Changes whenever any font does, or the frame around a text: what the texts are laid out by.</summary>
-    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {Spacing} {MovesKey} {(StatusLabel.On ? StatusLabel : "")}")
+    public string FontsKey => string.Join(';', _texts.Keys.Order().Select(what => $"{what}={FontOf(what)}").Prepend($"{Text} {TextSize} {Spacing} {MovesKey} {(StatusLabel.On ? StatusLabel : "")}{(Divider.Space > 1 || _dividersAt.Count > 0 ? $" dividers {DividersKey}" : "")}")
         .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}"))
         .Concat(_names.Where(n => n.Value.Hidden).Select(n => n.Key).Order().Select(n => $"no {n}")));
 
@@ -540,7 +582,10 @@ internal sealed class Look
         StatusLabel = StatusLabel.Default;
         Text = TextStyle.Default;
         TextSize = Spacing = 100;
+        Divider = DividerLook.Default;
+        _dividersAt.Clear();
         _moves.Clear();
+        NetworkApart = 0;
         Arrow = ArrowShape.Default;
         Gear = GearShape.Default;
         OutlineWidth = BorderWidth = 0;
@@ -600,6 +645,7 @@ internal sealed class Look
             LookColor.RamLabel => palette.Ram,
             LookColor.CpuLabel => palette.Cpu,
             LookColor.TopTemp => palette.Peak,
+            LookColor.Divider => DividerLook.About(Divider.Style).Color ?? palette.Peak,
             LookColor.Fps => palette.Normal,
             _ when Extras.Of(what) is { ByValue: false } => palette.Normal,
             LookColor.Low => palette.Cool,
@@ -660,8 +706,15 @@ internal sealed class Look
         if (key.StartsWith("Look.Move", StringComparison.Ordinal))
         {
             if (Enum.TryParse<Part>(key["Look.Move".Length..], out var moved) && Enum.IsDefined(moved) && value.Split('|') is { Length: 2 } move
-                && int.TryParse(move[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int right) && int.TryParse(move[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int down))
-                SetMove(moved, new Point(right, down));
+                && float.TryParse(move[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float right) && float.TryParse(move[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float down)
+                && float.IsFinite(right) && float.IsFinite(down))
+                SetMove(moved, new PointF(right, down));
+            return;
+        }
+        if (key == "Look.NetworkApart")
+        {
+            if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float apart) && float.IsFinite(apart))
+                NetworkApart = apart;
             return;
         }
         if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
@@ -753,13 +806,24 @@ internal sealed class Look
                 }
                 break;
             case "Look.Spacing": Spacing = Number(MaxSpacing); break;
+            case "Look.DividersAt":
+                _dividersAt.Clear();
+                foreach (var place in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (place[0] is '+' or '-' && Enum.TryParse(place[1..], out LookColor what) && Enum.IsDefined(what))
+                        SetDividerBefore(what, place[0] == '+');
+                }
+                break;
+            case "Look.Divider": Divider = DividerLook.Parse(value); break;
             case "Look.TextSize": TextSize = Math.Max(TextLook.MinSize, Number(TextLook.MaxSize)); break;
             case "Look.Outline": OutlineWidth = Number(MaxOutline); break;
             case "Look.Shadow" when bool.TryParse(value, out bool shadow): Shadow = shadow; break;
             case "Look.Border": BorderWidth = Number(MaxBorder); break;
             case "Look.Rounded" when bool.TryParse(value, out bool rounded): Rounded = rounded; break;
             case "Look.BackgroundEdges": BackgroundEdges = Edges.Parse(value); break;
-            case "Look.FrameEdges": FrameEdges = Edges.Parse(value); break;
+            case "Look.OutlineEdges": FrameEdges = Edges.Parse(value); break;
+            // Before 1.8.3 the frame didn't follow the background: numbers that were there to make it do so are in the way now.
+            case "Look.FrameEdges" when BackgroundEdges == default: FrameEdges = Edges.Parse(value); break;
             case "Look.WarmFrom": WarmFrom = Number(100); break;
             case "Look.HotAbove": HotAbove = Number(100); break;
         }
@@ -793,8 +857,14 @@ internal sealed class Look
             yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)
             yield return FormattableString.Invariant($"Look.Spacing={Spacing}");
+        if (Divider != DividerLook.Default)
+            yield return $"Look.Divider={Divider.Save()}";
+        if (_dividersAt.Count > 0)
+            yield return $"Look.DividersAt={DividersAt}";
         foreach (var (part, move) in _moves.OrderBy(m => m.Key))
-            yield return FormattableString.Invariant($"Look.Move{part}={move.X}|{move.Y}");
+            yield return FormattableString.Invariant($"Look.Move{part}={move.X:0.###}|{move.Y:0.###}");
+        if (NetworkApart != 0)
+            yield return FormattableString.Invariant($"Look.NetworkApart={NetworkApart:0.###}");
         if (TextSize != 100)
             yield return FormattableString.Invariant($"Look.TextSize={TextSize}");
         if (Graphs != GraphLook.Default)
@@ -822,7 +892,7 @@ internal sealed class Look
         if (BackgroundEdges != default)
             yield return $"Look.BackgroundEdges={BackgroundEdges.Save()}";
         if (FrameEdges != default)
-            yield return $"Look.FrameEdges={FrameEdges.Save()}";
+            yield return $"Look.OutlineEdges={FrameEdges.Save()}";
     }
 
     public IEnumerable<string> Save()

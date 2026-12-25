@@ -21,6 +21,7 @@ internal sealed class ModuleForm : Form
 
     // A readout, and what it was laid out for.
     private Readout? _readout;
+    internal Readout? Values => _readout;
     private FrameSetup? _arrangement; // null is one line, or the user's own frame setup
     private float _textScale;
     private Point _origin;
