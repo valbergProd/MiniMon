@@ -14,6 +14,9 @@ internal enum GridItem
 
 internal enum GridAlign { Left, Center, Right }
 
+/// <summary>Thin lines between boxes that can't be seen themselves: between the columns (and above a box that's below them all), or between the rows.</summary>
+internal enum GridRules { None, Columns, Rows }
+
 /// <summary>
 /// The text in a grid of boxes (Settings → Appearance → Frame setup): how many rows and columns,
 /// what's in each box, how many columns it's wide, and what the boxes look like.
@@ -62,13 +65,16 @@ internal sealed class FrameSetup
     /// <summary>Boxes below each other are one: a tile with a line for each. A wide box is still one of its own.</summary>
     public bool Tiles { get; set; }
 
+    /// <summary>In the color of the dividers (see <see cref="LookColor.Divider"/>).</summary>
+    public GridRules Rules { get; set; }
+
     public FrameSetup() => Reset();
 
     public void Reset()
     {
         On = false;
         Clear(1, 1);
-        (Line, Padding, Gap, Corner, Fill, Align, Even, Tiles, Balanced) = (1, 8, 0, 0, 100, GridAlign.Center, false, false, false);
+        (Line, Padding, Gap, Corner, Fill, Align, Even, Tiles, Balanced, Rules) = (1, 8, 0, 0, 100, GridAlign.Center, false, false, false, GridRules.None);
     }
 
     private void Clear(int rows, int columns)
@@ -266,6 +272,7 @@ internal sealed class FrameSetup
                 (Corner, Fill, Align) = (Math.Clamp(n[3], 0, MaxCorner), Math.Clamp(n[4], 0, 100), (GridAlign)Math.Clamp(n[5], 0, 2));
                 int more = n.Length == 7 ? n[6] : 0;
                 (Even, Tiles, Balanced) = ((more & 1) != 0, (more & 2) != 0, (more & 4) != 0);
+                Rules = (more & 8) != 0 ? GridRules.Columns : (more & 16) != 0 ? GridRules.Rows : GridRules.None;
             }
         }
         else if (key.Split('.') is ["Look", "Box", var r, var c] && int.TryParse(r, out int row) && int.TryParse(c, out int column)
@@ -292,7 +299,7 @@ internal sealed class FrameSetup
         if (!On && IsEmpty)
             yield break; // never used
         yield return FormattableString.Invariant($"Look.Grid={(On ? 1 : 0)}|{Rows}|{Columns}");
-        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}") + (Even || Tiles || Balanced ? $"|{(Even ? 1 : 0) + (Tiles ? 2 : 0) + (Balanced ? 4 : 0)}" : "");
+        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}") + (Even || Tiles || Balanced || Rules != GridRules.None ? $"|{(Even ? 1 : 0) + (Tiles ? 2 : 0) + (Balanced ? 4 : 0) + (Rules == GridRules.Columns ? 8 : Rules == GridRules.Rows ? 16 : 0)}" : "");
         foreach (var box in SaveBoxes())
             yield return box;
     }

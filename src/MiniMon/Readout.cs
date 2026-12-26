@@ -296,6 +296,7 @@ internal sealed class Readout : IDisposable
     private readonly List<(Cell Cell, int Left, int Right, int Y)> _cells = new();
     private readonly List<Rectangle> _dividers = new(); // one line: between the components, 1 px wide
     private readonly List<Rectangle> _boxes = new(); // a frame setup's
+    private readonly List<Rectangle> _rules = new(); // and the thin lines between those (see GridRules)
     private readonly List<(LookColor What, Rectangle Area)> _graphs = new();
     private readonly List<LookColor> _edgeGraphs = new(); // those to place along an edge, when the rest is laid out
     private TextFormatFlags _valueFlags = Right;
@@ -401,6 +402,7 @@ internal sealed class Readout : IDisposable
         _cells.Clear();
         _dividers.Clear();
         _boxes.Clear();
+        _rules.Clear();
         _graphs.Clear();
         _edgeGraphs.Clear();
         _status = null;
@@ -433,7 +435,7 @@ internal sealed class Readout : IDisposable
         var (first, second) = (aside ? _cells[down].Left <= _cells[up].Left : _cells[down].Y <= _cells[up].Y) ? (down, up) : (up, down);
         int by = Math.Max(Apart, aside ? _cells[first].Right - _cells[second].Right : _cells[first].Y - _cells[second].Y);
         var from = _cells[second];
-        bool alone = _boxes.Count > 0;
+        bool alone = _boxes.Count > 0 || _rules.Count > 0;
         bool Goes(LookColor what, int left, int top) => what == from.Cell.What || !alone && (aside ? left > from.Left && SameRow(top, what, second) : top > from.Y && !SameRow(top, what, second));
 
         // First what goes, then the moving: it's decided by where everything was.
@@ -778,7 +780,7 @@ internal sealed class Readout : IDisposable
             _labels[i] = _labels[i] with { X = _labels[i].X + x, Y = _labels[i].Y + y };
         for (int i = 0; i < _cells.Count; i++)
             _cells[i] = _cells[i] with { Left = _cells[i].Left + x, Right = _cells[i].Right + x, Y = _cells[i].Y + y };
-        foreach (var rectangles in new[] { _dividers, _boxes })
+        foreach (var rectangles in new[] { _dividers, _boxes, _rules })
         {
             for (int i = 0; i < rectangles.Count; i++)
                 rectangles[i] = new Rectangle(rectangles[i].X + x, rectangles[i].Y + y, rectangles[i].Width, rectangles[i].Height);
@@ -1163,9 +1165,11 @@ internal sealed class Readout : IDisposable
             }
             tiles.Clear();
         }
-        int y = 0, done = 0;
+        int y = 0, done = 0, hair = Math.Max(1, (int)_scale);
+        var open = new int?[Math.Max(0, columns.Count - 1)]; // the rule after each column, if it goes on in the next row
         foreach (int r in rows)
         {
+            int above = y;
             if (done > 0)
             {
                 bool sameTile = IsTiled(done - 1) && IsTiled(done);
@@ -1181,6 +1185,18 @@ internal sealed class Readout : IDisposable
             var inRow = filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What).ToList();
             int height = BandOf(0, inRow).Height + lead + tail + more;
             var row = BandOf(y + lead + more / 2, inRow);
+            bool under = done > 1 && filled.Count(b => b.Row == r) == 1 && open.Any(o => o is not null); // a box below all the columns
+            if (done > 1 && (grid.Rules == GridRules.Rows || grid.Rules == GridRules.Columns && under))
+                _rules.Add(new Rectangle(edgeX, (above + y - hair + 1) / 2, wide - 2 * edgeX, hair));
+            for (int c = 0; c < open.Length; c++)
+            {
+                bool parted = grid.Rules == GridRules.Columns && !filled.Any(b => b.Row == r && b.Column <= columns[c] && b.Column + b.Span > columns[c + 1]) && !under;
+                if (parted && open[c] is int rule)
+                    _rules[rule] = Rectangle.FromLTRB(_rules[rule].Left, _rules[rule].Top, _rules[rule].Right, y + height - tail);
+                else if (parted)
+                    _rules.Add(new Rectangle(lefts[columns[c + 1]] - (gap + hair) / 2, y + lead, hair, height - lead - tail));
+                open[c] = !parted ? null : open[c] ?? _rules.Count - 1;
+            }
             foreach (var b in boxes.Where(b => b.Row == r))
             {
                 var mine = ColumnsOf(b.Column, b.Span);
@@ -1369,6 +1385,13 @@ internal sealed class Readout : IDisposable
                 DividerPainter.Paint(g, room is DividerRoom its ? divider.Place(line, its) : line, divider.Style, color, own, i);
             }
             g.Restore(state);
+        }
+        if (_rules.Count > 0)
+        {
+            var color = _look[LookColor.Divider] ?? Color.FromArgb(0x60, palette.Peak);
+            using var rule = new SolidBrush(behind is null ? color : Backdrop.Readable(color, behind.Average));
+            foreach (var area in _rules)
+                g.FillRectangle(rule, area with { X = area.X + origin.X, Y = area.Y + origin.Y });
         }
         foreach (var (text, what, color, x, y) in _labels)
             Draw(what, text, x, x + WidthOf(what, text), y, color(palette), Left);

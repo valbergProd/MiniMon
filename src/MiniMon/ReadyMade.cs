@@ -17,155 +17,69 @@ internal static class ReadyMade
         public bool Even { get; init; }
         public bool Tiles { get; init; }
         public bool Balanced { get; init; }
+        public GridRules Rules { get; init; }
 
         /// <summary>The size of the first value of each component, in percent.</summary>
         public int Hero { get; init; } = 100;
     }
 
-    private const Reading Loads = Reading.GpuLoad | Reading.CpuLoad;
+    private const string Heavy = "Arial Black", Narrow = "Bahnschrift SemiCondensed";
 
+    // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else.
     private static readonly Design[] All =
     {
-        new("Slate", "One calm line. Only what gets warm has a color.", 10, Line, l =>
+        new("Crisp", "One see-through line, with a color for each name.", 45, Line, l =>
         {
-            Colors(l, background: "#1B2129", labels: "#8DA2B8", low: "#EEF2F6", medium: "#F4C46A", high: "#FF7A70", quiet: "#66788A");
-            l.Text = new TextStyle("Segoe UI Semibold", Bold: false);
-            Style(l, line: 0, padding: 6, gap: 10, corner: 0, GridAlign.Center);
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.VerticalDots, 14);
-            l.Arrow = new ArrowShape(ArrowType.Chevron, 22, 6);
-        }),
-        new("Cards", "A card each for GPU, RAM and CPU, with the load behind.", 5, s => Columns(s, wideStatus: true, oneEach: true), l =>
+            Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
+            NameColors(l, ram: "#E45CFF", cpu: "#F9EB07");
+            Crisp(l, accent: "#FF8000");
+            l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
+        }) { Rules = GridRules.Columns },
+        new("Mono", "The same line in white and gray. Only what gets warm has a color.", 35, Line, l =>
         {
-            Colors(l, background: "#12191D", labels: "#62D2C3", low: "#E6F0F1", medium: "#FFC861", high: "#FF8066", quiet: "#7C979D");
-            l.Text = new TextStyle("Bahnschrift", Bold: false);
-            Style(l, line: 0, padding: 12, gap: 6, corner: 9, GridAlign.Left);
-            l[LookColor.GridFill] = Look.ParseColor("#1F2B31");
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Row, Style = GraphStyle.Area, Readings = Loads, Opacity = 55, Gradient = true };
-            l[LookColor.GraphCool] = Look.ParseColor("#2F8F86");
-            l[LookColor.GraphHot] = Look.ParseColor("#E07A5F");
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Sliders, 14);
-            l.Arrow = new ArrowShape(ArrowType.Rounded, 40, 5);
-        }) { Even = true, Tiles = true, Hero = 170 },
-        new("Daylight", "Dark text in neat rows on a light background.", 3, s => Table(s, fill: false), l =>
+            Colors(l, background: "#0B0C0E", labels: "#FFFFFF", low: "#CDD2D8", medium: "#FFB648", high: "#FF6A5A", quiet: "#8B9097");
+            Crisp(l, accent: "#5A6068");
+        }) { Rules = GridRules.Columns },
+        new("Ice", "The same line in cold blue.", 30, Line, l =>
         {
-            Colors(l, background: "#FAF8F3", labels: "#2C5C9A", low: "#2A2F35", medium: "#975400", high: "#C22B2B", quiet: "#857F74");
-            l[LookColor.RamLabel] = Look.ParseColor("#2B7454");
-            l[LookColor.CpuLabel] = Look.ParseColor("#9C4221");
-            l.Text = new TextStyle("Segoe UI Semibold", Bold: false);
-            Style(l, line: 0, padding: 7, gap: 0, corner: 0, GridAlign.Left);
-            Border(l, "#D9D3C5", 1);
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Menu, 13);
-            l.Arrow = new ArrowShape(ArrowType.Line, 36, 4);
-        }) { Hero = 150 },
-        new("Terminal", "An amber screen from 1983, with bars for every load.", 4, s => Table(s, fill: false), l =>
+            Colors(l, background: "#04121F", labels: "#4CC9FF", low: "#EAF6FF", medium: "#FFC861", high: "#FF7468", quiet: "#7FA3BC");
+            Crisp(l, accent: "#2B7FB0");
+        }) { Rules = GridRules.Columns },
+        new("Redline", "The same line in red, for the gaming screen.", 25, Line, l =>
         {
-            Colors(l, background: "#171004", labels: "#C58A2E", low: "#FFBE55", medium: "#FF9330", high: "#FF6242", quiet: "#8A6228");
-            l.Text = new TextStyle("Consolas", Bold: true);
-            Style(l, line: 0, padding: 7, gap: 0, corner: 0, GridAlign.Left);
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Beside, Style = GraphStyle.Bars, Readings = Loads, Width = 52, Seconds = 30, Opacity = 80, Gradient = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#B87A22");
-            l[LookColor.GraphHot] = Look.ParseColor("#FF6242");
-            Border(l, "#6B4A16", 1);
-            l.Gear = new GearShape(GearType.Menu, 13);
-            l.Arrow = new ArrowShape(ArrowType.TwoLines, 34, 5);
-        }),
-        new("Neon", "Three columns and glowing curves, for the gaming screen.", 8, s => Columns(s), l =>
+            Colors(l, background: "#0A0506", labels: "#FF4650", low: "#F5F1F1", medium: "#FFB648", high: "#FF7A5C", quiet: "#A08688");
+            Crisp(l, accent: "#D01E2A");
+        }) { Rules = GridRules.Columns },
+        new("Paper", "The same line in dark text on white.", 5, Line, l =>
         {
-            Colors(l, background: "#130C26", labels: "#FF6BB0", low: "#7BEBFF", medium: "#FFD56B", high: "#FF6464", quiet: "#8E79C9");
-            l.Text = new TextStyle("Bahnschrift SemiBold", Bold: false);
-            Style(l, line: 0, padding: 10, gap: 0, corner: 0, GridAlign.Center);
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Bottom, Style = GraphStyle.Neon, Readings = Loads, Height = 30, Opacity = 95, Names = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#7BEBFF");
-            l[LookColor.GraphHot] = Look.ParseColor("#FF6BB0");
-            Border(l, "#7A49E0", 2);
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Ring, 12);
-            l.Arrow = new ArrowShape(ArrowType.Diamond, 14, 7);
-        }) { Even = true, Hero = 150 },
-        new("Clear", "Nothing but thin white text over your desktop.", 100, Line, l =>
+            Colors(l, background: "#FFFFFF", labels: "#0A6EBD", low: "#22262B", medium: "#A65300", high: "#C4212B", quiet: "#6F767E");
+            NameColors(l, ram: "#9A2BB5", cpu: "#8A6100");
+            Crisp(l, accent: "#B9C0C7");
+            l[LookColor.StatusOptimal] = Look.ParseColor("#1C7A2E");
+        }) { Rules = GridRules.Columns },
+        new("Clear", "Just the text, over your desktop.", 100, Line, l =>
         {
-            Colors(l, background: "#14171C", labels: "#D5DDEA", low: "#FFFFFF", medium: "#FFE2A8", high: "#FFA79B", quiet: "#C4CCD8");
-            l.Text = new TextStyle("Segoe UI Semilight", Bold: false);
-            Style(l, line: 0, padding: 6, gap: 18, corner: 0, GridAlign.Center);
+            Colors(l, background: "#101216", labels: "#FFFFFF", low: "#FFFFFF", medium: "#FFD48A", high: "#FF9C90", quiet: "#C4CCD8");
+            Crisp(l, accent: null);
             l.OutlineWidth = 1;
-            l[LookColor.Outline] = Look.ParseColor("#14171C");
-            l.Gear = new GearShape(GearType.VerticalDots, 14);
-            l.Arrow = new ArrowShape(ArrowType.Chevron, 22, 6);
-        }) { Hero = 160 },
-        new("Zen", "Large, light numbers on white, and lots of air.", 3, s => Columns(s, namesLast: true), l =>
-        {
-            Colors(l, background: "#FFFFFF", labels: "#68758A", low: "#1F3A57", medium: "#A85B00", high: "#C62828", quiet: "#8C97A5");
-            l.Text = new TextStyle("Segoe UI", Bold: false);
-            Style(l, line: 0, padding: 14, gap: 0, corner: 0, GridAlign.Center);
-            foreach (var large in new[] { LookColor.GpuTemp, LookColor.RamTemp, LookColor.CpuTemp })
-                l.SetText(large, TextLook.Default with { Font = "Segoe UI Light" });
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Dots, 14);
-            l.Arrow = new ArrowShape(ArrowType.Line, 30, 4);
-        }) { Even = true, Hero = 190 },
-        new("Cockpit", "A speedometer for each load, red on black.", 4, s => Columns(s, oneEach: true, gauges: true), l =>
-        {
-            Colors(l, background: "#0C0C0E", labels: "#FF4A44", low: "#F4F4F4", medium: "#FFC21A", high: "#FF6A5E", quiet: "#8A8A90");
-            l.Text = new TextStyle("Bahnschrift SemiBold Condensed", Bold: false);
-            Style(l, line: 0, padding: 10, gap: 0, corner: 0, GridAlign.Center);
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Above, Style = GraphStyle.Speedometer, Readings = Loads, Width = 92, Height = 58, Opacity = 100, Gradient = true, Names = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#F4F4F4");
-            l[LookColor.GraphHot] = Look.ParseColor("#FF2D2D");
-            Border(l, "#D21C24", 2);
-            l.Gear = new GearShape(GearType.Solid, 13);
-            l.Arrow = new ArrowShape(ArrowType.Triangle, 30, 6);
-        }) { Even = true, Hero = 140 },
-        new("Ember", "Warm serif numbers above a bed of flames.", 4, s => Columns(s), l =>
-        {
-            Colors(l, background: "#1B0F0B", labels: "#E8B27A", low: "#FFE9CF", medium: "#FFC56B", high: "#FF8358", quiet: "#A87656");
-            l.Text = new TextStyle("Georgia", Bold: false);
-            Style(l, line: 0, padding: 10, gap: 0, corner: 0, GridAlign.Center);
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Bottom, Style = GraphStyle.Flames, Readings = Reading.GpuTemp | Reading.CpuTemp, Height = 34, Opacity = 100, Gradient = true, Names = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#FFB347");
-            l[LookColor.GraphHot] = Look.ParseColor("#FF4B1F");
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Dot, 12);
-            l.Arrow = new ArrowShape(ArrowType.Arc, 34, 6);
-        }) { Even = true, Hero = 160 },
-        new("Blueprint", "White lines on blue, every value in its own box.", 4, s => Table(s, fill: true), l =>
-        {
-            Colors(l, background: "#0F3D6E", labels: "#A9D2FF", low: "#FFFFFF", medium: "#FFE08A", high: "#FFB0A0", quiet: "#8FBCE8");
-            l.Text = new TextStyle("Bahnschrift SemiCondensed", Bold: false);
-            Style(l, line: 1, padding: 10, gap: 0, corner: 0, GridAlign.Center);
-            l[LookColor.GridLine] = Look.ParseColor("#6FA8DC");
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Bottom, Style = GraphStyle.Step, Readings = Loads, Height = 26, Opacity = 100, Gradient = false, Names = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#CFE6FF");
-            Border(l, "#CFE6FF", 2);
-            l.Gear = new GearShape(GearType.Ring, 12);
-            l.Arrow = new ArrowShape(ArrowType.Bracket, 30, 6);
-        }) { Balanced = true, Hero = 150 },
-        new("Bubblegum", "Round, pink and cheerful.", 3, s => Table(s, fill: true, wideStatus: true), l =>
-        {
-            Colors(l, background: "#FFE9F3", labels: "#C22E78", low: "#5F4396", medium: "#A34A12", high: "#CC2036", quiet: "#D07FA9");
-            l.Text = new TextStyle("Comic Sans MS", Bold: true);
-            Style(l, line: 1, padding: 10, gap: 5, corner: 12, GridAlign.Center);
-            l[LookColor.GridLine] = Look.ParseColor("#F5B5D2");
-            l[LookColor.GridFill] = Look.ParseColor("#FFFFFF");
-            Border(l, "#FF9CC8", 2);
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Dot, 13);
-            l.Arrow = new ArrowShape(ArrowType.Heart, 14, 10);
-        }) { Balanced = true },
-        new("Skyline", "A city at night, its towers as tall as your load.", 4, Line, l =>
-        {
-            Colors(l, background: "#1A1036", labels: "#FF9ED2", low: "#FFF1FA", medium: "#FFD27A", high: "#FF8A8A", quiet: "#A58BD6");
-            l.Text = new TextStyle("Trebuchet MS", Bold: true);
-            Style(l, line: 0, padding: 8, gap: 10, corner: 0, GridAlign.Center);
-            l.Graphs = GraphLook.Default with { Place = GraphPlace.Bottom, Style = GraphStyle.Skyline, Readings = Loads, Height = 46, Opacity = 100, Gradient = true, Names = false };
-            l[LookColor.GraphCool] = Look.ParseColor("#6A4BD0");
-            l[LookColor.GraphHot] = Look.ParseColor("#FF7AB8");
-            l.Rounded = true;
-            l.Gear = new GearShape(GearType.Sliders, 14);
-            l.Arrow = new ArrowShape(ArrowType.CatEars, 24, 8);
+            l[LookColor.Outline] = Look.ParseColor("#101216");
         }),
+        new("Stack", "A row each for GPU, RAM and CPU, for a corner of the screen.", 35, s => Table(s, fill: false), l =>
+        {
+            Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
+            NameColors(l, ram: "#E45CFF", cpu: "#F9EB07");
+            Crisp(l, accent: "#FF8000");
+            l[LookColor.Divider] = Look.ParseColor("#5C3310");
+            l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
+            l.Grid.Align = GridAlign.Left;
+        }) { Rules = GridRules.Rows },
+        new("Panel", "Three columns with large temperatures.", 25, s => Columns(s, wideStatus: true), l =>
+        {
+            Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
+            NameColors(l, ram: "#E45CFF", cpu: "#F9EB07");
+            Crisp(l, accent: "#FF8000");
+            l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
+        }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
     };
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
@@ -201,7 +115,7 @@ internal static class ReadyMade
         string before = look.Grid.Key + look.FontsKey;
         var shown = new Shown(isShown, look.Messages.Max(m => m.Length));
         look.Grid.Use(design.Layout(shown));
-        (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced) = (design.Even, design.Tiles, design.Even || design.Balanced);
+        (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced, look.Grid.Rules) = (design.Even, design.Tiles, design.Even || design.Balanced, design.Rules);
         look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(isShown));
         if (design.Hero != 100)
         {
@@ -272,12 +186,19 @@ internal static class ReadyMade
         return all.Count > 0 ? string.Join('/', all) : nameof(GridItem.GpuName);
     }
 
-    /// <summary>All of it on one line.</summary>
-    private static string Line(Shown shown) => Rows(new[]
+    /// <summary>All of it on one line, except when there are so many extra values that it would be too long: then those of the hardware go below.</summary>
+    private static string Line(Shown shown)
     {
-        string.Join('|', Parts(shown).Select(p => string.Join(',', p.Values.Where(shown.Has).Prepend(p.Name)))
-            .Concat(new[] { shown.Box(GridItem.Fps), shown.Box(GridItem.Status) }).Where(b => b.Length > 0)),
-    });
+        var hardware = Extras.All.Select(e => e.Box).Where(b => b is not (GridItem.NetDown or GridItem.NetUp or GridItem.LowFps or GridItem.FrameTime) && shown.Has(b)).ToArray();
+        return Rows(new[]
+        {
+            string.Join('|', Parts(shown).Select(p => string.Join(',', p.Values.Where(shown.Has).Prepend(p.Name))).Concat(new[]
+            {
+                shown.Box(GridItem.Fps, GridItem.LowFps, GridItem.FrameTime), hardware.Length <= 3 ? string.Join(',', hardware) : "",
+                shown.Box(GridItem.NetDown, GridItem.NetUp), shown.Box(GridItem.Status),
+            }).Where(b => b.Length > 0)),
+        });
+    }
 
     /// <summary>
     /// A column for each component, with its first value large below its name and the others below that.
@@ -392,6 +313,31 @@ internal static class ReadyMade
             look[extra.What] = Look.ParseColor(low);
         foreach (var load in new[] { LookColor.GpuLoad, LookColor.CpuLoad })
             look.SetText(load, TextLook.Default with { Italic = false });
+    }
+
+    /// <summary>A color of their own for the other two names; the first has that of all of them.</summary>
+    private static void NameColors(Look look, string ram, string cpu)
+    {
+        look[LookColor.RamLabel] = Look.ParseColor(ram);
+        look[LookColor.CpuLabel] = Look.ParseColor(cpu);
+    }
+
+    /// <summary>What they have in common.</summary>
+    /// <param name="accent">The color of the frame and the lines between; null for none.</param>
+    private static void Crisp(Look look, string? accent)
+    {
+        look.Text = new TextStyle(Narrow, Bold: false);
+        foreach (var what in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel, LookColor.StatusOptimal, LookColor.StatusMedium, LookColor.StatusHeavy, LookColor.StatusWarning })
+            look.SetText(what, TextLook.Default with { Font = Heavy, Size = 88 });
+        Style(look, line: 0, padding: 9, gap: 0, corner: 0, GridAlign.Center);
+        look.Gear = new GearShape(GearType.VerticalDots, 12);
+        look.Arrow = new ArrowShape(ArrowType.Triangle, 20, 6);
+        foreach (var part in new[] { MiniMon.Part.Gpu, MiniMon.Part.Ram, MiniMon.Part.Cpu, MiniMon.Part.Status })
+            look.SetMove(part, new PointF(0, 1.333f)); // the heavy font stands a little higher than the narrow one
+        if (accent is null)
+            return;
+        Border(look, accent, 1);
+        look[LookColor.Divider] = Look.ParseColor(accent);
     }
 
     /// <summary>What the boxes look like; what's in them depends on what's shown.</summary>

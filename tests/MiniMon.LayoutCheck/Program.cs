@@ -240,7 +240,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
 
     // Each part of the PC, moved from its place: it moves just as far, and nothing else does.
     int moves = 0;
-    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single", "Neon", "Cards" })
+    foreach (string way in new[] { "line", "table", "stacked", "pairs", "columns", "list", "single", "Stack", "Panel" })
     foreach (var part in new[] { Part.Gpu, Part.Ram, Part.Cpu, Part.Ssd, Part.Network, Part.Status })
     foreach (var move in new[] { new Point(40, 0), new Point(-60, 0), new Point(0, 30), new Point(300, 100), new Point(-300, -100) })
     foreach (var place in new[] { GraphPlace.Off, GraphPlace.Beside, GraphPlace.Above })
@@ -249,7 +249,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         Readout With(Point at)
         {
             var look = new Look();
-            bool ready = way is "Neon" or "Cards";
+            bool ready = way is "Stack" or "Panel";
             if (ready)
                 look.Restore(ReadyMade.Profile(way, look, _ => true));
             look.SetMove(part, at);
@@ -270,7 +270,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
 
     // The download and the upload, further from each other or closer.
     int distances = 0;
-    foreach (string way in new[] { "line", "divided line", "table", "stacked", "pairs", "columns", "list", "single", "Neon", "Cards" })
+    foreach (string way in new[] { "line", "divided line", "table", "stacked", "pairs", "columns", "list", "single", "Stack", "Panel" })
     foreach (int apart in new[] { 1, 40, 300, -1, -20, -1000 })
     foreach (bool all in new[] { true, false })
     foreach (var place in new[] { GraphPlace.Off, GraphPlace.Beside })
@@ -279,7 +279,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         Readout With(float px)
         {
             var look = new Look();
-            bool ready = way is "Neon" or "Cards";
+            bool ready = way is "Stack" or "Panel";
             if (ready)
                 look.Restore(ReadyMade.Profile(way, look, _ => true));
             if (way == "divided line")
@@ -300,7 +300,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         Check($"{which}: the first stays", downFirst ? down2 == down : up2 == up);
         Check($"{which}: all within the window", there.TextAreas.All(t => t.X >= 0 && t.Y >= 0 && t.Right <= there.Size.Width + 1 && t.Bottom <= there.Size.Height + 1));
         int Overlaps(Readout r) => r.TextAreas.SelectMany((a, i) => r.TextAreas.Skip(i + 1).Where(z => Rectangle.Intersect(a, z) is { Width: > 1, Height: > 3 })).Count();
-        if (apart > 0 && way is not ("Neon" or "Cards"))
+        if (apart > 0 && way is not ("Stack" or "Panel"))
             Check($"{which}: nothing over anything else", Overlaps(there) <= Overlaps(usual));
         distances++;
     }

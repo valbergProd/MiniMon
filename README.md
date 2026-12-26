@@ -10,11 +10,11 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
-![Nine ways MiniMon can look: see-through over a night sky, red speedometers, pink bubbles, green code, handwriting, flames, a city skyline, a blueprint and plain white](docs/looks.png)
+## New in 1.8.4
 
-*All of these are the same MiniMon, on different wallpapers. Nothing but its own settings was used to make them.*
+- **New finished designs:** eight clean ones with bold names, narrow numbers and thin lines replace the twelve old ones. [More](#start-with-a-finished-design)
 
-## New in 1.8.3
+And in 1.8.3:
 
 - **Unlock with the mouse:** hold it over a locked MiniMon, and click **Unlock**.
 - **Stylish dividers:** ten new designs for what's between GPU, RAM and CPU, such as lightsabers, lightning, flames and swords, some taller than MiniMon itself. Choose their width, height and color, and where you want one, also between the extra values. [More](#dividers)
@@ -32,7 +32,7 @@ And in 1.8.2:
 
 And in 1.8.1:
 
-- **Twelve finished designs:** right-click MiniMon → **Profiles**, and pick one. Each arranges itself around the readings you show, and your own look is kept. [More](#start-with-a-finished-design)
+- **Finished designs:** right-click MiniMon → **Profiles**, and pick one. Each arranges itself around the readings you show, and your own look is kept. [More](#start-with-a-finished-design)
 - **A simpler menu:** just the profiles and the basics, until you check **Advanced MiniMon**. Then you have everything.
 - **Updates in the menu:** **Update available** lights up when there's a new version: click it to see what's new, and update. MiniMon checks every time it starts, and then every hour. [More](#updates)
 - **Move the status message** left, right, up or down, and change the look of all four messages at once.
@@ -49,13 +49,13 @@ Start with a finished design, or build your own from nothing. Whatever you can s
 
 ### Start with a finished design
 
-Right-click MiniMon, open **Profiles** and pick one: **Slate**, **Cards**, **Daylight**, **Terminal**, **Neon**, **Clear**, **Zen**, **Cockpit**, **Ember**, **Blueprint**, **Bubblegum** or **Skyline**. That's all the setup there is. Each has its own layout, font, colors and graphs. Show or hide a reading, and the design arranges itself around what's left.
+Right-click MiniMon, open **Profiles** and pick one: **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, and **Panel** has a column for each. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
 
-![The twelve designs: Slate, Cards, Daylight, Terminal, Neon, Clear, Zen, Cockpit, Ember, Blueprint, Bubblegum and Skyline](docs/profiles.png)
+![The eight designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 
 Want to change something about it? Check **Advanced MiniMon** in the same menu, and everything below is yours. Save your looks as profiles of your own to switch between them with two clicks, or export one to a file and share it.
 
-<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the twelve profiles, and the same menu with Advanced MiniMon on">
+<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the eight profiles, and the same menu with Advanced MiniMon on">
 
 ### Or change everything yourself
 
@@ -267,7 +267,7 @@ A module is a part of MiniMon in a window of its own:
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** the twelve designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
+- **Profiles:** the eight designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.
@@ -404,6 +404,14 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>1.8.4</b></summary>
+
+- **New finished designs:** Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel, with bold names, narrow numbers and thin lines between. They replace the twelve from before. If you use one of those, it stays as it looks until you pick another.
+- **Extra values stay on the line:** in a design that's one line, the network speed and up to three hardware values go on the line with the rest, not below it.
+
+</details>
 
 <details>
 <summary><b>1.8.3</b></summary>
