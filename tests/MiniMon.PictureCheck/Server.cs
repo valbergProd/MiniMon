@@ -141,11 +141,13 @@ internal sealed class Server : IDisposable
             case "nothing of the kind": return (404, []);
             case "a slow answer": return Slowly();
             case "ASUS GeForce RTX 4090 with a slow one": return (200, Answer([("ASUS GeForce RTX 4090", [shop + "white.jpg"]), ("ASUS GeForce RTX 4090 OC", [shop + "slow.jpg"])], 0, 2));
+            case "ASUS GeForce RTX 4090 small and large": return (200, Answer([("ASUS GeForce RTX 4090", [shop + "small.jpg"]), ("ASUS GeForce RTX 4090 OC", [shop + "white.jpg"]), ("ASUS GeForce RTX 4090 24GB", [shop + "clear.jpg"])], 0, 3));
             case "ASUS GeForce RTX 4090 in a room": return (200, Answer([("ASUS GeForce RTX 4090 in a room", [shop + "room.jpg", shop + "gone.jpg"])], 0, 1));
         }
-        return wanted.Contains("&offset=5") ? (200, Answer([("ASUS Dual GeForce RTX 4090", [shop + "clear.jpg"])], 6, 6)) : (200, Answer(
+        return wanted.Contains("&offset=5") ? (200, Answer([("ASUS TUF Gaming GeForce RTX 4090 24GB", [shop + "clear.jpg"]), ("ASUS Dual GeForce RTX 4090", [shop + "dual.jpg"])], 6, 6)) : (200, Answer(
         [
             ("ASUS ROG Strix GeForce RTX 4090", [shop + "gone.jpg", shop + "to-http.jpg", shop + "page.jpg", shop + "other.jpg"]), ("ASUS TUF Gaming GeForce RTX 4090", [shop + "moved.jpg"]),
+            ("ASUS TUF GeForce RTX 4090 for gamers", ["https://pisces.bbystatic.com/small.jpg"]), // another shop, with the same photo
             ("ASUS GeForce RTX 4080", [shop + "evil.jpg"]), ("ASUS GeForce RTX 4090 ProArt", [shop + "large.jpg", shop + "room.jpg"]), ("ASUS RTX 4090 water block", [shop + "evil.jpg"]),
         ], 5, 6));
     }

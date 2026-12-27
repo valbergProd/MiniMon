@@ -139,6 +139,10 @@ internal sealed class PictureFinder : IDisposable
             _store.Write(_found);
         }
 
+        // Shops have one photo for all sizes of a product, and often the same as other shops. A much larger copy is sharper, so that's a choice too.
+        bool IsThere(FoundPicture picture) => _store.Load(picture.Id) is { } it && fresh.Select(f => f.Picture).Concat(more ? before.Pictures : [])
+            .Any(p => picture.Width < p.Width * 1.3 && _store.Load(p.Id)?.LooksLike(it) == true);
+
         Keep();
         // A card the lists don't know may be in them another day.
         if (part.Chip.Length > 0 && !more && (model is null || model.Length == 0 && _isLater))
@@ -163,7 +167,7 @@ internal sealed class PictureFinder : IDisposable
                 for (int i = 0; i < hits.Count; i++)
                 {
                     _store.Say(part.Key, $"Cutting out {i + 1} of {hits.Count}: {hits[i].Title}");
-                    if (Best(hits[i], part.Kind) is not { } best)
+                    if (Best(hits[i], part.Kind) is not { } best || IsThere(best.Picture))
                         continue;
                     fresh.Add(best);
                     Keep();

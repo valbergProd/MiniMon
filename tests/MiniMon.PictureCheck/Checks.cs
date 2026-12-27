@@ -424,6 +424,8 @@ internal static class Checks
     {
         "room" => File(Photo(Card, On.Room)),
         "other" => File(Photo(Drawable[1], On.White)),
+        "dual" => File(Photo(Drawable[0], On.White)),
+        "small" => File(Photo(Card, On.White, 420)),
         "memory" => File(Photo(Drawable[5], On.White)),
         "clear" => File(Photo(Card, On.Nothing), png: true),
         _ => File(Photo(Card, On.White)),
@@ -470,6 +472,9 @@ internal static class Checks
         }
 
         var white = PictureWork.Do(Shop("white"), keep: false);
+        Check("the same photo in another size, and on nothing, looks the same", white.Picture!.LooksLike(PictureWork.Do(Shop("small"), keep: false).Picture!) && PictureWork.Do(Shop("clear"), keep: false).Picture!.LooksLike(white.Picture!));
+        Check("other products don't", new[] { "other", "dual", "memory" }.All(o => !white.Picture!.LooksLike(PictureWork.Do(Shop(o), keep: false).Picture!)));
+        Check("nor does the same in another color", !white.Picture!.LooksLike(white.Picture with { Data = white.Picture.Data.Select(v => v & unchecked((int)0xFF000000) | (v & 0xFFFFFF) / 2 & 0x7F7F7F).ToArray() }));
         Check("what's empty around it is cut off", white.Picture is { } p && p.Width > p.Height * 1.5 && Math.Abs(p.Width - 640 * 0.84) < 12, $"{white.Picture?.Width} x {white.Picture?.Height}");
         Check("it was easy", white.What == "cut" && white.Sure, white);
         Check("a room isn't a background that can be taken away", PictureWork.Do(Shop("room"), keep: false).Picture is null);
@@ -541,7 +546,7 @@ internal static class Checks
         Check("it asked once", server.Asked.Count(a => a.StartsWith("search")) == 1, string.Join("; ", server.Asked));
 
         var more = Find("", "more");
-        Check("more of them, behind the first", more.Pictures.Count == 3 && more.Pictures[0].Id == found.Pictures[0].Id && more.Next == 0, $"{more.Pictures.Count}, {more.Next}");
+        Check("more of them, behind the first, and none that's there already", more.Pictures.Count == 3 && more.Pictures[0].Id == found.Pictures[0].Id && more.Pictures[2].Title.Contains("Dual") && more.Next == 0, string.Join(" | ", more.Pictures.Select(p => p.Title)));
 
         // The user's own picture comes first, and stays.
         string own = Path.Combine(work, "my card.png"), no = Path.Combine(work, "no picture.png");
@@ -563,6 +568,7 @@ internal static class Checks
         foreach (string trouble in new[] { "used up", "out of order", "nonsense" })
             Check($"“{trouble}”: there's a problem, a free photo meanwhile, and the next start tries it again", Find(trouble, key: trouble) is { Problem.Length: > 0, Pictures: [{ From: "wikimedia.org" }] } f && f.Words == (trouble == "nonsense" ? trouble : ""), store.Read()[trouble]);
         Check("when it works again, what it finds takes the free photo's place", Find("ASUS GeForce RTX 4090", key: "used up") is { Problem: "", Pictures: [{ From: "newegg.com" }, { From: "newegg.com" }] }, store.Read()["used up"]);
+        Check("the same photo twice: only if the second is much larger, and then that's the first", Find("ASUS GeForce RTX 4090 small and large", key: "sizes") is { Pictures: [{ Width: var first }, { Width: var second }] } && first > second * 1.3, string.Join(" | ", store.Read()["sizes"].Pictures));
         Check("no pictures that can be used", Find("ASUS GeForce RTX 4090 in a room", key: "room", family: "1 fan") is { Problem.Length: > 0, Pictures.Count: 0 });
 
         // A card whose model isn't known: that's looked up first, and then it's what is searched for.

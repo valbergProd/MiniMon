@@ -37,6 +37,27 @@ internal sealed record Pixels(int Width, int Height, int[] Data)
         return new Pixels(r.Width, r.Height, to);
     }
 
+    /// <summary>Whether it's the same photo, maybe in another size: seen from so far away that there are only 16 by 16 fields.</summary>
+    public bool LooksLike(Pixels other)
+    {
+        const int fields = 16;
+        static double[] FromAfar(Pixels p)
+        {
+            var (sum, count) = (new double[fields * fields * 4], new int[fields * fields]);
+            for (int i = 0; i < p.Data.Length; i++)
+            {
+                int v = p.Data[i], a = v >>> 24, field = i / p.Width * fields / p.Height * fields + i % p.Width * fields / p.Width;
+                count[field]++;
+                sum[field * 4] += a;
+                for (int c = 0; c < 3; c++)
+                    sum[field * 4 + 1 + c] += (v >> 8 * c & 255) * a / 255.0; // what can't be seen has no color
+            }
+            return sum.Select((s, i) => s / Math.Max(1, count[i / 4])).ToArray();
+        }
+        // Tried with shops' pictures: smaller and poorer copies are mostly less than 5 away, other products more than 8. A copy too many is better than another product missing.
+        return Math.Abs((double)Width * other.Height / Height / other.Width - 1) < 0.03 && FromAfar(this).Zip(FromAfar(other), (a, b) => Math.Abs(a - b)).Average() < 5;
+    }
+
     /// <summary>Turned to the right by so many quarters.</summary>
     public Pixels Turned(int quarters)
     {
