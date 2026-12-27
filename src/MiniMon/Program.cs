@@ -9,7 +9,7 @@ internal static class Program
     /// <summary>Created by tools\admin-shortcut.ps1; runs this exe with highest privileges.</summary>
     private const string AdminTaskName = "MiniMon (admin)";
 
-    /// <summary>Set when MiniMon has been updated: this exe is started again when it has closed, which is the new one.</summary>
+    /// <summary>Set when MiniMon has been updated, or is to use a newer .NET: this exe is started again when it has closed.</summary>
     internal static string? RestartWith;
 
     [STAThread]

@@ -10,7 +10,11 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
-## New in 1.8.4
+## New in 1.9.0
+
+- **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
+
+And in 1.8.4:
 
 - **New finished designs:** eight clean ones with bold names, narrow numbers and thin lines replace the twelve old ones. [More](#start-with-a-finished-design)
 
@@ -127,7 +131,7 @@ FPS, 1% low and frame time need MiniMon to run as administrator. The 1% low is t
 
 1. [Download `MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) and run it. If Windows SmartScreen warns you (the file isn't code-signed), choose *More info* → *Run anyway*.
 2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need.
-3. That's it. If the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) MiniMon runs on is missing, the installer gets it from Microsoft.
+3. That's it. MiniMon runs on Microsoft's .NET Desktop Runtime. If your PC doesn't have version 10 or newer, the installer gets [version 10](https://dotnet.microsoft.com/download/dotnet/10.0/runtime) from Microsoft.
 
 Drag the window to move it, and drag its edges to resize it; the text follows. The settings are behind the ⚙, or right-click anywhere. They start with the basics: profiles, and what to show. Check **Advanced MiniMon** for everything else in this README.
 
@@ -135,6 +139,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. T
 <summary><b>What the installer does</b></summary>
 
 - It installs MiniMon for you only, in *%LOCALAPPDATA%\Programs\MiniMon*, without administrator rights, so MiniMon can update itself there. It adds MiniMon to the Start menu, and if you like to the desktop and to what starts with Windows.
+- **.NET** is only downloaded if your PC doesn't have the .NET Desktop Runtime 10 or newer. It comes from Microsoft, and its own setup asks for administrator rights.
 - **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) when you install, and installed by its own setup, which asks for administrator rights.
 - **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
 - A MiniMon that runs is closed first, and started again when the installer is done.
@@ -142,7 +147,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. T
 
 </details>
 
-Or without installing: [download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe) and run it. If Windows asks for the .NET 8 Desktop Runtime (x64), let it download. CPU and RAM temperatures then need [one more step](#cpu-and-ram-temperatures).
+Or without installing: [download `MiniMon.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMon.exe) and run it. If Windows says it needs .NET, get the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0/runtime) (x64, under *Run desktop apps*). The .NET 8 that Windows offers works too, but gets no more security fixes. CPU and RAM temperatures then need [one more step](#cpu-and-ram-temperatures).
 
 ## CPU and RAM temperatures
 
@@ -278,6 +283,7 @@ A module is a part of MiniMon in a window of its own:
 - **Tray icon:** always shows MiniMon's icon by the clock, and whether it shows the highest temperature or the highest load.
 - **Minimize to tray:** leaves only that icon. Click it to bring MiniMon back, or right-click it for **Restore** and **Exit**.
 - **Update available:** updates MiniMon, and shows what's new. Greyed out, with **No new updates available**, when you have the newest. See [Updates](#updates).
+- **.NET 8 is outdated: get .NET 10…:** only there if that's what MiniMon runs on. It opens Microsoft's page for the new one. See [Updates](#updates).
 - **Exit**
 
 </details>
@@ -291,6 +297,8 @@ MiniMon asks GitHub for the latest release whenever it starts, and then every ho
 - **Update now** downloads the new `MiniMon.exe`, checks it against the size and checksum GitHub has for it, puts it in place of the one that runs, and starts it, as administrator if MiniMon ran as administrator. Your settings stay as they are.
 - **Skip this version** waits for the next one; **Later** asks again next time MiniMon starts.
 - Uncheck **Check for updates automatically** in that window to only ask yourself: the menu then has **Check for updates…** instead.
+- **.NET** isn't part of an update: MiniMon runs on the newest .NET Desktop Runtime your PC has. If that's one Microsoft no longer fixes, such as .NET 8, the right-click menu has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it. Then the same line says **Restart to use .NET 10**.
+- If a new version needs a newer .NET than your PC has, MiniMon says so, and **Update now** is **Get .NET …** until you've installed that.
 - Only GitHub is asked, and nothing is sent but the version you run. If MiniMon can't write to its own folder, such as in *Program Files*, get the new version from the release page instead.
 
 </details>
@@ -406,6 +414,17 @@ MiniMon is meant to run while you play:
 ## Changelog
 
 <details>
+<summary><b>1.9.0</b></summary>
+
+- **Runs on newer .NET:** MiniMon uses the newest .NET Desktop Runtime your PC has, from .NET 8 up. Before, it only ran on .NET 8, which got its last security fixes in November 2026.
+- **The installer gets .NET 10,** if your PC doesn't have that or a newer one.
+- **Still on .NET 8?** An update can't bring a new .NET, so the right-click menu then has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it, and the same line then restarts MiniMon to use it.
+- **Updates look at .NET first:** if a later version of MiniMon needs a newer .NET than your PC has, MiniMon says so before it updates. You're never left with one that can't start.
+- **Nothing more in your temporary folder:** MiniMon put two files there that it never used, 1.6 MB for each version. Those of earlier versions are still in `%TEMP%\.net\MiniMon`: you can delete that folder.
+
+</details>
+
+<details>
 <summary><b>1.8.4</b></summary>
 
 - **New finished designs:** Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel, with bold names, narrow numbers and thin lines between. They replace the twelve from before. If you use one of those, it stays as it looks until you pick another.
@@ -479,7 +498,7 @@ MiniMon is meant to run while you play:
 <details>
 <summary><b>1.7.0</b></summary>
 
-- **Installer:** `MiniMonSetup.exe` installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET 8 Desktop Runtime too, if it's missing.
+- **Installer:** `MiniMonSetup.exe` installs MiniMon, and can install PawnIO and let MiniMon run as administrator, which is what CPU and RAM temperatures need. It gets the .NET Desktop Runtime too, if it's missing.
 - **Updates:** MiniMon tells you when there's a new version, with what's new, and updates itself with one click.
 
 **From 1.6.0:** [download 1.7.0](https://github.com/valbergProd/MiniMon/releases/latest) once, or run the installer: from then on, MiniMon tells you itself.
@@ -512,15 +531,15 @@ Earlier versions are on the [releases page](https://github.com/valbergProd/MiniM
 
 ## Build from source
 
-Requires the .NET 8 SDK on Windows.
+Requires the .NET SDK 8 or newer, on Windows.
 
 ```powershell
 dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
 ```
 
-`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\run-tests.ps1` runs all three on .NET 8, 10 and 11, or those of them your PC has, each as if it were the only one. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
-Every change to MiniMon on `main` is tested, built and released by itself (`.github/workflows/release.yml`), with the version in `MiniMon.csproj`, or the next one if that's released already. `tools\next-release.ps1` shows what the next release would be.
+Every change to MiniMon on `main` is built, tested and released by itself (`.github/workflows/release.yml`), with the version in `MiniMon.csproj`, or the next one if that's released already. Started by hand on another branch, it only builds and tests. `tools\next-release.ps1` shows what the next release would be. Its text ends with the .NET that version needs, from the `TargetFramework` in `MiniMon.csproj`, and the exe's description says the same. MiniMon looks at both before it updates.
 
 ## Third-party software
 

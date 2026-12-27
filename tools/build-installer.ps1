@@ -15,7 +15,13 @@ $as = @()
 if ($Version) { $as += "-p:Version=$Version" }
 dotnet publish (Join-Path $root 'src\MiniMon\MiniMon.csproj') -c Release -o $app -nologo -v q @as
 if ($LASTEXITCODE) { throw 'MiniMon was not built.' }
-$built = (Get-Item (Join-Path $app 'MiniMon.exe')).VersionInfo.ProductVersion.Split('+')[0]
+$exe = (Get-Item (Join-Path $app 'MiniMon.exe')).VersionInfo
+$built = $exe.ProductVersion.Split('+')[0]
+
+# Whoever installs it has to end up with a .NET that it starts on.
+$needs = [int][regex]::Match($exe.Comments, 'Needs \.NET (\d+)').Groups[1].Value
+$gets = [int][regex]::Match([IO.File]::ReadAllText("$root\installer\MiniMon.iss"), '#define DotNet (\d+)').Groups[1].Value
+if (-not $needs -or $needs -gt $gets) { throw "MiniMon.exe needs .NET $needs, but its installer gets .NET ${gets}: see DotNet in installer\MiniMon.iss." }
 
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
           "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

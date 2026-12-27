@@ -2,7 +2,7 @@
 ;
 ; It installs for the user who runs it, in %LOCALAPPDATA%\Programs\MiniMon, without administrator rights,
 ; so MiniMon can update itself there. What needs them asks on its own (a UAC prompt each):
-; - the .NET 8 Desktop Runtime, if it isn't installed: downloaded from Microsoft;
+; - the .NET Desktop Runtime, if this PC doesn't have the version below or a newer one: downloaded from Microsoft;
 ; - PawnIO, the driver for CPU and RAM temperatures, if chosen and not installed: downloaded from its
 ;   official release (https://pawnio.eu), and installed by its own setup;
 ; - running MiniMon as administrator without a UAC prompt, if chosen: tools\admin-shortcut.ps1.
@@ -13,6 +13,8 @@
 #ifndef Source
   #define Source "..\publish"
 #endif
+; The .NET it gets: the newest with long-term support. MiniMon.exe itself starts on older ones too (see MiniMon.csproj).
+#define DotNet 10
 
 [Setup]
 AppId={{6E0C2C1B-5B7E-4D4B-9C3A-6C1D2F3A9B10}
@@ -79,8 +81,8 @@ Type: files; Name: "{app}\MiniMon.update.exe"
 
 [Code]
 const
-  DotNetUrl = 'https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe';
-  DotNetFile = 'windowsdesktop-runtime-8-win-x64.exe';
+  DotNetUrl = 'https://aka.ms/dotnet/{#DotNet}.0/windowsdesktop-runtime-win-x64.exe';
+  DotNetFile = 'windowsdesktop-runtime-{#DotNet}-win-x64.exe';
   PawnIoUrl = 'https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe';
   PawnIoFile = 'PawnIO_setup.exe';
 
@@ -97,21 +99,29 @@ begin
     Result := StrToIntDef(Copy(Version, 1, Pos('.', Version + '.') - 1), 0) < 2;
 end;
 
-{ The .NET 8 Desktop Runtime, which MiniMon.exe runs on. }
-function DotNetMissing: Boolean;
+{ Whether a folder of .NET Desktop Runtimes has this version or a newer one. A preview doesn't count, and neither
+  does a folder without its deps.json: .NET doesn't see that one either. }
+function HasDotNet(const Folder: String; Oldest: Integer): Boolean;
 var
   Found: TFindRec;
 begin
-  Result := True;
-  if FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\8.*'), Found) then
+  Result := False;
+  if FindFirst(Folder + '\*', Found) then
   try
     repeat
-      if Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
-        Result := False;
-    until not Result or not FindNext(Found);
+      Result := (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (Pos('-', Found.Name) = 0) and
+        (StrToIntDef(Copy(Found.Name, 1, Pos('.', Found.Name + '.') - 1), 0) >= Oldest) and
+        FileExists(Folder + '\' + Found.Name + '\Microsoft.WindowsDesktop.App.deps.json');
+    until Result or not FindNext(Found);
   finally
     FindClose(Found);
   end;
+end;
+
+{ The .NET Desktop Runtime, which MiniMon.exe runs on. }
+function DotNetMissing: Boolean;
+begin
+  Result := not HasDotNet(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App'), {#DotNet});
 end;
 
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
@@ -200,11 +210,11 @@ begin
   Downloaded := ExpandConstant('{tmp}\' + DotNetFile);
   if FileExists(Downloaded) then
   begin
-    Status('Installing the .NET 8 Desktop Runtime...');
+    Status('Installing the .NET {#DotNet} Desktop Runtime...');
     if not ShellExec('', Downloaded, '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) or
        ((Code <> 0) and (Code <> 3010) and (Code <> 1638)) then
-      SuppressibleMsgBox('The .NET 8 Desktop Runtime wasn''t installed (' + IntToStr(Code) + '). ' +
-        'Windows asks for it when MiniMon starts.', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('The .NET {#DotNet} Desktop Runtime wasn''t installed (' + IntToStr(Code) + '). ' +
+        'MiniMon uses an older .NET if this PC has one. Otherwise Windows asks for .NET when MiniMon starts.', mbError, MB_OK, IDOK);
   end;
   Downloaded := ExpandConstant('{tmp}\' + PawnIoFile);
   if FileExists(Downloaded) then

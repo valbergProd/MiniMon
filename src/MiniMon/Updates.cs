@@ -10,7 +10,8 @@ namespace MiniMon;
 
 /// <summary>A release of MiniMon on GitHub: its version, what's new, and its MiniMon.exe.</summary>
 /// <param name="ExeSha256">The exe's checksum as GitHub has it, lowercase hex, if it says.</param>
-internal sealed record Release(Version Version, string Name, string Notes, string Page, string? ExeUrl, long ExeSize, string? ExeSha256);
+/// <param name="Needs">The oldest .NET it runs on, if it says (see <see cref="Updates.NeedsIn"/>).</param>
+internal sealed record Release(Version Version, string Name, string Notes, string Page, string? ExeUrl, long ExeSize, string? ExeSha256, Version? Needs);
 
 /// <summary>
 /// Newer versions of MiniMon: it asks GitHub for the latest release, and can put the new MiniMon.exe in
@@ -99,8 +100,17 @@ internal static class Updates
                     sha = digest[7..].ToLowerInvariant();
             }
         }
-        return new Release(Normalize(version), Text(root, "name") ?? tag, Text(root, "body") ?? "", Text(root, "html_url") ?? ReleasesPage, url, size, sha);
+        string notes = Text(root, "body") ?? "";
+        return new Release(Normalize(version), Text(root, "name") ?? tag, notes, Text(root, "html_url") ?? ReleasesPage, url, size, sha, NeedsIn(notes));
     }
+
+    /// <summary>
+    /// The oldest .NET that a new MiniMon runs on: "Needs .NET 10.0 or newer". Its release says it, at the end of its text
+    /// (tools\next-release.ps1), and its exe does, in its description (MiniMon.csproj): both from what it's built for.
+    /// MiniMon doesn't put a new exe in place of its own if this PC can't start it. One from before 1.9 doesn't ask.
+    /// </summary>
+    internal static Version? NeedsIn(string? text) =>
+        Regex.Match(text ?? "", @"Needs \.NET (\d+\.\d+) or newer", RegexOptions.RightToLeft) is { Success: true } said ? Version.Parse(said.Groups[1].Value) : null;
 
     /// <summary>A release's notes as plain text: no pictures, links or markup, and not how to download it.</summary>
     public static string PlainNotes(string markdown)
@@ -124,7 +134,7 @@ internal static class Updates
         return string.Join("\r\n", lines).Trim();
     }
 
-    /// <summary>Downloads a release's MiniMon.exe into a folder, and makes sure it's that: its size, checksum and version.</summary>
+    /// <summary>Downloads a release's MiniMon.exe into a folder, and makes sure it's that (its size, checksum and version), and that it can start here.</summary>
     /// <returns>Where it is.</returns>
     /// <exception cref="UnauthorizedAccessException">MiniMon can't write in that folder.</exception>
     public static async Task<string> DownloadAsync(Release release, string folder, IProgress<double>? progress, CancellationToken cancel)
@@ -161,8 +171,8 @@ internal static class Updates
         }
     }
 
-    /// <summary>Whether a downloaded file is the release's MiniMon.exe.</summary>
-    /// <exception cref="InvalidDataException">It isn't.</exception>
+    /// <summary>Whether a downloaded file is the release's MiniMon.exe, and this PC has the .NET it needs.</summary>
+    /// <exception cref="InvalidDataException">It isn't, or it hasn't.</exception>
     public static void Verify(string path, Release release)
     {
         if (release.ExeSize > 0 && new FileInfo(path).Length != release.ExeSize)
@@ -176,6 +186,8 @@ internal static class Updates
         var info = FileVersionInfo.GetVersionInfo(path);
         if (info.ProductName != "MiniMon" || !Version.TryParse(info.ProductVersion?.Split('+')[0], out var version) || Normalize(version) != release.Version)
             throw new InvalidDataException($"The download isn't MiniMon {release.Version}.");
+        if (NeedsIn(info.Comments) is Version needs && needs > DotNet.Newest)
+            throw new InvalidDataException($"MiniMon {release.Version} needs .NET {needs.Major}, which isn't on this PC.");
     }
 
     /// <summary>Puts the new exe in place of the one that runs, which can be renamed while it runs but not overwritten.</summary>
@@ -222,6 +234,19 @@ internal static class Updates
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             // Only what the list says.
+        }
+    }
+
+    /// <summary>Opens a page in the browser.</summary>
+    public static void Open(string page)
+    {
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // No browser: nothing to do about it here.
         }
     }
 

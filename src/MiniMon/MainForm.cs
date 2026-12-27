@@ -460,7 +460,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _advancedItems.Add(item);
             return item;
         }
-        return new ToolStripItem[]
+        return new ToolStripItem?[]
         {
             // how it looks
             profiles, Advanced(appearance),
@@ -477,8 +477,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             new ToolStripSeparator(),
             advanced,
             new ToolStripSeparator(),
-            BuildUpdateItem(), minimize, exit,
-        };
+            BuildUpdateItem(), Environment.Version < DotNet.StillFixed ? BuildDotNetItem() : null, minimize, exit,
+        }.OfType<ToolStripItem>().ToArray();
     }
 
     private readonly List<ToolStripItem> _advancedItems = new();

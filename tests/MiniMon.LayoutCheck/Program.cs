@@ -20,6 +20,7 @@ var blank = new View(b, b, b, b, b, b, b, b, b, b, b, b, b);
 // The widest free text: 999.9 GB free (all of a 999.9 GB total unused).
 var mostFree = View.From(longest with { VramUsedMB = 0, RamUsedMB = 0 }, new Peaks(100, 100, 100));
 
+Console.WriteLine($"On .NET {Environment.Version}");
 bool ok = true;
 foreach (var (design, palette) in new[] { ("classic", Palette.Classic), ("minimal", Palette.Dark) })
 foreach (var scale in new[] { 1.0f, 1.5f })
@@ -581,6 +582,28 @@ for (int gray = 0; gray < 256; gray += 5)
     try { Updates.Verify(file, release); refused = false; } catch (InvalidDataException) { refused = true; }
     Check("a download that isn't the release is refused", refused);
     File.Delete(file);
+
+    // Which .NET it needs: in the release's text, as tools\next-release.ps1 ends it, and in the exe's description (MiniMon.csproj).
+    Check("a release that doesn't say which .NET it needs", release.Needs is null && Updates.NeedsIn(null) is null);
+    using var later = System.Text.Json.JsonDocument.Parse("""
+        {"tag_name":"v9.9.0","body":"## What's new\n\n- 9.8 said: Needs .NET 8.0 or newer.\n\n## Download\n\n**[MiniMonSetup.exe](x)** installs MiniMon.\n\nNeeds .NET 12.0 or newer: the installer gets it if it's missing.\n"}
+        """);
+    Check("a release that needs .NET 12", Updates.Parse(later.RootElement).Needs == new Version(12, 0));
+    Check("an exe that needs .NET 8", Updates.NeedsIn("Tiny GPU/CPU/RAM temperature monitor. Needs .NET 8.0 or newer.") == new Version(8, 0));
+
+    // Which .NET there is: not a preview, nor what's left of one that's been removed.
+    var runtimes = Directory.CreateTempSubdirectory();
+    foreach (var name in new[] { "8.0.34", "10.0.2", "10.0.16", "11.0.0-rc.1.26000.1", "12.0.0" })
+    {
+        string folder = runtimes.CreateSubdirectory(name).FullName;
+        if (name != "12.0.0")
+            File.WriteAllText(Path.Combine(folder, "Microsoft.WindowsDesktop.App.deps.json"), "{}");
+    }
+    var newest = DotNet.NewestIn(runtimes.FullName, new Version(8, 0, 34));
+    Check($"the newest .NET is {newest}", newest == new Version(10, 0, 16));
+    runtimes.Delete(recursive: true);
+    Check("the .NET that runs is there in any case", DotNet.NewestIn(runtimes.FullName, new Version(8, 0, 34)) == new Version(8, 0, 34));
+    Check($"this PC's newest .NET is {DotNet.Newest}, and {Environment.Version} runs", DotNet.Newest == Environment.Version);
 }
 
 // Any shape of window: the texts stay inside it and apart from each other, however they're arranged,

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace MiniMon;
 
 /// <summary>
@@ -8,6 +6,8 @@ namespace MiniMon;
 /// </summary>
 internal sealed class UpdateForm : DarkForm
 {
+    private const string UpdateNow = "Update now";
+
     private readonly Label _headline, _versions, _status;
     private readonly TextBox _notes;
     private readonly ProgressBar _progress;
@@ -44,14 +44,20 @@ internal sealed class UpdateForm : DarkForm
         _automatic.Checked = automatic;
         _automatic.CheckedChanged += (_, _) => AutomaticChanged?.Invoke(_automatic.Checked);
 
-        _update = Press("Update now", 12, 344, 110, () => _ = Download());
+        _update = Press(UpdateNow, 12, 344, 110, () =>
+        {
+            if (Missing is Version dotNet)
+                Updates.Open(DotNet.Page(dotNet));
+            else
+                _ = Download();
+        });
         _skip = Press("Skip this version", 128, 344, 130, () =>
         {
             if (_release is not null)
                 Skipped?.Invoke(_release);
             Close();
         });
-        _page = Press("Release page", 264, 344, 110, () => Open(_release?.Page ?? Updates.ReleasesPage));
+        _page = Press("Release page", 264, 344, 110, () => Updates.Open(_release?.Page ?? Updates.ReleasesPage));
         _close = Press("Later", 388, 344, 80, Close);
         DarkScrollBars(_notes);
         Checking();
@@ -81,13 +87,14 @@ internal sealed class UpdateForm : DarkForm
         _update.Enabled = release.ExeUrl is not null;
         _status.Text = newer && release.ExeUrl is null ? "This release has no MiniMon.exe to update with: see the release page." : "";
         _close.Text = newer ? "Later" : "Close";
+        SyncUpdate();
 #if UPDATE_TEST
         if (newer && Environment.GetEnvironmentVariable("MINIMON_TEST_AUTOUPDATE") == "1")
         {
             if (IsHandleCreated)
-                BeginInvoke(() => _ = Download()); // as if Update now were pressed
+                BeginInvoke(_update.PerformClick);
             else
-                Shown += (_, _) => _ = Download();
+                Shown += (_, _) => _update.PerformClick();
         }
 #endif
     }
@@ -100,6 +107,32 @@ internal sealed class UpdateForm : DarkForm
         _notes.Text = why;
         _update.Visible = _skip.Visible = false;
         _close.Text = "Close";
+    }
+
+    /// <summary>The .NET the new version needs, if this PC has none that new. It must be there first, or MiniMon couldn't start again.</summary>
+    private Version? Missing => _release is { ExeUrl: not null, Needs: Version needs } && needs > DotNet.Newest ? needs : null;
+
+    /// <summary>The button updates, or gets the .NET that's missing.</summary>
+    private void SyncUpdate()
+    {
+        if (_downloading is not null)
+            return;
+        if (Missing is Version dotNet)
+        {
+            _update.Text = $"Get .NET {dotNet.Major}";
+            _status.Text = $"It needs .NET {dotNet.Major}, which isn't on this PC. Get it first, then update.";
+        }
+        else if (_update.Text != UpdateNow)
+        {
+            _update.Text = UpdateNow;
+            _status.Text = "";
+        }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        SyncUpdate(); // back from Microsoft's page: it may be there now
     }
 
     private async Task Download()
@@ -146,17 +179,5 @@ internal sealed class UpdateForm : DarkForm
     {
         _downloading?.Cancel(); // Cancel, or closed while downloading
         base.OnFormClosing(e);
-    }
-
-    private static void Open(string url)
-    {
-        try
-        {
-            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            // No browser: nothing to do about it here.
-        }
     }
 }

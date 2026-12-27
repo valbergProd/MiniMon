@@ -37,6 +37,40 @@ internal sealed partial class MainForm
         }
     }
 
+    /// <summary>
+    /// In the menu only when MiniMon runs on a .NET that gets no more fixes, which an update can't change: where to get
+    /// a newer one. When that's installed, the same line starts MiniMon again, to use it.
+    /// </summary>
+    private ToolStripMenuItem BuildDotNetItem()
+    {
+        var item = new ToolStripMenuItem();
+        void Sync()
+        {
+            bool there = DotNet.Newest >= DotNet.StillFixed;
+            item.Text = there ? $"Restart to use .NET {DotNet.Newest.Major}" : $".NET {Environment.Version.Major} is outdated: get .NET {DotNet.StillFixed.Major}…";
+            item.ToolTipText = there ? null : $"MiniMon runs on .NET {Environment.Version.Major}, which gets no more security fixes.\nOn Microsoft's page, choose the x64 download under \"Run desktop apps\".";
+        }
+        item.Click += (_, _) =>
+        {
+            if (DotNet.Newest < DotNet.StillFixed)
+            {
+                Updates.Open(DotNet.Page(DotNet.StillFixed));
+                return;
+            }
+            Program.RestartWith = Environment.ProcessPath;
+            Close();
+            if (!IsDisposed)
+                Program.RestartWith = null; // a window of MiniMon's asked first, and it stays open
+        };
+        item.OwnerChanged += (_, _) =>
+        {
+            if (item.Owner is ToolStripDropDown menu)
+                menu.Opening += (_, _) => Sync(); // it may have been installed since the last time
+        };
+        Sync();
+        return item;
+    }
+
     /// <summary>Once MiniMon runs: right after it starts, and then every hour; sooner if GitHub couldn't be asked, such as before the network is up.</summary>
     private void WatchForUpdates()
     {

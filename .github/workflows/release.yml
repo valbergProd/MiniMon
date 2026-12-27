@@ -1,6 +1,7 @@
-# Every change to MiniMon on main becomes a release: tested, built, and published with the installer.
+# Every change to MiniMon on main becomes a release: built, tested, and published with the installer.
 # MiniMon asks for the latest release when it starts and every hour, so it's offered to everyone soon after.
 # Changes to only the README or the pictures don't make one.
+# Started by hand (Run workflow) on another branch, it does all of that but publishing.
 name: Release
 
 on:
@@ -12,9 +13,9 @@ on:
       - 'tools/admin-shortcut.ps1'
   workflow_dispatch:
 
-# One at a time, so two pushes don't get the same version.
+# One at a time, so two pushes don't get the same version. Other branches don't get in the way of main.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -23,7 +24,7 @@ permissions:
 jobs:
   release:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
@@ -38,13 +39,15 @@ jobs:
         id: next
         run: ./tools/next-release.ps1 -Notes "$env:RUNNER_TEMP/notes.md"
 
-      - name: Test
+      # The versions tools\run-tests.ps1 tests on. GitHub's image has them, until it drops an old one.
+      - uses: actions/setup-dotnet@v6
         if: steps.next.outputs.version
-        run: |
-          New-Item -ItemType Directory "$env:RUNNER_TEMP/check" | Out-Null
-          Set-Location "$env:RUNNER_TEMP/check" # it leaves pictures where it runs
-          dotnet run --project "$env:GITHUB_WORKSPACE/tests/MiniMon.LayoutCheck" -c Release
-          if ($LASTEXITCODE) { throw 'The layout check failed: nothing is released.' }
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+            11.0.x
+          check-latest: false # only gets what's missing
 
       - name: Build MiniMon and its installer
         if: steps.next.outputs.version
@@ -52,8 +55,12 @@ jobs:
           VERSION: ${{ steps.next.outputs.version }}
         run: ./tools/build-installer.ps1 -Version $env:VERSION
 
-      - name: Publish
+      - name: Test
         if: steps.next.outputs.version
+        run: ./tools/run-tests.ps1 -All -Exe installer-out/app/MiniMon.exe
+
+      - name: Publish
+        if: steps.next.outputs.version && github.ref == 'refs/heads/main'
         env:
           VERSION: ${{ steps.next.outputs.version }}
         run: |

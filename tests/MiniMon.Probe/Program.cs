@@ -7,6 +7,7 @@ using MiniMon;
 // Exit code 0 = reader opened and produced readings without throwing.
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
+Console.WriteLine($"On .NET {Environment.Version}");
 
 // --groups: open each hardware group on its own and time it, to find one that hangs.
 if (args.Contains("--groups"))

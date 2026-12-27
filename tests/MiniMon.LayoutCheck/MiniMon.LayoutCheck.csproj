@@ -5,6 +5,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <UseWindowsForms>true</UseWindowsForms>
@@ -25,6 +27,7 @@
     <Compile Include="..\..\src\MiniMon\Dividers.cs" Link="Dividers.cs" />
     <Compile Include="..\..\src\MiniMon\ValueFormat.cs" Link="ValueFormat.cs" />
     <Compile Include="..\..\src\MiniMon\Updates.cs" Link="Updates.cs" />
+    <Compile Include="..\..\src\MiniMon\DotNet.cs" Link="DotNet.cs" />
     <Compile Include="..\..\src\MiniMon\Ways.cs" Link="Ways.cs" />
     <Compile Include="..\..\src\MiniMon\Backdrop.cs" Link="Backdrop.cs" />
     <Compile Include="..\..\src\MiniMon\LayeredSurface.cs" Link="LayeredSurface.cs" />
@@ -40,6 +43,7 @@
 
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="Mono.Posix.NETStandard" Version="1.0.0" ExcludeAssets="all" /> <!-- as in MiniMon.csproj -->
   </ItemGroup>
 
 </Project>
