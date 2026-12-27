@@ -297,6 +297,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>The window's bounds without the open list: where the readout is.</summary>
     private Rectangle BoundsWithoutList => new(Left, Top + ListAbove, Width, Height - ListHeight);
 
+    /// <summary>And without what's beside it: the window as it's kept in the settings.</summary>
+    private Rectangle WindowNow => new(Left + _heatLeft, Top + ListAbove, Width - _heatLeft - _heatRight, Height - ListHeight);
+
     /// <summary>Whether the list goes above a window: there's no room for it below, and more above.</summary>
     private bool BelongsAbove(Rectangle window)
     {
@@ -1150,17 +1153,22 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
         {
             using var next = NewReadout(scale, grid.On ? null : _wayBeforeGrid);
-            var size = SizeFromClientSize(ClientSizeFor(next.Size));
-            // Not over the taskbar, unless that's where the user has it.
-            var screen = Screen.FromControl(this).WorkingArea.Contains(Bounds) ? Screen.FromControl(this).WorkingArea : Screen.FromControl(this).Bounds;
-            size = new Size(Math.Min(size.Width, screen.Width), Math.Min(size.Height, screen.Height));
-            // The edges nearest the screen's stay put.
-            int left = Left + Width / 2 > screen.Left + screen.Width / 2 ? Right - size.Width : Left;
-            int top = Top + Height / 2 > screen.Top + screen.Height / 2 ? Bottom - size.Height : Top;
-            Bounds = new Rectangle(Math.Clamp(left, screen.Left, screen.Right - size.Width), Math.Clamp(top, screen.Top, screen.Bottom - size.Height), size.Width, size.Height);
+            Bounds = Resized(SizeFromClientSize(ClientSizeFor(next.Size)));
         }
         UpdateMinimumSize();
         LayoutReadout();
+    }
+
+    /// <summary>The window where it is, in another size.</summary>
+    private Rectangle Resized(Size size)
+    {
+        // Not over the taskbar, unless that's where the user has it.
+        var screen = Screen.FromControl(this).WorkingArea.Contains(Bounds) ? Screen.FromControl(this).WorkingArea : Screen.FromControl(this).Bounds;
+        size = new Size(Math.Min(size.Width, screen.Width), Math.Min(size.Height, screen.Height));
+        // The edges nearest the screen's stay put.
+        int left = Left + Width / 2 > screen.Left + screen.Width / 2 ? Right - size.Width : Left;
+        int top = Top + Height / 2 > screen.Top + screen.Height / 2 ? Bottom - size.Height : Top;
+        return new Rectangle(Math.Clamp(left, screen.Left, screen.Right - size.Width), Math.Clamp(top, screen.Top, screen.Bottom - size.Height), size.Width, size.Height);
     }
 
     /// <summary>What's shown has changed: measure again and refit the text to the window.</summary>
@@ -1570,6 +1578,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         KeepAppearance(inProfile: false);
     }
 
+    void IAppearanceHost.SwitchTo(string name, string profile)
+    {
+        KeepMyLook();
+        SwitchTo(name, profile);
+    }
+
     void IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile);
 
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
@@ -1682,11 +1696,58 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private float? _ownScale; // the text size of the user's own look, before the first ready-made one
 
-    /// <summary>A look the user has made but not saved as a profile would be gone with another: it becomes one.</summary>
+    /// <summary>Makes MiniMon look like one of the user's own profiles from now on.</summary>
+    private void SwitchTo(string name, string profile)
+    {
+        if (_settings.ReadyProfile is not null && _ownScale is float own)
+            _fitScale = own; // as large as it was
+        _settings.ReadyProfile = null; // or it would arrange this
+        ApplyProfile(profile);
+        BackToWindowOf(name);
+        RememberWindow();
+        _settings.Profile = name;
+        KeepAppearance(inProfile: false);
+    }
+
+    /// <summary>Another look than this profile is about to be chosen: the window will be as it is now when the user comes back.</summary>
+    private void KeepWindowOf(string profile)
+    {
+        if (WindowState != FormWindowState.Normal)
+            return;
+        _settings.Windows[profile] = (WindowNow, _view.Status);
+        foreach (var gone in _settings.Windows.Keys.Where(name => !Profiles.OfWindow.Exists(name)).ToList())
+            _settings.Windows.Remove(gone);
+    }
+
+    /// <summary>The window is as large as it was with this profile, and where it was, unless it has been moved since.</summary>
+    private void BackToWindowOf(string profile)
+    {
+        if (!_settings.Windows.TryGetValue(profile, out var kept) || !IsHandleCreated || WindowState != FormWindowState.Normal)
+            return;
+        var (was, now, status) = (kept.Bounds, WindowNow, _view.Status);
+        bool stayed = (now.Left == was.Left || now.Right == was.Right) && (now.Top == was.Top || now.Bottom == was.Bottom);
+        var size = new Size(was.Width + _heatLeft + _heatRight, was.Height + ListHeight);
+        _view = _view with { Status = kept.Status }; // it was as wide as that message
+        _fitScale = null; // the text is as large as fits
+        MinimumSize = Size.Empty;
+        Bounds = stayed && IsOnScreen(was.Location) ? new Rectangle(new Point(was.X - _heatLeft, was.Y - ListAbove), size) : Resized(size);
+        ReadoutChanged(); // larger, if more is shown by now
+        _view = _view with { Status = status };
+        MessageChanged();
+    }
+
+    /// <summary>Before another look is chosen. One the user has made but not saved as a profile would be gone: it becomes one.</summary>
     private void KeepMyLook()
     {
-        if (_settings.Profile is not null || _settings.ReadyProfile is not null || IsStandardLook)
-            return;
+        if ((_settings.Profile ?? SavedMyLook()) is string name)
+            KeepWindowOf(name);
+    }
+
+    /// <returns>The profile it is now, or null if it isn't the user's, or can't be saved.</returns>
+    private string? SavedMyLook()
+    {
+        if (_settings.ReadyProfile is not null || IsStandardLook)
+            return null;
         string look = CaptureProfile();
         try
         {
@@ -1698,10 +1759,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                     continue;
                 if (!taken)
                     Profiles.OfWindow.Save(name, look);
-                return;
+                return name;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* then it can't be kept */ }
+        return null;
     }
 
     private bool IsStandardLook => CaptureLook() == ReadyMade.Profile(null, _settings.Look);
@@ -1743,12 +1805,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 try { saved = Profiles.OfWindow.Load(name); }
                 catch (IOException) { return; } // deleted meanwhile
                 KeepMyLook();
-                if (_settings.ReadyProfile is not null && _ownScale is float own)
-                    _fitScale = own; // as large as it was
-                _settings.ReadyProfile = null; // or it would arrange this
-                ApplyProfile(saved);
-                _settings.Profile = name;
-                KeepAppearance(inProfile: false);
+                SwitchTo(name, saved);
                 _appearance?.ProfileChanged();
             };
             menu.DropDownItems.Add(item);
@@ -1776,12 +1833,13 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _gearFont.Dispose();
             _gearFont = NewGearFont();
         }
-        // Other dividers may need another width too, below: the text shouldn't be fitted to the window between the two.
-        _switchingDesign = _readout.DividersKey != look.DividersKey;
+        var contents = ReadoutContents;
+        bool another = _readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs || _readout.Contents.Pictures != contents.Pictures;
+        // Another arrangement needs another window, below, and other dividers may, too: the text shouldn't be fitted to this one between the two.
+        _switchingDesign = another || _readout.DividersKey != look.DividersKey;
         MakeRoomAround();
         _switchingDesign = false;
-        var contents = ReadoutContents;
-        if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs || _readout.Contents.Pictures != contents.Pictures)
+        if (another)
             FitToReadout();
         else if (_readout.Spacing != look.Spacing && IsSnug)
             FitToReadout(); // it goes on being just large enough
@@ -2208,8 +2266,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         if (WindowState != FormWindowState.Normal)
             return;
-        _settings.Location = new Point(Left + _heatLeft, Top + ListAbove);
-        _settings.Size = new Size(Width - _heatLeft - _heatRight, Height - ListHeight);
+        (_settings.Location, _settings.Size) = (WindowNow.Location, WindowNow.Size);
         _settings.LayoutVersion = LayoutVersion;
         _settings.SizeStatus = _view.Status;
     }

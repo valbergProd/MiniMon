@@ -366,7 +366,26 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         string profile = ReadyMade.Profile(name, mine);
         look.Restore(profile);
         Check($"{name}: it's the same once saved and read", profile.EndsWith(look.Snapshot(), StringComparison.Ordinal) && ReadyMade.Profile(name, look) == profile);
-        Check($"{name}: names, messages, formats and limits stay", look.NameOf(LookColor.GpuLabel) == mine.NameOf(LookColor.GpuLabel) && look.Messages[0] == "All | good" && look.FormatOf(LookColor.GpuTemp) == 1 && look.WarmFrom == 61);
+        Check($"{name}: messages, formats and limits stay", look.Messages[0] == "All | good" && look.FormatOf(LookColor.GpuTemp) == 1 && look.WarmFrom == 61);
+        // The user's own names stay, too, but not where the hardware's own belong. The next one has them again.
+        mine.SetName(LookColor.RamLabel, new NameLook(false, false, "") { Hidden = true });
+        look.Restore(ReadyMade.Profile(name, mine));
+        var hardware = new NameLook(true, false, "");
+        bool Named(Look its, NameLook gpu, NameLook ram, NameLook cpu) => (its.NameOf(LookColor.GpuLabel), its.NameOf(LookColor.RamLabel), its.NameOf(LookColor.CpuLabel)) == (gpu, ram, cpu);
+        var (card, memory) = (mine.NameOf(LookColor.GpuLabel), mine.NameOf(LookColor.RamLabel));
+        Check($"{name}: whose names", look.HardwareNamed == ReadyMade.HasPictures(name) && (look.HardwareNamed ? Named(look, hardware, hardware, hardware) : Named(look, card, memory, NameLook.Default)));
+        Look Next(string? next, Look now)
+        {
+            var its = new Look();
+            its.Restore(ReadyMade.Profile(next, now));
+            return its;
+        }
+        Check($"{name}: the names in the next", Named(Next("Crisp", look), card, memory, NameLook.Default) && Named(Next(null, look), card, memory, NameLook.Default)
+            && Named(Next(null, Next(ReadyMade.WithPictures, Next(ReadyMade.WithPictures, look))), card, memory, NameLook.Default));
+        var (called, brief) = (new NameLook(true, false, "Beast"), new NameLook(true, true, ""));
+        look.SetName(LookColor.GpuLabel, called); // while it's in use
+        look.SetName(LookColor.CpuLabel, brief);
+        Check($"{name}: names given in it", Named(Next(name, look), called, look.HardwareNamed ? hardware : memory, brief) && Named(Next("Crisp", look), called, memory, brief));
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null) // the server that builds releases doesn't have all of Windows' fonts
             Check($"{name}: its font is here", new FontFamily(look.Text.Font).Name == look.Text.Font);
         var behind = look[LookColor.GridFill] ?? look[LookColor.Background]!.Value;

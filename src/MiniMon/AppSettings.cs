@@ -98,6 +98,12 @@ internal sealed class AppSettings
     /// <summary>The profile in use, if any: Save in Appearance saves to it. Stored as "Profile".</summary>
     public string? Profile { get; set; }
 
+    /// <summary>
+    /// The window as it was with each of the user's own profiles when they chose another look, and the status message it was as wide as: it's like that
+    /// again when they come back. Stored as "WindowOf=x,y,width,height,status|name".
+    /// </summary>
+    public Dictionary<string, (Rectangle Bounds, Status Status)> Windows { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Which of the profiles MiniMon comes with is in use, if one is (see <see cref="ReadyMade"/>). Stored as "ReadyProfile".</summary>
     public string? ReadyProfile { get; set; }
 
@@ -221,6 +227,11 @@ internal sealed class AppSettings
                         settings.Look.Load(look, parts[1]); break;
                     case "GpuName" when parts[1].Length > 0: settings.GpuName = parts[1]; break;
                     case "Profile" when parts[1].Length > 0: settings.Profile = parts[1]; break;
+                    case "WindowOf" when parts[1].Split('|', 2) is [var window, { Length: > 0 } of] && window.Split(',') is { Length: 5 } its:
+                        var n = its.Take(4).Select(p => int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out int px) ? px : 0).ToArray();
+                        if (n[2] > 0 && n[3] > 0 && Enum.TryParse<Status>(its[4], out var message) && Enum.IsDefined(message))
+                            settings.Windows[of] = (new Rectangle(n[0], n[1], n[2], n[3]), message);
+                        break;
                     case "Arranged" when parts[1].Length > 0: settings.Arranged = parts[1]; break;
                     case "ReadyProfile" when parts[1].Length > 0: settings.ReadyProfile = parts[1]; break;
                     case "Advanced" when bool.TryParse(parts[1], out var av): settings.Advanced = av; break;
@@ -351,6 +362,7 @@ internal sealed class AppSettings
                 lines.Add(FormattableString.Invariant($"Sound.{alert}={sound.Above}|{sound.Sound}"));
             if (Profile is not null)
                 lines.Add($"Profile={Profile}");
+            lines.AddRange(Windows.OrderBy(w => w.Key).Select(w => FormattableString.Invariant($"WindowOf={w.Value.Bounds.X},{w.Value.Bounds.Y},{w.Value.Bounds.Width},{w.Value.Bounds.Height},{w.Value.Status}|{w.Key}")));
             if (Arranged is not null && Look.MovesKey.Length > 0)
                 lines.Add($"Arranged={Arranged}");
             if (ReadyProfile is not null)

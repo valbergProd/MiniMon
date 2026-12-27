@@ -54,6 +54,11 @@ internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
 
     public static readonly NameLook Default = new(false, false, "");
     public const int MaxLength = 40;
+
+    public string Save() => $"{(Hidden ? "Hidden," : "")}{Hardware}|{Short}|{Own}";
+
+    public static NameLook? Parse(string value) => value.Split('|', 3) is [var first, var brief, var own]
+        ? new NameLook(first is "True" or "Hidden,True", brief == "True", Look.Cut(own, MaxLength)) { Hidden = first.StartsWith("Hidden", StringComparison.Ordinal) } : null;
 }
 
 /// <summary>
@@ -107,6 +112,7 @@ internal sealed class Look
     private readonly Dictionary<LookColor, TextLook> _texts = new();
     private readonly Dictionary<Part, TextLook> _parts = new();
     private readonly Dictionary<LookColor, NameLook> _names = new();
+    private readonly Dictionary<LookColor, NameLook> _namesBefore = new(); // see TakeNames
 
     // Parts of MiniMon in windows of their own, and where those are or were last.
     private readonly HashSet<ModuleId> _released = new();
@@ -439,6 +445,27 @@ internal sealed class Look
             _names[label] = name;
     }
 
+    /// <summary>
+    /// The names the user has given in another look. If this one shows those of the hardware, it only keeps them for the next one: with "GPU:" below the
+    /// picture of a graphics card, nobody would see which one it is. Stored as "Look.NameBefore".
+    /// </summary>
+    public void TakeNames(Look from)
+    {
+        _names.Clear();
+        _namesBefore.Clear();
+        bool aside = HardwareNamed && !from.HardwareNamed, back = !HardwareNamed && from.HardwareNamed;
+        foreach (var (label, name) in from._namesBefore)
+            if (back)
+                SetName(label, name);
+            else
+                _namesBefore[label] = name;
+        foreach (var (label, name) in from._names) // what was said last counts
+            if (aside)
+                _namesBefore[label] = name;
+            else
+                SetName(label, name);
+    }
+
     /// <summary>The boxes the text is in, if it is.</summary>
     public FrameSetup Grid { get; } = new();
 
@@ -525,7 +552,7 @@ internal sealed class Look
     /// <summary>The status messages, from <see cref="Status.Optimal"/> on.</summary>
     public IReadOnlyList<string> Messages => _messages;
 
-    private static string Cut(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max].Trim() : t;
+    internal static string Cut(string text, int max) => text.Trim() is var t && t.Length > max ? t[..max].Trim() : t;
 
     /// <summary>The word before the status messages, the same for all of them.</summary>
     public StatusLabel StatusLabel
@@ -574,6 +601,7 @@ internal sealed class Look
         _texts.Clear();
         _parts.Clear();
         _names.Clear();
+        _namesBefore.Clear();
         HardwareNamed = false;
         Grid.Reset();
         Pictures = PictureLook.Default;
@@ -738,11 +766,14 @@ internal sealed class Look
             Pictures = PictureLook.Parse(value);
             return;
         }
-        if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
+        bool before = key.StartsWith("Look.NameBefore.", StringComparison.Ordinal);
+        if (before || key.StartsWith("Look.Name.", StringComparison.Ordinal))
         {
-            var parts = value.Split('|', 3);
-            if (parts.Length == 3 && Enum.TryParse<LookColor>(key["Look.Name.".Length..], out var label) && IsName(label))
-                SetName(label, new NameLook(parts[0] is "True" or "Hidden,True", parts[1] == "True", Cut(parts[2], NameLook.MaxLength)) { Hidden = parts[0].StartsWith("Hidden", StringComparison.Ordinal) });
+            if (NameLook.Parse(value) is NameLook name && Enum.TryParse<LookColor>(key[(key.LastIndexOf('.') + 1)..], out var label) && IsName(label))
+                if (before)
+                    _namesBefore[label] = name;
+                else
+                    SetName(label, name);
             return;
         }
         if (key.StartsWith("Look.Release.", StringComparison.Ordinal) && Enum.TryParse<ModuleId>(key["Look.Release.".Length..], out var module) && Enum.IsDefined(module))
@@ -873,7 +904,9 @@ internal sealed class Look
         if (HardwareNamed) // before the names themselves: those are what differs from it
             yield return "Look.Names=Hardware";
         foreach (var (what, n) in _names.OrderBy(n => n.Key))
-            yield return $"Look.Name.{what}={(n.Hidden ? "Hidden," : "")}{n.Hardware}|{n.Short}|{n.Own}";
+            yield return $"Look.Name.{what}={n.Save()}";
+        foreach (var (what, n) in _namesBefore.OrderBy(n => n.Key))
+            yield return $"Look.NameBefore.{what}={n.Save()}";
         foreach (var line in Grid.Save())
             yield return line;
         if (Pictures != PictureLook.Default)

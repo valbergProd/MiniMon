@@ -289,7 +289,7 @@ A module is a part of MiniMon in a window of its own:
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** the nine designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
+- **Profiles:** the nine designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
 - **Hardware pictures…:** whether MiniMon gets pictures of your hardware from the internet, and which ones it shows. Off by default. See [Hardware pictures](#hardware-pictures).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
@@ -453,6 +453,7 @@ MiniMon is meant to run while you play:
 - **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory and processor from the internet, or of your laptop. MiniMon knows who made most graphics cards, so it looks for yours, and not just for one with the same chip. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It's off until you turn it on, and shows what will be searched for before anything is sent.
 - **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, or in their own colors: see **Hardware pictures** in **Appearance…**.
 - **Showcase,** a new finished design: a picture of each part of your PC, its name and its readings. Until you want pictures from the internet, MiniMon draws them itself.
+- **Back to your own look:** after you've tried a finished design, your own look has the same window again. Before, a look on one line could come back as a table in the window of the other design.
 - **Runs on newer .NET:** MiniMon uses the newest .NET Desktop Runtime your PC has, from .NET 8 up. Before, it only ran on .NET 8, which got its last security fixes in November 2026.
 - **The installer gets .NET 10,** if your PC doesn't have that or a newer one.
 - **Still on .NET 8?** An update can't bring a new .NET, so the right-click menu then has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it, and the same line then restarts MiniMon to use it.

@@ -99,7 +99,10 @@ internal static class ReadyMade
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
 
-    /// <summary>One of them, as a profile (see <see cref="Profiles"/>). The user's own names, messages, formats and temperature limits stay.</summary>
+    /// <summary>
+    /// One of them, as a profile (see <see cref="Profiles"/>). The user's own names, messages, formats and temperature limits stay, except that the one
+    /// with pictures shows what the hardware is called (see <see cref="Look.TakeNames"/>).
+    /// </summary>
     /// <param name="name">Null for how MiniMon looks from the start.</param>
     /// <param name="isShown">What there is to arrange; all but the extra values if it isn't said.</param>
     /// <param name="noRamTemp">See <see cref="Arrange"/>.</param>
@@ -111,14 +114,13 @@ internal static class ReadyMade
         {
             var parts = line.Split('=', 2);
             bool message = parts[0].StartsWith("Look.Status", StringComparison.Ordinal) && parts[0] != "Look.StatusLabel";
-            if (message || parts[0] is "Look.WarmFrom" or "Look.HotAbove" || parts[0].StartsWith("Look.Name.", StringComparison.Ordinal) || parts[0].StartsWith("Look.Format.", StringComparison.Ordinal))
+            if (message || parts[0] is "Look.WarmFrom" or "Look.HotAbove" || parts[0].StartsWith("Look.Format.", StringComparison.Ordinal))
                 look.Load(parts[0], parts[1]);
         }
+        design?.Make(look);
+        look.TakeNames(current);
         if (design is not null)
-        {
-            design.Make(look);
             Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item)), noRamTemp);
-        }
         return FormattableString.Invariant($"Design=Minimal\nTransparency={design?.Transparency ?? 0}\nTextTransparency=0\n{look.Snapshot()}");
     }
 

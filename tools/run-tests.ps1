@@ -148,9 +148,14 @@ function Test-Unpacked {
     if (Test-Path "$here\temp\.net") { throw "it unpacks files to %TEMP%: $((Get-ChildItem "$here\temp\.net" -Recurse -File).Name)" }
 }
 
-function Get-Width {
+function Get-Edges { # left, top, right and bottom
     $edges = [int[]]::new(4)
     if (-not [MiniMonTests.Window]::GetWindowRect($window, $edges)) { throw 'its window is gone: it closed, or somebody closed it' }
+    $edges
+}
+
+function Get-Width {
+    $edges = Get-Edges
     $edges[2] - $edges[0]
 }
 
@@ -191,7 +196,12 @@ try {
         Test 'Probe' { Test-Program "$work\Probe\MiniMon.Probe.exe" }
 
         # Too hot: a warning comes beside the readings, so the window gets wider. Cooler: it goes again.
+        # And a look of the user's own has the same window again after one of MiniMon's, which needs another. This one has a frame.
         Test 'HeatCheck' {
+            $settings = "$here\user\AppData\Roaming\MiniMon"
+            [IO.File]::AppendAllText("$settings\settings.ini", "ShowStatus=False`r`nPicturesAsked=True`r`n")
+            New-Item -ItemType Directory "$settings\profiles" | Out-Null
+            [IO.File]::WriteAllText("$settings\profiles\Mine.ini", "Design=Minimal`nColor.Border=#FF8000`nLook.Border=3`nLook.BackgroundEdges=6|6|6|6`nLook.TextSize=80")
             $temperature = "$work\HeatCheck\heat-test.txt"
             [IO.File]::WriteAllText($temperature, 'gpu=60')
             Test-Window "$work\HeatCheck\MiniMon.HeatCheck.exe" {
@@ -201,6 +211,15 @@ try {
                 $hot = Get-Width
                 [IO.File]::WriteAllText($temperature, 'gpu=60')
                 Wait-Until 'the warning went at 60 degrees' { (Get-Width) -lt $hot }
+                [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Mine")
+                Start-Sleep 3
+                $mine = "$(Get-Edges)"
+                [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Showcase")
+                Wait-Until 'Showcase had a window of its own' { "$(Get-Edges)" -ne $mine }
+                Start-Sleep 3
+                [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Mine")
+                Start-Sleep 3
+                if ("$(Get-Edges)" -ne $mine) { throw "a look of the user's own had the window $mine, and after another look $(Get-Edges)" }
             }
         }
 

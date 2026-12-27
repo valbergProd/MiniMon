@@ -55,6 +55,13 @@ internal interface IAppearanceHost
     string? Profile { get; }
     void UseProfile(string? name);
 
+    /// <summary>Looks like one of the profiles from now on.</summary>
+    void SwitchTo(string name, string profile)
+    {
+        Apply(profile);
+        UseProfile(name);
+    }
+
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
     void Keep(bool inProfile);
 }
@@ -1309,6 +1316,7 @@ internal sealed class AppearanceForm : Form
             switch (MessageBox.Show(this, $"Save the changes to {unsaved} first?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
             {
                 case DialogResult.Yes: Save(); break;
+                case DialogResult.No: _host.Apply(_saved); break; // a look that isn't a profile yet becomes one, without them
                 case DialogResult.Cancel: FillProfiles(); return;
             }
         }
@@ -1318,9 +1326,10 @@ internal sealed class AppearanceForm : Form
     /// <summary>Makes MiniMon look like a profile from now on.</summary>
     private void Use(string name)
     {
-        try { _host.Apply(_host.Profiles.Load(name)); }
+        string profile;
+        try { profile = _host.Profiles.Load(name); }
         catch (IOException) { FillProfiles(); return; } // deleted meanwhile
-        _host.UseProfile(name);
+        _host.SwitchTo(name, profile);
         ProfileChanged();
     }
 
