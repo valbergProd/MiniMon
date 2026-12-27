@@ -88,7 +88,8 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 
 Pick the **Showcase** design, or choose **Hardware pictures…** in the right-click menu. MiniMon draws your graphics card, memory and processor itself, until you check **Get pictures of my hardware from the internet**.
 
-- **It knows what you have:** your graphics card, and for most of them who made it, your memory and your processor. In a laptop, it's the laptop.
+- **It knows what you have:** your graphics card, often down to the model, your memory and your processor. In a laptop, it's the laptop.
+- **The real thing, or the closest to it:** if there's no picture of your exact model, you get the one that looks most like it, and MiniMon says so.
 - **Ready to use:** it makes the background of a picture transparent, and sizes it to fit.
 - **They show your readings:** the color goes from cool to hot with the temperature, and rises with the load.
 - **Not the right one?** Pick another of those it found, search with words of your own, or use your own photo.
@@ -237,7 +238,7 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **Arrow:** 21 types, from triangles and chevrons to a star, a heart, lightning, plus and minus, or cat ears, and any width and height.
 - **Gear** (Minimal design): eight types (gear, solid gear, menu lines, dots, vertical dots, sliders, ring or dot) or **None**, its size, and where it is, by the pixel. Without a gear, right-click MiniMon for the settings.
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
-- **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. Uncheck **Show the name** to have just the values.
+- **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. In **Showcase** a graphics card has the name of its model, if MiniMon knows it, such as *ASUS TUF Gaming GeForce RTX 4090 OG OC*. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
 - **Hardware pictures,** under **Window**: which of GPU, RAM and CPU have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. Released windows of a component can have its picture, too. They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
 - **Graphs and modules:** see [below](#graphs-and-modules).
@@ -312,10 +313,12 @@ A module is a part of MiniMon in a window of its own:
 
 **Hardware pictures…** in the right-click menu has everything about them: the switch, and for each part what's searched for and the pictures to choose from.
 
-- **Where they come from:** MiniMon asks the product database [UPCitemdb](https://www.upcitemdb.com/) for your graphics card and memory, or your laptop, and gets the pictures from the shops listed there. For the processor it gets a free photo of one of its kind from [Wikimedia Commons](https://commons.wikimedia.org/), and shows who took it.
-- **What's sent:** the search words you see in the window, such as *ASUS GeForce RTX 4090 graphics card*, and that it's MiniMon asking. Like any website, those it asks see your internet address. No serial numbers, and nothing else about you or your PC.
+- **Where they come from:** MiniMon asks the product database [UPCitemdb](https://www.upcitemdb.com/) for your graphics card and memory, or your laptop, and gets the pictures from the shops listed there. For the processor it gets a free photo from [Wikimedia Commons](https://commons.wikimedia.org/), as shops show the box it comes in. MiniMon knows good ones of about 30 processors, and shows who took them.
+- **Which graphics card it is:** Windows only knows the chip. The card also has a number for its model, which MiniMon looks up in two open lists: the one [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB) keeps, and the [PCI ID Project's](https://github.com/pciutils/pciids). Together they know about four in ten of the cards made since 2018. For the others, it searches for the maker and the chip.
+- **If there's none of yours:** MiniMon takes the closest. First that's another of the same line or brand, then of the same kind, and if no shop has one, a free photo: of the processor with the nearest number for the same socket, of a card with as many fans, or of memory with or without a heat spreader. The window then says **Similar**. Only if that can't be had either, there's MiniMon's own drawing.
+- **What's sent:** the search words you see in the window, such as *ASUS TUF Gaming GeForce RTX 4090 OG*, and that it's MiniMon asking. The two lists are fetched whole and looked through on your PC, so nobody learns your card's number. Like any website, those it asks see your internet address. No serial numbers, and nothing else about you or your PC.
 - **When:** once for each part, when you turn it on or have something new in your PC. The pictures are kept in *%LOCALAPPDATA%\MiniMon\Pictures*. **More…** and **Search** ask again. The database answers a limited number of searches a day.
-- **Not found, or not yours?** Older and unusual hardware may have no picture, or one that's only like it. Pick another, change the search words (leave them empty to get MiniMon's own back), or use your own photo (PNG or JPEG). Your choice stays until you change it. Without a picture, there's MiniMon's own drawing.
+- **Not the one you want?** Pick another, change the search words (leave them empty to get MiniMon's own back), or use your own photo (PNG or JPEG). Your choice stays until you change it.
 - **Turned off,** it stops at once and draws your hardware again. Your own photos stay. **Delete found pictures** removes all that came from the internet.
 - **Kept apart:** the pictures are fetched by a process with ordinary rights, also when MiniMon runs as administrator, and each is opened in another that can't reach your files or the internet. (Where Windows can't start that one, as with a .NET that isn't in *Program Files*, the first one opens them.)
 - **Not to share:** they belong to the shops and makers they come from, and are for your own screen. A profile you export has none of them in it.
@@ -450,9 +453,10 @@ MiniMon is meant to run while you play:
 <details>
 <summary><b>2.0.0</b></summary>
 
-- **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory and processor from the internet, or of your laptop. MiniMon knows who made most graphics cards, so it looks for yours, and not just for one with the same chip. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It's off until you turn it on, and shows what will be searched for before anything is sent.
+- **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory and processor from the internet, or of your laptop. MiniMon looks up which model your graphics card is, and searches for just that. If there's no picture of your exact hardware, you get the one that looks most like it. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It's off until you turn it on, and shows what will be searched for before anything is sent.
 - **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, or in their own colors: see **Hardware pictures** in **Appearance…**.
 - **Showcase,** a new finished design: a picture of each part of your PC, its name and its readings. Until you want pictures from the internet, MiniMon draws them itself.
+- **Tidier names:** a processor called *AMD Ryzen 5 2600 Six-Core* or *AMD FX -8350 Eight-Core* before is now *AMD Ryzen 5 2600* and *AMD FX-8350*.
 - **Back to your own look:** after you've tried a finished design, your own look has the same window again. Before, a look on one line could come back as a table in the window of the other design.
 - **Runs on newer .NET:** MiniMon uses the newest .NET Desktop Runtime your PC has, from .NET 8 up. Before, it only ran on .NET 8, which got its last security fixes in November 2026.
 - **The installer gets .NET 10,** if your PC doesn't have that or a newer one.

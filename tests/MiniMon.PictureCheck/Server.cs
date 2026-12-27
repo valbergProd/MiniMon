@@ -16,6 +16,33 @@ internal sealed class Server : IDisposable
     /// <summary>What it was asked for since the last search began.</summary>
     public List<string> Asked { get; } = new();
 
+    /// <summary>How often it was asked for a list of graphics cards, and whether it has them.</summary>
+    public int Lists { get; private set; }
+    public bool HasLists { get; set; } = true;
+
+    /// <summary>Whether Wikimedia says that it has been asked too often.</summary>
+    public bool IsBusy { get; set; }
+
+    // As the two lists are written, but with cards and numbers that are made up.
+    internal const string OpenRgb = """
+        #define NVIDIA_VEN                                      0x10DE
+        #define NVIDIA_RTX4090_DEV                              0xA000
+        #define NVIDIA_RTX4070_DEV                              0xA001
+        #define AMD_NAVI99_DEV                                  0xA002
+
+        #define ASUS_SUB_VEN                                    0x1043
+        #define ASUS_TUF_RTX4090_O24G_GAMING_SUB_DEV            0xB000
+        #define ASUS_ROG_STRIX_RTX4070TIS_O16G_SUB_DEV          0xB001
+        #define ASUS_TUF_RTX4070_O12G_GAMING_SUB_DEV            0xB001
+        #define MSI_RTX4070_GAMING_X_TRIO_SUB_DEV               0xB002
+        #define GIGABYTE_RTX4070_SUB_DEV                        0xB003
+        #define SAPPHIRE_NAVI99_NITRO_PLUS_SUB_DEV              0xB008
+        """;
+    internal const string PciIds =
+        "# A comment\n\n10de  NVIDIA Corporation\n\ta001  AD104 [GeForce RTX 4070]\n\t\t1462 b004  RTX 4070 GAMING X SLIM\n\t\t19da b005  ZOTAC GAMING GeForce RTX 4070 Twin Edge OC\n" +
+        "\ta003  AD103 [GeForce RTX 4080]\n\t\t1462 b004  RTX 4080 SUPRIM X\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\ta002  Navi 99 [Radeon RX 6800/6800 XT / 6900 XT]\n" +
+        "\t\t148c b006  Navi 99 XTXH [PowerColor Red Devil RX 6900 XT Ultimate]\n\t\t1da2 b007  Pulse RX 6800 / Nitro+ RX 6800 XT\n";
+
     public Server()
     {
         using (var free = new TcpListener(IPAddress.Loopback, 0))
@@ -75,12 +102,20 @@ internal sealed class Server : IDisposable
     private (int Code, byte[] Body) Reply(string wanted)
     {
         var at = new Uri(wanted);
+        if (wanted is CardLists.OpenRgb or CardLists.PciIds)
+        {
+            Lists++;
+            return HasLists ? (200, Encoding.UTF8.GetBytes(wanted == CardLists.OpenRgb ? OpenRgb : PciIds)) : (404, []);
+        }
         if (!wanted.StartsWith(PictureSearch.Service, StringComparison.Ordinal))
         {
             lock (Asked)
                 Asked.Add(wanted);
+            if (IsBusy && at.Host == "thumb.wikimedia.org")
+                return (429, []);
             return at.AbsolutePath switch
             {
+                var free when free.Contains("1080ti") => (404, []), // the free photo of a card with one fan
                 "/gone.jpg" => (404, []),
                 "/slow.jpg" => Slowly(),
                 "/moved.jpg" => (302, "https://c1.neweggimages.com/white.jpg"u8.ToArray()),

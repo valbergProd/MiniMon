@@ -69,7 +69,11 @@ internal static class PictureSearch
                     return null;
                 break;
             case PictureKind.Memory:
-                if (Regex.IsMatch(title, Computers + @"|so-?dimm|\bserver\b|rdimm|registered|motherboard|\bssd\b|cooler", Any))
+                // Laptops' modules are shorter. Each kind has the other's name in it at times ("desktop & laptop"), and then nobody knows.
+                const string shorter = @"so[- ]?dimm|\blaptops?\b|\bnotebooks?\b|\b26[02][ -]?pin", others = @"\bdesktops?\b|(?<!so[- ]?)\bu?dimm\b|\bcore (i\d|ultra)|\bi[3579]-\d|\bryzen \d|windows 1\d";
+                bool isShort = Regex.IsMatch(words, @"\blaptop\b", Any);
+                if (Regex.IsMatch(title, shorter, Any) != isShort || Regex.IsMatch(title, isShort ? others : Computers, Any)
+                    || Regex.IsMatch(title, @"\bserver\b|rdimm|registered|motherboard|\bssd\b|cooler", Any))
                     return null;
                 string type = Regex.Match(words, @"\bDDR\d", Any).Value, there = Regex.Match(title, @"\bDDR\d", Any).Value;
                 if (type.Length > 0 && there.Length > 0 && !type.Equals(there, StringComparison.OrdinalIgnoreCase))
@@ -97,16 +101,35 @@ internal static class PictureSearch
         foreach (string t in Tokens(name).Distinct())
             if (Has(all, t))
                 score += 2;
-        if (Regex.IsMatch(all, @"\b(white|snow|pink|blue|red edition|silver|gold)\b", Any) && !Regex.IsMatch(name, @"\b(white|snow|pink|blue|red|silver|gold)\b", Any))
+        if (IsOtherColor(all, name))
             score -= 3;
         if (Regex.IsMatch(all, @"refurbish|renewed|\bused\b|open.?box|pre-?owned|\bbundle\b", Any))
             score -= 3;
         return score;
     }
 
+    private static bool IsOtherColor(string text, string name) =>
+        Regex.IsMatch(text, @"\b(white|snow|pink|blue|red edition|silver|gold)\b", Any) && !Regex.IsMatch(name, @"\b(white|snow|pink|blue|red|silver|gold)\b", Any);
+
+    /// <summary>Whether something that was found is the product itself, and not just one that fits as well: another line of the same maker has another cooler.</summary>
+    /// <param name="isFirst">Whether the first of the part's words found it.</param>
+    internal static bool IsSame(string title, HardwarePart part, bool isFirst)
+    {
+        string words = part.Words.FirstOrDefault("");
+        // A part number or a laptop's name isn't found unless all of it is there, though not always in the title.
+        if (part.Kind is PictureKind.Laptop or PictureKind.Processor || part.Kind == PictureKind.Memory && !Regex.IsMatch(words, @"\bmemory\b", Any))
+            return isFirst;
+        words = Regex.Replace(Chip.Replace(words, " "), @"\b(geforce|radeon|graphics card|(desktop|laptop) memory)\b", " ", Any);
+        title = Regex.Replace(title, @"\bgaming (?=graphics|video|gpu|card)", " ", Any); // that's what it's for, and not Gigabyte's "Gaming"
+        return !IsOtherColor(title, part.Name) && Tokens(words).All(t => t is "g.skill" or "corsair" or "teamgroup" ? Regex.IsMatch(title, Loose(t), Any) : Has(title, t));
+    }
+
+    /// <summary>A graphics chip, by the name it's sold under.</summary>
+    internal static readonly Regex Chip = new(@"(?<![A-Z])(RTX|GTX|GT|RX|ARC|A(?=\d{3}\b)|B(?=\d{3}\b))[\s-]*([AB]?\d{3,4})(?!\d)[\s-]*(TI[\s-]*SUPER|TI(?![A-Z])|SUPER|XTX|XT(?![A-Z])|GRE|XL(?![A-Z]))?", Any);
+
     /// <summary>"RTX4070TI" from "GeForce RTX™ 4070 Ti" and from "ROG-STRIX-RTX4070TI-O12G": a 4070 is another card.</summary>
     internal static HashSet<string> Chips(string text) =>
-        Regex.Matches(Regex.Replace(text, "[™®]", ""), @"(?<![A-Z])(RTX|GTX|GT|RX|ARC|A(?=\d{3}\b)|B(?=\d{3}\b))[\s-]*([AB]?\d{3,4})(?!\d)[\s-]*(TI[\s-]*SUPER|TI(?![A-Z])|SUPER|XTX|XT(?![A-Z])|GRE|XL(?![A-Z]))?", Any)
+        Chip.Matches(Regex.Replace(text, "[™®]", ""))
             .Select(m => (m.Groups[1].Value.Length == 1 ? "ARC" + m.Groups[1].Value + m.Groups[2].Value : m.Groups[1].Value + m.Groups[2].Value) + Regex.Replace(m.Groups[3].Value, @"[\s-]", ""))
             .Select(c => c.ToUpperInvariant()).ToHashSet();
 

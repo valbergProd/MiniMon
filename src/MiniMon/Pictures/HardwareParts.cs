@@ -32,7 +32,10 @@ internal static class HardwareParts
         [0x172F] = "Sparkle", [0x6688] = "MAXSUN", [0x1ED3] = "Yeston", [0x1787] = "HIS", [0x1565] = "Biostar", [0x107D] = "Leadtek", [0x1545] = "VisionTek",
     };
 
-    /// <summary>Cards that are known by their number down to the model. All others are known by maker and chip, and the user picks the right one.</summary>
+    /// <summary>Who built a card. (174B is PC Partner, where Sapphire's come from.)</summary>
+    internal static string? MakerOf(uint vendor, uint owner) => owner == 0x174B && vendor == 0x1002 ? "Sapphire" : Makers.GetValueOrDefault(owner);
+
+    /// <summary>Cards that are known by their number down to the model, as their owners say. For the others there are <see cref="CardLists"/>, or it's the maker and the chip.</summary>
     private static readonly Dictionary<string, string> Boards = new()
     {
         ["10DE-2684-88E61043"] = "ASUS TUF Gaming GeForce RTX 4090 OG OC",
@@ -49,30 +52,35 @@ internal static class HardwareParts
         if (raw.Laptop)
         {
             string laptop = LaptopName(raw.Maker, raw.Product, raw.Version);
-            if (laptop.Length == 0)
-                return new(PicturePart.Gpu, PictureKind.Laptop, key, chip, [], "laptop");
+            if (laptop.Length == 0) // then one with the same graphics is the closest there is
+            {
+                string inside = HardwareNames.Tidy(Regex.Replace(chip, @"\b(GeForce|Radeon|Laptop|Mobile|with|Max-Q)\b", " ", RegexOptions.IgnoreCase));
+                return new(PicturePart.Gpu, PictureKind.Laptop, key, chip, Regex.IsMatch(inside, @"\d{3}") ? [$"{inside} laptop"] : [], "laptop", IsExact: false);
+            }
             // The code at the end is for one of its many versions ("GA403UI", "15ACH6H", "9520"): shops often leave it out.
-            string brief = Regex.Replace(laptop, @"\s+(?=\S*\d)[A-Za-z0-9-]{4,}$", "");
-            string[] words = brief.Length < laptop.Length && brief.Contains(' ') ? [laptop + " laptop", brief + " laptop"] : [laptop + " laptop"];
-            return new(PicturePart.Gpu, PictureKind.Laptop, "laptop " + laptop, laptop, words, "laptop");
+            // If that isn't sold either, another of the same line ("Lenovo ThinkPad") looks much like it.
+            string brief = Regex.Replace(laptop, @"[\s-]+(?=\S*\d)[A-Za-z0-9-]{4,}$", ""), line = Regex.Match(brief, @"^\S+ ((ROG|TUF) )?[A-Za-z]{3,}(?= )").Value;
+            return new(PicturePart.Gpu, PictureKind.Laptop, "laptop " + laptop, laptop,
+                [.. new[] { laptop, brief, line }.Where(w => w.Contains(' ') || w == laptop).Distinct().Select(w => w + " laptop")], "laptop");
         }
         // Part of the processor: that's where it is.
         if (raw.BuiltIn ?? LooksBuiltIn(raw.Gpu))
             return cpu with { Part = PicturePart.Gpu };
 
-        string fans = FansOf(chip);
-        if (Boards.TryGetValue(key, out string? exact))
-            return new(PicturePart.Gpu, PictureKind.GraphicsCard, key, exact, Searches(exact.Split(' ')[0], chip), fans);
-
         // The chip maker's own number is also what some card makers leave in, so it says nothing.
-        uint owner = raw.Board & 0xFFFF;
-        string? maker = owner == 0x174B && raw.Vendor == 0x1002 ? "Sapphire" : Makers.GetValueOrDefault(owner);
-        return maker is null
-            ? new(PicturePart.Gpu, PictureKind.GraphicsCard, key, chip, [$"{chip} graphics card", chip], fans)
-            : new(PicturePart.Gpu, PictureKind.GraphicsCard, key, $"{maker} {chip}", Searches(maker, chip), fans);
+        string? maker = MakerOf(raw.Vendor, raw.Board & 0xFFFF);
+        var card = new HardwarePart(PicturePart.Gpu, PictureKind.GraphicsCard, key, maker is null ? chip : $"{maker} {chip}",
+            maker is null ? [$"{chip} graphics card", chip] : [$"{maker} {chip} graphics card", $"{maker} {chip}", $"{chip} graphics card"], FansOf(chip), Chip: chip, IsExact: false);
+        return Boards.TryGetValue(key, out string? model) ? Known(card, model) : card;
     }
 
-    private static string[] Searches(string maker, string chip) => [$"{maker} {chip} graphics card", $"{maker} {chip}", $"{chip} graphics card"];
+    /// <summary>The same card, now that its model is known: that's what's searched for first. Not all shops write "OC".</summary>
+    internal static HardwarePart Known(HardwarePart card, string model) =>
+        card with { Name = model, Words = [Regex.Replace(model, @"\sOC( Edition)?\b", ""), .. card.Words], Chip = "", IsExact = true };
+
+    /// <summary>What the card is called by the one who made it, as far as that's known. The driver only knows the chip.</summary>
+    internal static string CardName(HardwarePart card, string driver) =>
+        card.Kind == PictureKind.GraphicsCard && !driver.Contains(card.Name, StringComparison.OrdinalIgnoreCase) ? card.Name : driver;
 
     /// <summary>By its name alone, where Windows doesn't say. ("Arc" is on both kinds.)</summary>
     private static bool LooksBuiltIn(string gpu) =>
@@ -126,22 +134,35 @@ internal static class HardwareParts
         return new(PicturePart.Cpu, PictureKind.Processor, "cpu " + Safe(name), name.Length > 0 ? name : "Processor", [], SocketOf(name, raw.Laptop));
     }
 
-    /// <summary>What it looks like: processors for one socket are alike but for what's printed on them. "chip": soldered in, or not known.</summary>
+    /// <summary>
+    /// What it looks like: processors for one socket are alike but for what's printed on them. For an old one, that's the socket whose processors
+    /// look most like it. "chip": soldered in, or not known.
+    /// </summary>
     internal static string SocketOf(string name, bool laptop)
     {
         Match m;
+        bool Is(string pattern) => !laptop && Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase);
         string Ending(Group g) => g.Value.ToUpperInvariant();
         if ((m = Regex.Match(name, @"\bCore Ultra \d (\d)\d\d([A-Z]*)", RegexOptions.IgnoreCase)).Success)
             return m.Groups[1].Value == "2" && Ending(m.Groups[2]) is "" or "K" or "KF" or "F" or "T" or "KS" && !laptop ? "LGA1851" : "chip";
+        // The large ones, for workstations: "i7-5820K", "i9-10980XE".
+        if (Is(@"\bi7-[3-6][89]\d\d[KX]?\b|\bi[579]-(7|9|10)\d{3}XE?\b|\bXeon\b(?!.*\bE3-)"))
+            return "LGA2011";
         if ((m = Regex.Match(name, @"\bi[3579]-(\d{1,2})\d{3}([A-Z]*\d?)", RegexOptions.IgnoreCase)).Success)
         {
             if (laptop || Ending(m.Groups[2]) is not ("" or "K" or "KF" or "F" or "T" or "KS" or "S" or "P" or "R" or "C"))
                 return "chip";
-            return int.Parse(m.Groups[1].Value) switch { >= 12 => "LGA1700", 10 or 11 => "LGA1200", 1 => "chip", _ => "LGA1151" }; // 1: "i7-1260P" and so on, for laptops
+            return int.Parse(m.Groups[1].Value) switch { >= 12 => "LGA1700", 10 or 11 => "LGA1200", 1 => "chip", >= 6 => "LGA1151", _ => "LGA1155" }; // 1: "i7-1260P" and so on, for laptops
         }
-        if (!laptop && Regex.IsMatch(name, @"\b(Pentium|Celeron)\b.*\bG\d{4}", RegexOptions.IgnoreCase))
-            return "LGA1151";
-        if ((m = Regex.Match(name, @"\bRyzen (?:Threadripper|(?:\w+ )?\d) (?:PRO )?(\d)\d{3}([A-Z0-9]*)", RegexOptions.IgnoreCase)).Success && !name.Contains("Threadripper", StringComparison.OrdinalIgnoreCase))
+        if (Is(@"\b(Pentium|Celeron)\b.*\bG[4-7]\d{3}"))
+            return Is(@"\bG7\d{3}") ? "LGA1700" : "LGA1151";
+        if (Is(@"\b(Pentium|Celeron)\b.*\b[GE]\d{3,4}|\bi[3579][- ]\d{3}[KSX]?\b|\bXeon\b|\bCore ?2 .*\b[EQX]{1,2}\d{4}"))
+            return "LGA1155";
+        if (Is(@"\bThreadripper\b|\bEPYC\b"))
+            return "Threadripper";
+        if (Is(@"\bFX-?\d{4}|\bPhenom\b|\bAthlon\b.*\d(GE?|K)?\b|\bA\d{1,2}-\d{4}[KBG]*\b"))
+            return "AM3";
+        if ((m = Regex.Match(name, @"\bRyzen (?:\w+ )?\d (?:PRO )?(\d)\d{3}([A-Z0-9]*)", RegexOptions.IgnoreCase)).Success)
         {
             if (laptop || Ending(m.Groups[2]) is not ("" or "X" or "XT" or "X3D" or "X3D2" or "G" or "GE" or "F" or "E" or "GT" or "AF"))
                 return "chip";
@@ -160,21 +181,27 @@ internal static class HardwareParts
         if (most is null)
             return new(PicturePart.Ram, PictureKind.Memory, "ram", "Memory", [], "DDR4", 1);
 
-        string family = most.Type.Contains('5') ? "DDR5" : "DDR4";
+        string family = most.Type.Contains('5') ? "DDR5" : "DDR4", use = "desktop";
         string number = Safe(Regex.Replace(most.Number, @"\..*$", "")); // Crucial's go on after a dot
         string name = Safe($"{most.Brand} {number}");
         string key = "ram " + (name.Length > 0 ? name : family);
-        if (raw.Laptop || most.Type.StartsWith("LP", StringComparison.Ordinal) || most.Brand.Length == 0)
+        // Laptops have shorter modules, or it's soldered in: such chips nobody sells, and a short module is what comes closest.
+        bool isSoldered = most.Type.StartsWith("LP", StringComparison.Ordinal);
+        if (raw.Laptop || isSoldered)
+            (family, use) = (HardwarePart.Short, "laptop");
+        if (isSoldered || most.Brand.Length == 0)
             return new(PicturePart.Ram, PictureKind.Memory, key, name.Length > 0 ? name : $"{most.Type} memory", [], family, count);
 
-        string line = LineOf(most).Line;
+        var (line, sure) = raw.Laptop ? ("", 0) : LineOf(most); // the letters in the part number are for desktops' modules
         var words = new List<string>();
         // Corsair's and Crucial's modules mostly carry the number they're sold under. The others' have one of their own.
         if (Regex.IsMatch(number, @"^(CM[A-Z]\d+GX\dM\d|CT\d+G|BL\d+G|CP\d+G)"))
             words.Add($"{most.Brand} {number}");
         if (line.Length > 0)
-            words.Add($"{line} {most.Type} desktop memory");
-        return new(PicturePart.Ram, PictureKind.Memory, key, line.Length > 0 ? $"{line} {most.Type}" : name, [.. words], family, count);
+            words.Add($"{line} {most.Type} {use} memory");
+        bool isExact = words.Count > 0 && (sure == 2 || words[0].EndsWith(number, StringComparison.Ordinal));
+        words.Add($"{most.Brand} {most.Type} {use} memory"); // of the same brand: that's alike at least
+        return new(PicturePart.Ram, PictureKind.Memory, key, line.Length > 0 ? $"{line} {most.Type}" : name, [.. words.Distinct()], family, count, IsExact: isExact);
     }
 
     /// <summary>The product line, from the letters in the part number, or "", and how sure that is: 2 when the letters say so, 1 when it's only what the brand mostly sells.</summary>
@@ -198,12 +225,12 @@ internal static class HardwareParts
             "G.Skill" => five ? "G.Skill Trident Z5" :
                 Regex.IsMatch(n, "GV[KRSB]") ? "G.Skill Ripjaws V" : n.Contains("GTZN") ? "G.Skill Trident Z Neo" : Regex.IsMatch(n, "GTR[SG]") ? "G.Skill Trident Z Royal" :
                 n.Contains("GTZ") ? "G.Skill Trident Z RGB" : n.Contains("GIS") ? "G.Skill Aegis" : n.Contains("GF") ? "G.Skill Flare X" : "G.Skill Ripjaws V",
-            "Kingston" => n.StartsWith("KF") ? "Kingston FURY Beast" : n.StartsWith("KHX") || n.StartsWith("HX") ? "Kingston HyperX FURY" : "",
+            "Kingston" => n.StartsWith("KF") ? "Kingston FURY Beast" : n.StartsWith("KHX") || n.StartsWith("HX") ? "Kingston HyperX FURY" : n.StartsWith("KVR") ? "Kingston ValueRAM" : "",
             "Crucial" => n.StartsWith("BL") ? "Crucial Ballistix" : n.StartsWith("CP") ? "Crucial Pro" : "",
             "Team Group" => "TEAMGROUP T-Force",
             "Patriot" => five ? "Patriot Viper Venom" : "Patriot Viper Steel",
             "ADATA" => "ADATA XPG",
-            _ => "", // plain modules without a heat spreader: MiniMon draws one
+            _ => "", // plain modules without a heat spreader
         };
     }
 

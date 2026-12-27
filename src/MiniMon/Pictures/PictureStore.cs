@@ -18,7 +18,8 @@ internal sealed record FoundPicture(string Id, string Title, string From, string
 /// <param name="Words">What was searched for last; "" until that search is over.</param>
 /// <param name="Next">Where the next page of the answer begins, or 0 if there's no more.</param>
 /// <param name="Problem">Why there's nothing, or not more, in words for the user; "" if all went well.</param>
-internal sealed record FoundPart(string Words, int Next, string Problem, IReadOnlyList<FoundPicture> Pictures);
+/// <param name="Model">What a graphics card turned out to be called; "" if the lists don't know it, and null if it hasn't been looked up.</param>
+internal sealed record FoundPart(string Words, int Next, string Problem, IReadOnlyList<FoundPicture> Pictures, string? Model = null);
 
 /// <summary>
 /// The folder with the pictures that were found: found.json says what they are, and each one is a file of plain pixels. The process
@@ -60,7 +61,8 @@ internal sealed class PictureStore(string folder)
                 var pictures = part.Value.GetProperty("pictures").EnumerateArray().Select(p => new FoundPicture(
                     p.GetProperty("id").GetString() ?? "", Plain(p.GetProperty("title").GetString()), Plain(p.GetProperty("from").GetString()), Plain(p.GetProperty("credit").GetString()),
                     p.GetProperty("width").GetInt32(), p.GetProperty("height").GetInt32(), p.GetProperty("sure").GetBoolean())).Where(p => IsId(p.Id) && p.Width > 0 && p.Height > 0).ToList();
-                all[part.Name] = new FoundPart(Plain(part.Value.GetProperty("words").GetString()), part.Value.GetProperty("next").GetInt32(), Plain(part.Value.GetProperty("problem").GetString()), pictures);
+                string? model = part.Value.TryGetProperty("model", out var called) ? HardwareParts.Safe(Plain(called.GetString())) : null;
+                all[part.Name] = new FoundPart(Plain(part.Value.GetProperty("words").GetString()), part.Value.GetProperty("next").GetInt32(), Plain(part.Value.GetProperty("problem").GetString()), pictures, model);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
@@ -80,6 +82,8 @@ internal sealed class PictureStore(string folder)
             foreach (var (key, part) in all)
             {
                 json.WriteStartObject(key);
+                if (part.Model is not null)
+                    json.WriteString("model", part.Model);
                 json.WriteString("words", part.Words);
                 json.WriteNumber("next", part.Next);
                 json.WriteString("problem", part.Problem);

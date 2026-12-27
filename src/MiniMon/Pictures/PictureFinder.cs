@@ -4,8 +4,10 @@ using System.Net;
 namespace MiniMon;
 
 /// <summary>
-/// The MiniMon that finds pictures: a process of its own with ordinary rights, there only while it searches. It asks the database, gets the
-/// pictures, has the closed-off helper cut them out, and leaves plain pixels in the folder where the MiniMon that shows them looks (<see cref="PictureStore"/>).
+/// The MiniMon that finds pictures: a process of its own with ordinary rights, there only while it searches. It finds out which model the graphics card
+/// is, asks the database, gets the pictures, has the closed-off helper cut them out, and leaves plain pixels in the folder where the MiniMon that shows
+/// them looks (<see cref="PictureStore"/>). What it doesn't find, it takes the closest of: another of the same kind and brand, or else one of the free
+/// photos it knows (<see cref="KnownPhotos"/>).
 /// </summary>
 internal sealed class PictureFinder : IDisposable
 {
@@ -46,11 +48,11 @@ internal sealed class PictureFinder : IDisposable
     public static bool Delete(PictureStore store, Leash leash) => OrdinaryRights.Start(Environment.ProcessPath!, Argument, store.Folder, leash.Name, "delete");
 
     private static bool Start(PictureStore store, Leash leash, string what, IEnumerable<HardwarePart> parts) =>
-        OrdinaryRights.Start(Environment.ProcessPath!, [Argument, store.Folder, leash.Name, what, .. parts.SelectMany(p => new[] { p.Key, p.Kind.ToString(), p.Name, p.Family, string.Join('|', p.Words) })]);
+        OrdinaryRights.Start(Environment.ProcessPath!, [Argument, store.Folder, leash.Name, what, .. parts.SelectMany(p => new[] { p.Key, p.Kind.ToString(), p.Name, p.Family, p.Chip, string.Join('|', p.Words) })]);
 
     // ---- The process itself --------------------------------------------------------------------
 
-    /// <param name="a">The folder, the leash (or nothing: it goes on until it's done), what to do, and for each part: key, kind, name, family, words.</param>
+    /// <param name="a">The folder, the leash (or nothing: it goes on until it's done), what to do, and for each part: key, kind, name, family, chip, words.</param>
     /// <returns>0 when it's done, 3 if it was let go before, or 4 if that was without the closed-off helper, because it didn't start here.</returns>
     public static int Run(string[] a)
     {
@@ -78,9 +80,9 @@ internal sealed class PictureFinder : IDisposable
             else if (a[2] == "delete")
                 finder.DeleteFound();
             else
-                for (int i = 3; i + 5 <= a.Length; i += 5)
+                for (int i = 3; i + 6 <= a.Length; i += 6)
                     if (Enum.TryParse(a[i + 1], out PictureKind kind))
-                        finder.Search(new HardwarePart(default, kind, a[i], a[i + 2], a[i + 4].Split('|', StringSplitOptions.RemoveEmptyEntries), a[i + 3]), more: a[2] == "more");
+                        finder.Search(new HardwarePart(default, kind, a[i], a[i + 2], a[i + 5].Split('|', StringSplitOptions.RemoveEmptyEntries), a[i + 3], Chip: a[i + 4]), more: a[2] == "more");
             return finder._noHelper ? 4 : 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -98,12 +100,14 @@ internal sealed class PictureFinder : IDisposable
     private readonly PictureFetch _fetch;
     private readonly Dictionary<string, FoundPart> _found;
     private readonly Queue<long> _searches = new();
+    private readonly bool _isLater;
     private PictureHelper? _helper;
-    private bool _noHelper;
+    private bool _noHelper, _noPhotos;
 
     private PictureFinder(PictureStore store)
     {
         _store = store;
+        _isLater = DateTime.UtcNow - store.WrittenAt > TimeSpan.FromDays(1);
         _fetch = new PictureFetch();
         _found = store.Read();
     }
@@ -119,6 +123,7 @@ internal sealed class PictureFinder : IDisposable
     private void Search(HardwarePart part, bool more)
     {
         var before = _found.GetValueOrDefault(part.Key) ?? new FoundPart("", 0, "", []);
+        string? model = before.Model;
         var fresh = new List<(FoundPicture Picture, int Score)>();
 
         // After every picture, so the window can show it. Until the search is over, it doesn't say what was searched for:
@@ -130,24 +135,25 @@ internal sealed class PictureFinder : IDisposable
             var found = fresh.OrderByDescending(f => f.Score).Select(f => f.Picture);
             // The user's own stay, whatever is searched for. The others do until there are new ones, or it's certain that there are none.
             var pictures = more ? before.Pictures.Concat(found) : fresh.Count > 0 || isAll ? found.Concat(before.Pictures.Where(p => p.From == Own)) : before.Pictures;
-            _found[part.Key] = new FoundPart(words, next, problem, pictures.DistinctBy(p => p.Id).ToList());
+            _found[part.Key] = new FoundPart(words, next, problem, pictures.DistinctBy(p => p.Id).ToList(), model);
             _store.Write(_found);
         }
 
         Keep();
-        string words = "";
+        // A card the lists don't know may be in them another day.
+        if (part.Chip.Length > 0 && !more && (model is null || model.Length == 0 && _isLater))
+        {
+            _store.Say(part.Key, "Looking up which model it is");
+            model = CardLists.Find(part.Key, part.Chip, address => _fetch.Get(address, "text/plain", CardLists.Most)) ?? model;
+            if (model is { Length: > 0 })
+                Keep();
+        }
+        if (part.Chip.Length > 0 && model is { Length: > 0 } && part.Name != part.Words.FirstOrDefault()) // else it's the user's own words that are wanted
+            part = HardwareParts.Known(part, model);
+        string words = "", problem = "";
+        int next = 0;
         try
         {
-            int next = 0;
-            if (part.Words.Length == 0)
-                foreach (var photo in KnownPhotos.Of(part.Family) ?? [])
-                {
-                    _store.Say(part.Key, $"Getting a free photo: {photo.Title}");
-                    if (Get(photo.Address, photo.Title, photo.Credit, part.Kind) is not { } one)
-                        continue;
-                    fresh.Add((one.Picture, 0));
-                    break;
-                }
             foreach (string search in more ? [before.Words] : part.Words)
             {
                 words = search;
@@ -165,18 +171,34 @@ internal sealed class PictureFinder : IDisposable
                 if (fresh.Count > 0)
                     break; // the wider search is for when this one finds nothing
             }
-            Keep(words, next, fresh.Count > 0 ? "" : more ? "Nothing more was found." : part.Words.Length == 0 ? "The photo couldn't be had just now." :
-                "Nothing was found. Try other words, such as the model on its box.", isAll: part.Words.Length > 0);
         }
         catch (PictureFetch.Failed e)
         {
-            Keep(problem: e.Code != HttpStatusCode.TooManyRequests ? $"The search didn't work: {e.Message}." : e.Said.Contains("TOO_FAST") ? "The database is busy. Try again in a minute." :
-                "The database allows about 20 searches a day, and today's are used up. Try again tomorrow.");
+            (words, next) = ("", 0); // so it's tried again another time
+            problem = e.Code != HttpStatusCode.TooManyRequests ? $"The search didn't work: {e.Message}." : e.Said.Contains("TOO_FAST") ? "The database is busy. Try again in a minute." :
+                "The database allows about 20 searches a day, and today's are used up. Try again tomorrow.";
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
         {
-            Keep(words, problem: "The search didn't work: the database's answer made no sense."); // it would be the same the next time
+            (problem, next) = ("The search didn't work: the database's answer made no sense.", 0); // it would be the same the next time
         }
+        bool isCertain = problem.Length == 0; // what wasn't found isn't there
+
+        // Of processors shops show the box, so there it's what MiniMon begins with. For the rest it's better than nothing: until a search finds something, if that one couldn't be done.
+        if (!more && fresh.Count == 0 && (isCertain || before.Pictures.All(p => p.From == Own)))
+            foreach (var photo in KnownPhotos.Of(part))
+            {
+                if (_noPhotos)
+                    break;
+                _store.Say(part.Key, $"Getting a free photo: {photo.Title}");
+                if (Get(photo.Address, photo.Title, part.Kind, photo) is not { } one)
+                    continue;
+                fresh.Add((one.Picture, 0));
+                Keep();
+            }
+        if (isCertain && fresh.Count == 0)
+            problem = more ? "Nothing more was found." : part.Words.Length == 0 ? "The photo couldn't be had just now." : "Nothing was found. Try other words, such as the model on its box.";
+        Keep(words, next, problem, isAll: isCertain && part.Words.Length > 0);
     }
 
     /// <summary>The database's answer. It allows two searches in 30 seconds, so the third waits.</summary>
@@ -215,7 +237,7 @@ internal sealed class PictureFinder : IDisposable
         (FoundPicture Picture, int Good)? best = null;
         foreach (string address in hit.Pictures)
         {
-            if (Get(address, hit.Title, "", kind) is not { } one)
+            if (Get(address, hit.Title, kind) is not { } one)
                 continue;
             if (best is null || one.Good > best.Value.Good)
                 best = one;
@@ -226,18 +248,25 @@ internal sealed class PictureFinder : IDisposable
     }
 
     /// <summary>One picture, cut out and stored, and how good it is (0 to 6); null if it can't be had or has a background that can't be taken away.</summary>
-    private (FoundPicture Picture, int Good)? Get(string address, string title, string credit, PictureKind kind)
+    private (FoundPicture Picture, int Good)? Get(string address, string title, PictureKind kind, KnownPhoto? photo = null)
     {
         byte[] file;
         try { file = _fetch.Get(address, "image/jpeg, image/png", MostFile); }
-        catch (PictureFetch.Failed) { return null; } // gone, as shops' pictures are at times
-        if (PictureFile.KindOf(file) is not ("PNG" or "JPEG") || Cut(file, PictureWork.CutOrRefuse) is not { Picture: { } picture } cut)
+        catch (PictureFetch.Failed e)
+        {
+            // Wikimedia can't be reached, or has been asked too often: then the next one isn't asked for.
+            _noPhotos |= photo is not null && e.Code is null or HttpStatusCode.TooManyRequests;
+            return null; // or it's gone, as shops' pictures are at times
+        }
+        if (PictureFile.KindOf(file) is not ("PNG" or "JPEG") || Cut(file, photo?.Area is null ? PictureWork.CutOrRefuse : PictureWork.Whole) is not { Picture: { } picture } cut)
             return null;
+        if (photo is not null)
+            picture = photo.Within(picture);
         string id = PictureStore.IdOf(address), host = new Uri(address).Host;
         _store.Save(id, picture);
         int good = PictureSearch.Shape(kind, picture.Width, picture.Height) + (cut.Sure ? 2 : 0) + (Math.Max(picture.Width, picture.Height) >= 380 ? 1 : 0);
         string from = string.Join('.', host.Split('.').TakeLast(2)).Replace("neweggimages", "newegg").Replace("bbystatic", "bestbuy").Replace("walmartimages", "walmart");
-        return (new FoundPicture(id, title, from, credit, picture.Width, picture.Height, cut.Sure), good);
+        return (new FoundPicture(id, title, from, photo?.Credit ?? "", picture.Width, picture.Height, cut.Sure), good);
     }
 
     private void DeleteFound()
@@ -293,7 +322,7 @@ internal sealed class PictureFinder : IDisposable
         try
         {
             return _helper is not null ? PictureWork.Read(_helper.Ask(what, file, TimeSpan.FromSeconds(30))) :
-                OrdinaryRights.IsElevated ? null : PictureWork.Do(file, what == PictureWork.CutOrKeep);
+                OrdinaryRights.IsElevated ? null : PictureWork.Read(PictureWork.Do(what, file));
         }
         catch (Exception e) when (e is IOException or TimeoutException)
         {

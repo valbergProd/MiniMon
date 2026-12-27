@@ -51,7 +51,7 @@ internal static class Checks
             using var server = new Server();
             foreach (var (name, check) in new (string, Action)[]
             {
-                ("what's in a PC", Parts), ("this PC", ThisPc), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("cutting out", () => CutOuts(look)),
+                ("what's in a PC", Parts), ("this PC", ThisPc), ("a card's model", Models), ("free photos", FreePhotos), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("cutting out", () => CutOuts(look)),
                 ("the folder", () => Folder(work)), ("a search", () => Search(work, server)), ("in MiniMon", () => InMiniMon(work, server)), ("letting go", () => LettingGo(work)), ("closed off", () => ClosedOff(work, server, administrator)),
             })
             {
@@ -97,15 +97,15 @@ internal static class Checks
 
         // A card that's known by its number down to the model, and another of the same maker.
         var exact = HardwareParts.Of(new("NVIDIA GeForce RTX 4090", 0x10DE, 0x2684, 0x88E61043, false, "12th Gen Intel(R) Core(TM) i7-12700", [new("Patriot", "3200 C16 Series", "DDR4", 2, 32768), new("Corsair", "CMHX8GD3200Z16H4", "DDR4", 2, 8192)], false));
-        Is("desktop", exact[0], PictureKind.GraphicsCard, "ASUS TUF Gaming GeForce RTX 4090 OG OC", "3 fans", "ASUS GeForce RTX 4090 graphics card", "ASUS GeForce RTX 4090", "GeForce RTX 4090 graphics card");
-        Is("desktop", exact[1], PictureKind.Memory, "Corsair Vengeance RGB Pro SL DDR4", "DDR4", "Corsair Vengeance RGB Pro SL DDR4 desktop memory");
+        Is("desktop", exact[0], PictureKind.GraphicsCard, "ASUS TUF Gaming GeForce RTX 4090 OG OC", "3 fans", "ASUS TUF Gaming GeForce RTX 4090 OG", "ASUS GeForce RTX 4090 graphics card", "ASUS GeForce RTX 4090", "GeForce RTX 4090 graphics card");
+        Is("desktop", exact[1], PictureKind.Memory, "Corsair Vengeance RGB Pro SL DDR4", "DDR4", "Corsair Vengeance RGB Pro SL DDR4 desktop memory", "Corsair DDR4 desktop memory");
         Is("desktop", exact[2], PictureKind.Processor, "Intel Core i7-12700", "LGA1700");
         Check("desktop: four modules", exact[1].Count == 4, exact[1].Count);
         Check("desktop: the parts are in their order", exact.Select(p => p.Part).SequenceEqual(Enum.GetValues<PicturePart>()));
 
         var other = HardwareParts.Of(Pc("AMD Radeon RX 7800 XT", 0x1002, 0x475D1DA2, "AMD Ryzen 7 7800X3D 8-Core Processor", [new("G.Skill", "F5-6000J3038F16G", "DDR5", 2, 16384)]));
         Is("desktop with AMD", other[0], PictureKind.GraphicsCard, "Sapphire Radeon RX 7800 XT", "3 fans", "Sapphire Radeon RX 7800 XT graphics card", "Sapphire Radeon RX 7800 XT", "Radeon RX 7800 XT graphics card");
-        Is("desktop with AMD", other[1], PictureKind.Memory, "G.Skill Trident Z5 DDR5", "DDR5", "G.Skill Trident Z5 DDR5 desktop memory");
+        Is("desktop with AMD", other[1], PictureKind.Memory, "G.Skill Trident Z5 DDR5", "DDR5", "G.Skill Trident Z5 DDR5 desktop memory", "G.Skill DDR5 desktop memory");
         Is("desktop with AMD", other[2], PictureKind.Processor, "AMD Ryzen 7 7800X3D", "AM5");
 
         // Its chip maker's own number says nothing about who made the card.
@@ -117,22 +117,47 @@ internal static class Checks
         // Graphics in the processor: it's one picture.
         var built = HardwareParts.Of(Pc("Intel(R) UHD Graphics 770", 0x8086, 0x86941043, "13th Gen Intel(R) Core(TM) i5-13500", [new("Kingston", "KF552C40-16", "DDR5", 2, 16384)]));
         Check("graphics in the processor: both are the processor's", built[0].Key == built[2].Key && built[0].Part == PicturePart.Gpu && built[0].Kind == PictureKind.Processor, built[0]);
-        Is("graphics in the processor", built[1], PictureKind.Memory, "Kingston FURY Beast DDR5", "DDR5", "Kingston FURY Beast DDR5 desktop memory");
+        Is("graphics in the processor", built[1], PictureKind.Memory, "Kingston FURY Beast DDR5", "DDR5", "Kingston FURY Beast DDR5 desktop memory", "Kingston DDR5 desktop memory");
 
         // In a laptop everything's soldered in: there, the picture is the laptop.
         var laptop = HardwareParts.Of(Pc("NVIDIA GeForce RTX 4070 Laptop GPU", 0x10DE, 0x10431043, "AMD Ryzen 9 8945HS w/ Radeon 780M Graphics", [new("Micron", "MT62F2G32D4DS", "LPDDR5", 4)], true, "ASUSTeK COMPUTER INC.", "ROG Zephyrus G14 GA403UI_GA403UI"));
-        Is("laptop", laptop[0], PictureKind.Laptop, "ASUS ROG Zephyrus G14 GA403UI", "laptop", "ASUS ROG Zephyrus G14 GA403UI laptop", "ASUS ROG Zephyrus G14 laptop");
-        Is("laptop", laptop[1], PictureKind.Memory, "Micron MT62F2G32D4DS", "DDR5");
+        Is("laptop", laptop[0], PictureKind.Laptop, "ASUS ROG Zephyrus G14 GA403UI", "laptop", "ASUS ROG Zephyrus G14 GA403UI laptop", "ASUS ROG Zephyrus G14 laptop", "ASUS ROG Zephyrus laptop");
+        Is("laptop", laptop[1], PictureKind.Memory, "Micron MT62F2G32D4DS", HardwarePart.Short);
         Is("laptop", laptop[2], PictureKind.Processor, "AMD Ryzen 9 8945HS", "chip");
+        var nameless = HardwareParts.Of(Pc("NVIDIA GeForce RTX 3060 Laptop GPU", 0x10DE, 0x10251025, "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz", [new("Samsung", "M471A1K43DB1-CWE", "DDR4", 2, 8192)], true, "To Be Filled By O.E.M.", "System Product Name", "Default string"));
+        Is("laptop without a name", nameless[0], PictureKind.Laptop, "GeForce RTX 3060 Laptop", "laptop", "RTX 3060 laptop");
+        Is("laptop without a name", nameless[1], PictureKind.Memory, "Samsung M471A1K43DB1-CWE", HardwarePart.Short, "Samsung DDR4 laptop memory");
+        Is("a module of no brand", HardwareParts.Of(Pc("", 0, 0, "", [new("", "", "DDR4", 2, 8192)]))[1], PictureKind.Memory, "DDR4 memory", "DDR4");
+        foreach (var (part, isExact) in new[] { (exact[0], true), (exact[1], true), (other[0], false), (other[1], false), (unknown[0], false), (built[1], true), (laptop[0], true), (nameless[0], false), (nameless[1], false) })
+            Check($"{part.Name}: {(isExact ? "that's what is searched for" : "it's only something like it that can be searched for")}", part.IsExact == isExact);
+        // Below its picture in Showcase: what's on its box, or what the driver says if nobody knows whose it is, or it isn't a card.
+        foreach (var (card, driver, called) in new[]
+        {
+            (exact[0], "NVIDIA GeForce RTX 4090", "ASUS TUF Gaming GeForce RTX 4090 OG OC"), (other[0], "AMD Radeon RX 7800 XT", "Sapphire Radeon RX 7800 XT"),
+            (unknown[0], "NVIDIA GeForce GTX 1660", "NVIDIA GeForce GTX 1660"), (built[0], "Intel UHD Graphics 770", "Intel UHD Graphics 770"),
+            (laptop[0], "NVIDIA GeForce RTX 4070 Laptop GPU", "NVIDIA GeForce RTX 4070 Laptop GPU"),
+        })
+            Check($"{driver} is called {called}", HardwareParts.CardName(card, driver) == called, HardwareParts.CardName(card, driver));
+
         Check("Lenovo has the name in another place", HardwareParts.LaptopName("LENOVO", "21HD0051MX", "ThinkPad T14s Gen 4") == "Lenovo ThinkPad T14s Gen 4", HardwareParts.LaptopName("LENOVO", "21HD0051MX", "ThinkPad T14s Gen 4"));
         Check("a name nobody filled in is none", HardwareParts.LaptopName("To Be Filled By O.E.M.", "System Product Name", "Default string") == "");
 
         foreach (var (name, socket) in new[]
         {
-            ("Intel Core Ultra 7 265K", "LGA1851"), ("Intel Core Ultra 7 155H", "chip"), ("Intel Core i9-14900KS", "LGA1700"), ("Intel Core i5-11400F", "LGA1200"), ("Intel Core i7-8700", "LGA1151"), ("Intel Core i7-1260P", "chip"),
-            ("Intel Core i7-13700H", "chip"), ("AMD Ryzen 5 5600X", "AM4"), ("AMD Ryzen 9 9950X", "AM5"), ("AMD Ryzen 7 7840U", "chip"), ("AMD Ryzen Threadripper 3970X", "chip"), ("", "chip"),
+            ("Intel Core Ultra 7 265K", "LGA1851"), ("Intel Core Ultra 7 155H", "chip"), ("Intel Core i9-14900KS", "LGA1700"), ("Intel Core i5-11400F", "LGA1200"), ("Intel Core i9-10900K", "LGA1200"), ("Intel Core i7-8700", "LGA1151"), ("Intel Core i9-9900K", "LGA1151"),
+            ("Intel Core i7-4790K", "LGA1155"), ("Intel Core i5 750", "LGA1155"), ("Intel Core 2 Quad Q6600", "LGA1155"), ("Intel Pentium G4560", "LGA1151"), ("Intel Pentium Gold G7400", "LGA1700"), ("Intel Xeon E3-1230 v3", "LGA1155"),
+            ("Intel Xeon E5-2680 v4", "LGA2011"), ("Intel Core i7-3820", "LGA2011"), ("Intel Core i7-5820K", "LGA2011"), ("Intel Core i7-7800X", "LGA2011"), ("Intel Core i9-10980XE", "LGA2011"),
+            ("Intel Core i7-4800MQ", "chip"), ("Intel Core i7-1260P", "chip"), ("Intel Core i7-13700H", "chip"), ("AMD Ryzen 5 5600X", "AM4"), ("AMD Ryzen 9 9950X", "AM5"), ("AMD Ryzen 7 7840U", "chip"),
+            ("AMD Ryzen Threadripper 3970X", "Threadripper"), ("AMD FX-8350", "AM3"), ("AMD Phenom II X4 965", "AM3"), ("AMD Athlon 3000G", "AM3"), ("AMD A10-7850K", "AM3"), ("Snapdragon X Elite", "chip"), ("", "chip"),
         })
             Check($"{name} is for {socket}", HardwareParts.SocketOf(name, laptop: false) == socket, HardwareParts.SocketOf(name, laptop: false));
+        foreach (var (raw, name) in new[]
+        {
+            ("12th Gen Intel(R) Core(TM) i7-12700", "Intel Core i7-12700"), ("Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz", "Intel Core i9-9900K"), ("Intel(R) Core(TM)2 Quad CPU    Q6600  @ 2.40GHz", "Intel Core 2 Quad Q6600"),
+            ("AMD Ryzen 5 2600 Six-Core Processor", "AMD Ryzen 5 2600"), ("AMD Ryzen 7 8700G w/ Radeon 780M Graphics", "AMD Ryzen 7 8700G"), ("AMD Ryzen Threadripper PRO 5975WX 32-Cores", "AMD Ryzen Threadripper PRO 5975WX"),
+            ("AMD FX(tm)-8350 Eight-Core Processor", "AMD FX-8350"), ("AMD A10-7850K Radeon R7, 12 Compute Cores 4C+8G", "AMD A10-7850K"), ("AMD Athlon(tm) X4 860K Quad Core Processor", "AMD Athlon X4 860K"), ("AMD Radeon RX 7800 XT", "AMD Radeon RX 7800 XT"),
+        })
+            Check($"“{raw}” is called {name}", HardwareNames.Clean(raw) == name, HardwareNames.Clean(raw));
         foreach (var (maker, number, brand) in new[] { ("9E02", "", "Corsair"), ("0x04CD000000000000", "", "G.Skill"), ("Unknown", "KF560C36-16", "Kingston"), ("Crucial Technology", "CT16G48C40U5", "Crucial"), ("Samsung", "M471A1K43", "Samsung") })
             Check($"'{maker}' '{number}' is {brand}", HardwareParts.BrandOf(maker, number) == brand, HardwareParts.BrandOf(maker, number));
         Check("what goes into a search has no quotation marks or the like in it", HardwareParts.Safe("Ab\"c' <d>\\ | é ™ 1/2-3 (x)") == "Ab c d 1/2-3 (x)", HardwareParts.Safe("Ab\"c' <d>\\ | é ™ 1/2-3 (x)"));
@@ -146,6 +171,85 @@ internal static class Checks
         Check("three parts", parts.Count == 3 && parts.Select(p => p.Part).SequenceEqual(Enum.GetValues<PicturePart>()));
         Check("they're all called something", parts.All(p => p.Name.Length > 0 && p.Key.Length > 0 && p.Family.Length > 0));
         Check("nothing odd in the words", parts.SelectMany(p => p.Words).All(w => w == HardwareParts.Safe(w)));
+    }
+
+    // ---- Which model a card is ---------------------------------------------------------------
+
+    private static void Models()
+    {
+        foreach (var (key, chip, model) in new[]
+        {
+            ("10DE-A001-B0011043", "GeForce RTX 4070", "ASUS TUF Gaming GeForce RTX 4070 OC"), // the number is another card's as well, with another chip
+            ("10DE-A001-B0021462", "GeForce RTX 4070", "MSI GeForce RTX 4070 Gaming X Trio"), ("10DE-A001-B0041462", "GeForce RTX 4070", "MSI GeForce RTX 4070 Gaming X Slim"),
+            ("10DE-A003-B0041462", "GeForce RTX 4080", "MSI GeForce RTX 4080 Suprim X"), ("10DE-A001-B00519DA", "GeForce RTX 4070", "Zotac Gaming GeForce RTX 4070 Twin Edge OC"),
+            ("1002-A002-B006148C", "Radeon RX 6900 XT", "PowerColor Red Devil Radeon RX 6900 XT Ultimate"), ("1002-A002-B0081DA2", "Radeon RX 6900 XT", "Sapphire Nitro+ Radeon RX 6900 XT"),
+            ("1002-A002-B0071DA2", "Radeon RX 6800", ""), // one of two, and it doesn't say which
+            ("10DE-A001-B0031458", "GeForce RTX 4070", ""), // no more than what's known already
+            ("10DE-A001-B0021043", "GeForce RTX 4070", ""), // that number is MSI's
+            ("10DE-A001-FFFF1043", "GeForce RTX 4070", ""), ("10DE-A001-B0021234", "GeForce RTX 4070", ""), ("card", "GeForce RTX 4070", ""),
+        })
+        {
+            string? found = CardLists.Find(key, chip, address => Encoding.UTF8.GetBytes(address == CardLists.OpenRgb ? Server.OpenRgb : Server.PciIds));
+            Check($"{key} is {(model.Length > 0 ? model : "not in the lists")}", found == model, found);
+        }
+
+        int asked = 0;
+        byte[] Not(string address) { asked++; throw new PictureFetch.Failed("no connection"); }
+        Check("without the lists, it stays open", CardLists.Find("10DE-A001-B0021462", "GeForce RTX 4070", Not) is null && asked == 2, asked);
+        Check("of a maker MiniMon doesn't know, nothing is asked", CardLists.Find("10DE-A001-B0021234", "GeForce RTX 4070", Not) == "" && asked == 2, asked);
+        Check("one of them is enough", CardLists.Find("10DE-A001-B0041462", "GeForce RTX 4070", a => a == CardLists.OpenRgb ? Not(a) : Encoding.UTF8.GetBytes(Server.PciIds)) == "MSI GeForce RTX 4070 Gaming X Slim");
+        Check("one of them isn't enough to say that it's in neither", CardLists.Find("10DE-A001-FFFF1462", "GeForce RTX 4070", a => a == CardLists.OpenRgb ? Not(a) : Encoding.UTF8.GetBytes(Server.PciIds)) is null);
+        foreach (var (what, odd) in new[] { ("nothing", []), ("a web page", "<html>Not here</html>"u8.ToArray()), ("something else", Enumerable.Range(0, 5000).Select(i => (byte)(i * 7)).ToArray()) })
+            Check($"{what} instead of a list", CardLists.Find("10DE-A001-B0021462", "GeForce RTX 4070", _ => odd) == "");
+    }
+
+    // ---- Free photos: of the part itself, or of what looks most like it ------------------------
+
+    private static void FreePhotos()
+    {
+        foreach (var (cpu, laptop, nearest) in new[]
+        {
+            ("12th Gen Intel(R) Core(TM) i7-12700", false, "Intel Core i7-12700K"), ("13th Gen Intel(R) Core(TM) i5-13400F", false, "Intel Core i5-13600K"), ("Intel(R) Core(TM) i7-14700K", false, "Intel Core i9-14900KF"),
+            ("Intel(R) Core(TM) Ultra 7 265K", false, "Intel Core i9-14900KF"), ("Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz", false, "Intel Core i5-11400"), ("Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz", false, "Intel Core i7-8700"),
+            ("Intel(R) Core(TM) i7-4790K CPU @ 4.00GHz", false, "Intel Core i5-4570"), ("Intel(R) Core(TM) i9-10900X CPU @ 3.70GHz", false, "Intel Core i7-5820K"), ("11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz", true, "Intel Core i3-8121U"),
+            ("AMD Ryzen 7 9800X3D 8-Core Processor", false, "AMD Ryzen 9 9950X"), ("AMD Ryzen 7 8700G w/ Radeon 780M Graphics", false, "AMD Ryzen 9 7900X"), ("AMD Ryzen 5 5600 6-Core Processor", false, "AMD Ryzen 5 5600X"),
+            ("AMD Ryzen 7 7840U w/ Radeon 780M Graphics", true, "AMD A10-4600M"), ("AMD Ryzen Threadripper 3970X 32-Core Processor", false, "AMD Ryzen Threadripper 7970X"), ("AMD FX(tm)-8350 Eight-Core Processor", false, "AMD Phenom II X6 1090T"),
+        })
+        {
+            var photos = KnownPhotos.Of(HardwareParts.Of(Pc("", 0, 0, cpu, [], laptop))[2]);
+            Check($"{cpu}: the {nearest} looks most like it", photos.Count is > 0 and <= 3 && photos[0].Title == nearest, string.Join(", ", photos.Select(p => p.Title)));
+        }
+        foreach (string cpu in new[] { "12th Gen Intel(R) Core(TM) i7-12700K", "Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz", "Intel(R) Core(TM) i7-5820K CPU @ 3.30GHz", "AMD Ryzen 7 5800X3D 8-Core Processor", "AMD Ryzen 9 9950X 16-Core Processor" })
+        {
+            var part = HardwareParts.Of(Pc("", 0, 0, cpu, []))[2];
+            Check($"{cpu}: there's one of itself, so no other", KnownPhotos.Of(part) is [var one] && one.Title == part.Name, string.Join(", ", KnownPhotos.Of(part).Select(p => p.Title)));
+        }
+        foreach (var (brand, number, type, laptop, nearest) in new[]
+        {
+            ("G.Skill", "F5-6000J3038F16G", "DDR5", false, "Corsair Vengeance RGB DDR5"), ("G.Skill", "F4-3200C16-8GVKB", "DDR4", false, "Corsair Vengeance RGB DDR5"), ("Kingston", "KVR32N22S8/8", "DDR4", false, "Samsung DDR4 module"),
+            ("SK hynix", "HMCG78AGBUA084N", "DDR5", false, "Micron DDR5 module"), ("", "", "DDR4", false, "Samsung DDR4 module"), ("Crucial", "CT16G48C40S5", "DDR5", true, "Micron module for laptops"),
+        })
+        {
+            var photos = KnownPhotos.Of(HardwareParts.Of(Pc("", 0, 0, "", [new(brand, number, type, 2, 8192)], laptop))[1]);
+            Check($"{brand} {number} {type}: the {nearest} looks most like it", photos[0].Title == nearest, string.Join(", ", photos.Select(p => p.Title)));
+        }
+        foreach (var part in Drawable)
+            Check($"{part.Kind} {part.Family}: there's a photo of its kind", KnownPhotos.Of(part).Count is > 0 and <= 3);
+
+        foreach (var photo in KnownPhotos.Everything)
+        {
+            Check($"{photo.Title}: it's fetched from its address", PictureSearch.Better(photo.Address) == photo.Address && photo.Address.StartsWith("https://thumb.wikimedia.org/wikipedia/commons/thumb/"), photo.Address);
+            Check($"{photo.Title}: where the part is", photo.Area is null || photo.Area is var (left, top, right, bottom) && left >= 0 && top >= 0 && right <= 1000 && bottom <= 1000 && right - left > 300 && bottom - top > 180, photo.Area);
+            Check($"{photo.Title}: whose it is", photo.Author.Length > 2 && photo.License is "CC0" or "Free Art License" || photo.License.StartsWith("CC BY"), photo.Credit);
+        }
+        Check("an address", KnownPhotos.Everything.First(p => p.Title == "AMD Ryzen 5 5600X").Address == "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/AMD_Ryzen_5_5600X.jpg/960px-AMD_Ryzen_5_5600X.jpg");
+        Check("one with other characters in it", KnownPhotos.Everything.First(p => p.File.Contains("1090T")).Address.EndsWith("/d/d9/AMD_Phenom_II_X6_1090T_%28HDT90ZFBK6DGR%29_CPU-top_PNr%C2%B00293.jpg/960px-AMD_Phenom_II_X6_1090T_%28HDT90ZFBK6DGR%29_CPU-top_PNr%C2%B00293.jpg"));
+
+        // Every pixel has its own number, so it can be said where each has gone.
+        var numbered = new Pixels(40, 20, Enumerable.Range(0, 800).ToArray());
+        var turned = new KnownPhoto("", "", "", "", (250, 500, 750, 1000), 1).Within(numbered);
+        Check("the part of a photo, turned to the right", turned is { Width: 10, Height: 20 } && turned.Data[0] == 19 * 40 + 10 && turned.Data[9] == 10 * 40 + 10 && turned.Data[^1] == 10 * 40 + 29, $"{turned.Width} x {turned.Height}, {turned.Data[0]}, {turned.Data[9]}, {turned.Data[^1]}");
+        Check("all the way round", numbered.Turned(4).Data.SequenceEqual(numbered.Data) && numbered.Turned(1).Turned(3).Data.SequenceEqual(numbered.Data));
     }
 
     // ---- What the database answers -----------------------------------------------------------
@@ -168,8 +272,25 @@ internal static class Checks
             .. Taken(PictureKind.GraphicsCard, "Sparkle Arc B580", "Sparkle Arc B580", "SPARKLE Intel Arc B580 Titan", "SPARKLE Intel Arc A750")], "SAPPHIRE Pulse AMD Radeon RX 7800 XT", "SPARKLE Intel Arc B580 Titan");
         Are("memory: for a desktop, and the same generation", Taken(PictureKind.Memory, "Corsair Vengeance LPX DDR4", "Corsair Vengeance LPX DDR4 desktop memory",
             "Corsair Vengeance LPX DDR5 32GB", "CORSAIR Vengeance SO-DIMM DDR4 16GB", "CORSAIR Vengeance LPX DDR4 16GB (2x8GB)", "Kingston FURY DDR4 16GB"), "CORSAIR Vengeance LPX DDR4 16GB (2x8GB)");
+        Are("memory: for a laptop", Taken(PictureKind.Memory, "Crucial CT16G48C40S5", "Crucial DDR5 laptop memory",
+            "Crucial 16GB DDR5 Desktop Memory", "Crucial DDR5 16GB UDIMM", "Crucial RAM 16GB DDR5 4800MHz SODIMM", "Crucial 32GB DDR5 Laptop Memory", "HP Laptop 15 with Intel Core i5-1335U, Crucial 16GB DDR5"), "Crucial RAM 16GB DDR5 4800MHz SODIMM", "Crucial 32GB DDR5 Laptop Memory");
         Are("laptops: with every word", Taken(PictureKind.Laptop, "ASUS ROG Zephyrus G14", "ASUS ROG Zephyrus G14 laptop",
             "ASUS ROG Strix G16 Gaming Laptop", "ASUS ROG Zephyrus G14 bundle with mouse and backpack", "ASUS ROG Zephyrus G14 14\" OLED"), "ASUS ROG Zephyrus G14 14\" OLED", "ASUS ROG Zephyrus G14 bundle with mouse and backpack");
+
+        // What's found is the product itself, or only one that fits as well.
+        HardwarePart Card(string model) => HardwareParts.Known(new(default, PictureKind.GraphicsCard, "", "", ["its chip"], "3 fans", IsExact: false), model);
+        HardwarePart Module(string words) => new(default, PictureKind.Memory, "", "", [words], "DDR4");
+        foreach (var (part, isSame, title) in new[]
+        {
+            (Card("ASUS TUF Gaming GeForce RTX 4090 OG OC"), true, "ASUS - TUF Gaming NVIDIA GeForce RTX 4090 Overclock OG Edition 24GB Graphics Card - Black"), (Card("ASUS TUF Gaming GeForce RTX 4090 OG OC"), true, tuf),
+            (Card("ASUS TUF Gaming GeForce RTX 4090 OG OC"), false, "ASUS - TUF Gaming NVIDIA GeForce RTX 4090 Overclock 24GB Graphics Card - Black"), (Card("ASUS TUF Gaming GeForce RTX 4090 OG OC"), false, strix),
+            (Card("Gigabyte GeForce RTX 3070 Gaming OC"), true, "GIGABYTE RTX3070 GAMING OC 8G"), (Card("Gigabyte GeForce RTX 3070 Gaming OC"), false, "GIGABYTE GeForce RTX 3070 EAGLE OC 8GB Gaming Graphics Card"),
+            (Card("ASUS ROG Strix GeForce RTX 4090 OC"), false, white), (Card("Sapphire Nitro+ Radeon RX 6900 XT"), true, "SAPPHIRE NITRO+ AMD RX 6900XT 16GB"), (Card("Sapphire Nitro+ Radeon RX 6900 XT"), false, "SAPPHIRE Pulse Radeon RX 6900 XT"),
+            (Module("Corsair Vengeance RGB Pro SL DDR4 desktop memory"), true, "CRSR VENGEANCE RGB PRO SL 32GB (2x16GB) DDR4-3200"), (Module("Corsair Vengeance RGB Pro SL DDR4 desktop memory"), false, "CORSAIR Vengeance LPX 16GB DDR4"),
+            (Module("G.Skill Trident Z RGB DDR4 desktop memory"), true, "GSKILL Trident Z RGB Series 16GB DDR4 3600"),
+        })
+            Check($"{part.Words[0]}: \"{title}\" is {(isSame ? "that" : "only like it")}", PictureSearch.IsSame(title, part, isFirst: false) == isSame);
+        Check("a part number is found whole or not at all", PictureSearch.IsSame("Corsair memory", Module("Corsair CMK32GX4M2B3200C16"), isFirst: true) && !PictureSearch.IsSame("Corsair memory", Module("Corsair CMK32GX4M2B3200C16"), isFirst: false));
 
         var read = PictureSearch.Read(Server.Answer([(tuf, ["http://c1.neweggimages.com/1.jpg", "https://i5.walmartimages.com/2.jpg?odnHeight=180", "ftp://a.com/3.jpg", "https://a.com/4.jpg"])], 5, 12), PictureKind.GraphicsCard, "ASUS RTX 4090", "ASUS RTX 4090");
         Check("the next page", read.Next == 5, read.Next);
@@ -232,7 +353,8 @@ internal static class Checks
     [
         .. new[] { "1 fan", "2 fans", "3 fans" }.Select(f => new HardwarePart(PicturePart.Gpu, PictureKind.GraphicsCard, "", "Card", [], f)), new(PicturePart.Gpu, PictureKind.Laptop, "", "Laptop", [], "laptop"),
         .. from type in new[] { "DDR4", "DDR5" } from count in new[] { 1, 2, 4, 8 } select new HardwarePart(PicturePart.Ram, PictureKind.Memory, "", "Memory", [], type, count),
-        .. new[] { "LGA1700", "LGA1200", "LGA1151", "LGA1851", "AM4", "AM5", "chip" }.Select(f => new HardwarePart(PicturePart.Cpu, PictureKind.Processor, "", "Intel Core i7-12700", [], f)),
+        .. new[] { "LGA1700", "LGA1200", "LGA1151", "LGA1155", "LGA2011", "LGA1851", "AM3", "AM4", "AM5", "Threadripper", "chip" }.Select(f => new HardwarePart(PicturePart.Cpu, PictureKind.Processor, "", "Intel Core i7-12700", [], f)),
+        .. new[] { 1, 2 }.Select(count => new HardwarePart(PicturePart.Ram, PictureKind.Memory, "", "Memory", [], HardwarePart.Short, count)),
     ];
 
     private static void DrawAll()
@@ -352,6 +474,7 @@ internal static class Checks
         Check("it was easy", white.What == "cut" && white.Sure, white);
         Check("a room isn't a background that can be taken away", PictureWork.Do(Shop("room"), keep: false).Picture is null);
         Check("but the user's own picture is kept with it", PictureWork.Do(Shop("room"), keep: true) is { Picture: not null, What: "kept" });
+        Check("a photo of which MiniMon knows what's where is only opened", PictureWork.Read(PictureWork.Do(PictureWork.Whole, Shop("white"))) is { What: "kept", Picture: { Width: 640, Height: 480 } });
         foreach (var (what, file) in new[] { ("text", Encoding.ASCII.GetBytes("This is no picture, whatever its name says.")), ("half a picture", Shop("white")[..200]), ("nothing", []), ("a WebP", Encoding.ASCII.GetBytes("RIFF....WEBPVP8 ")) })
         {
             bool refused = false;
@@ -372,9 +495,10 @@ internal static class Checks
         string id = PictureStore.IdOf("https://a.com/1.jpg"), unused = PictureStore.IdOf("https://a.com/2.jpg");
         store.Save(id, picture);
         store.Save(unused, picture);
-        store.Write(new Dictionary<string, FoundPart> { ["10DE-1"] = new("some words", 5, "", [new FoundPicture(id, "A “card”\n\u202Eodd", "a.com", "", picture.Width, picture.Height, true)]) });
+        store.Write(new Dictionary<string, FoundPart> { ["10DE-1"] = new("some words", 5, "", [new FoundPicture(id, "A “card”\n\u202Eodd", "a.com", "", picture.Width, picture.Height, true)], "MSI GeForce RTX 4070 Gaming X") });
         var read = store.Read()["10DE-1"];
         Check("it's read as it was written, without odd characters", read is { Words: "some words", Next: 5 } && read.Pictures.Single() is { Title: "A “card” odd", Sure: true } one && one.Id == id, read.Pictures[0]);
+        Check("and what the card is called", read.Model == "MSI GeForce RTX 4070 Gaming X", read.Model);
         Check("the picture, too", store.Load(id) is { } same && same.Width == picture.Width && same.Data.SequenceEqual(picture.Data));
         Check("one that belongs to nothing is deleted", store.Load(unused) is null);
         store.Say("10DE-1", "Searching");
@@ -401,9 +525,9 @@ internal static class Checks
     private static void Search(string work, Server server)
     {
         var store = new PictureStore(Path.Combine(work, "search"));
-        FoundPart Find(string words, string what = "find", string name = "ASUS TUF GeForce RTX 4090", string key = "card", PictureKind kind = PictureKind.GraphicsCard, string family = "3 fans")
+        FoundPart Find(string words, string what = "find", string name = "ASUS TUF GeForce RTX 4090", string key = "card", PictureKind kind = PictureKind.GraphicsCard, string family = "3 fans", string chip = "")
         {
-            int code = PictureFinder.Run([store.Folder, "", what, key, kind.ToString(), name, family, words]);
+            int code = PictureFinder.Run([store.Folder, "", what, key, kind.ToString(), name, family, chip, words]);
             Check($"“{words}”: it ends well", code == (_helperStarts || name.Length == 0 ? 0 : 4), code);
             Check($"“{words}”: it says that it's done", store.Status().Key == "");
             return store.Read()[key];
@@ -430,14 +554,34 @@ internal static class Checks
         Check("one that isn't there", Open(own + "x") is { Pictures.Count: 4, Problem.Length: > 0 });
 
         Check("another search: the best, and the user's own", Find("ASUS GeForce RTX 4090").Pictures.Select(p => p.From).SequenceEqual(["newegg.com", "newegg.com", PictureFinder.Own]));
-        Check("words that find nothing", Find("nothing of the kind") is { Problem.Length: > 0, Pictures: [{ From: PictureFinder.Own }], Words: "nothing of the kind" });
+        Check("words that find nothing: a free photo of what comes closest, and the user's own", Find("nothing of the kind") is
+            { Problem: "", Pictures: [{ From: "wikimedia.org", Title: "Gigabyte GeForce RTX 4070 Aero OC", Credit: "Jacek Halicki, CC BY-SA 4.0, Wikimedia Commons" }, { From: PictureFinder.Own }], Words: "nothing of the kind" }, store.Read()["card"]);
+        Check("nothing at all", Find("nothing of the kind", family: "1 fan") is { Problem.Length: > 0, Pictures: [{ From: PictureFinder.Own }], Words: "nothing of the kind" }, store.Read()["card"]);
         Check("the wider words, when the first find nothing", Find("nothing of the kind|ASUS GeForce RTX 4090") is { Problem: "", Pictures.Count: 3, Words: "ASUS GeForce RTX 4090" });
         foreach (string trouble in new[] { "used up", "out of order", "nonsense" })
             Check($"“{trouble}”: what was there before stays", Find(trouble) is { Problem.Length: > 0, Pictures.Count: 3 }, store.Read()["card"]);
         foreach (string trouble in new[] { "used up", "out of order", "nonsense" })
-            Check($"“{trouble}”: there's a problem, and the next start tries it again", Find(trouble, key: trouble) is { Problem.Length: > 0, Pictures.Count: 0 } f && f.Words == (trouble == "nonsense" ? trouble : ""), store.Read()[trouble]);
-        Check("no pictures that can be used", Find("ASUS GeForce RTX 4090 in a room", key: "room") is { Problem.Length: > 0, Pictures.Count: 0 });
+            Check($"“{trouble}”: there's a problem, a free photo meanwhile, and the next start tries it again", Find(trouble, key: trouble) is { Problem.Length: > 0, Pictures: [{ From: "wikimedia.org" }] } f && f.Words == (trouble == "nonsense" ? trouble : ""), store.Read()[trouble]);
+        Check("when it works again, what it finds takes the free photo's place", Find("ASUS GeForce RTX 4090", key: "used up") is { Problem: "", Pictures: [{ From: "newegg.com" }, { From: "newegg.com" }] }, store.Read()["used up"]);
+        Check("no pictures that can be used", Find("ASUS GeForce RTX 4090 in a room", key: "room", family: "1 fan") is { Problem.Length: > 0, Pictures.Count: 0 });
+
+        // A card whose model isn't known: that's looked up first, and then it's what is searched for.
+        const string card = "10DE-A000-B0001043", chip = "GeForce RTX 4090", asus = "ASUS GeForce RTX 4090", model = "ASUS TUF Gaming GeForce RTX 4090 OC";
+        server.HasLists = false;
+        Check("without the lists it's searched for by its chip", Find($"{asus} graphics card", name: asus, key: card, chip: chip) is { Model: null, Pictures.Count: 2 } f1 && f1.Words == $"{asus} graphics card", store.Read()[card]);
+        server.HasLists = true;
+        Check("the next time it's looked up, and searched for by its name", Find($"{asus} graphics card", name: asus, key: card, chip: chip) is { Pictures.Count: 2 } f2 && f2.Model == model && f2.Words == model[..^3], store.Read()[card]);
+        int lists = server.Lists;
+        Check("it isn't looked up again", Find($"{asus} graphics card", name: asus, key: card, chip: chip).Model == model && server.Lists == lists, server.Lists - lists);
+        Check("the user's own words are what's searched for", Find("my ASUS GeForce RTX 4090", name: "my ASUS GeForce RTX 4090", key: card, chip: chip) is { Words: "my ASUS GeForce RTX 4090" } f3 && f3.Model == model, store.Read()[card]);
+        Check("one that no list knows", Find($"{asus} graphics card", name: asus, key: "10DE-A000-FFFF1043", chip: chip) is { Model: "", Pictures.Count: 2 } && server.Lists == lists + 2, server.Lists - lists);
         Check("a photo that MiniMon knows", Find("", name: "AMD Ryzen 5 5600X", key: "cpu", kind: PictureKind.Processor, family: "AM4") is { Problem: "", Pictures: [{ From: "wikimedia.org", Credit: "Phiarc, CC BY-SA 4.0, Wikimedia Commons" }] });
+        Check("and those that look most like it", Find("", name: "AMD Ryzen 5 5500", key: "cpu", kind: PictureKind.Processor, family: "AM4").Pictures.Select(p => p.Title).SequenceEqual(["AMD Ryzen 5 5600X", "AMD Ryzen 7 5700X", "AMD Ryzen 7 5800X3D"]), string.Join(", ", store.Read()["cpu"].Pictures.Select(p => p.Title)));
+        server.IsBusy = true;
+        int before = server.Asked.Count;
+        Check("Wikimedia has been asked too often: what was there before stays, and it isn't asked for the next one", Find("", name: "AMD Ryzen 5 5500", key: "cpu", kind: PictureKind.Processor, family: "AM4") is { Problem.Length: > 0, Pictures.Count: 3 }
+            && server.Asked.Count == before + 1, $"{server.Asked.Count - before} asked, {store.Read()["cpu"]}");
+        server.IsBusy = false;
         Check("only ever by https, and where it may", server.Asked.All(a => !a.Contains("http://") && !a.Contains("evil")), string.Join("; ", server.Asked));
 
         PictureFinder.Run([store.Folder, "", "delete"]);
@@ -466,13 +610,24 @@ internal static class Checks
         Check("off from the start: all are drawn, and nothing is asked", !pictures.On && Drawn(card, memory, processor) && !pictures.IsSearching && !pictures.HasFound);
         pictures.FindNew();
         Check("off is off", !pictures.IsSearching);
+        foreach (float scale in new[] { 1, 1.25f, 1.5f, 1.75f, 2, 2.25f, 2.5f, 3 })
+        {
+            using var window = new PicturesForm(pictures, (_, _, _) => { }, () => false, () => { }, scale);
+            var cut = window.Controls.OfType<Label>().Where(l => l.Text.Length > 0 &&
+                TextRenderer.MeasureText(l.Text, l.Font, new Size(l.Width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix).Height > l.Height).Select(l => l.Text);
+            Check($"at {scale * 100} %, there's room for the window's text", !cut.Any(), string.Join(" | ", cut));
+            if (scale == 1.5f) // many laptops: less the taskbar and the window's title
+                Check("it fits a screen with 1080 lines", window.ClientSize.Height <= 1080 - 72 - 47, window.ClientSize.Height);
+        }
         Forget();
         pictures.On = true;
         Done("turned on");
-        Check("the card and the processor have a photo, the memory is drawn", PictureStore.IsId(Of(PicturePart.Gpu)) && PictureStore.IsId(Of(PicturePart.Cpu)) && Drawn(memory), $"{Of(PicturePart.Gpu)}, {Of(PicturePart.Ram)}, {Of(PicturePart.Cpu)}");
+        Check("all have a photo", PictureStore.IsId(Of(PicturePart.Gpu)) && PictureStore.IsId(Of(PicturePart.Cpu)) && PictureStore.IsId(Of(PicturePart.Ram)), $"{Of(PicturePart.Gpu)}, {Of(PicturePart.Ram)}, {Of(PicturePart.Cpu)}");
         string best = Of(PicturePart.Gpu);
         var choices = pictures.ChoicesOf(card);
         Check("it's the best one", choices.Count == 2 && choices[0].Id == best, choices.Count);
+        Check("only the memory's is of something that looks like it", !pictures.IsAlike(card, choices[0]) && !pictures.IsAlike(processor, pictures.ChoicesOf(processor)[0]) && pictures.IsAlike(memory, pictures.ChoicesOf(memory)[0]));
+        Check("of a card that isn't known down to the model, too", pictures.IsAlike(card with { IsExact = false }, choices[0]) && pictures.IsAlike(card with { Words = ["ASUS ROG Strix GeForce RTX 4090", .. card.Words] }, choices[0]));
 
         pictures.Choose(card, choices[1].Id);
         Check("the user's choice", Of(PicturePart.Gpu) == choices[1].Id && AppSettings.Load().PictureChoices[card.Key].Id == choices[1].Id);
@@ -511,8 +666,8 @@ internal static class Checks
 
         pictures.Search(card, "nothing \"of\" the kind");
         Done("other words");
-        Check("the user's words, without what doesn't belong in a search", pictures.WordsOf(card) == "nothing of the kind" && server.Asked.Last() == "search nothing of the kind", server.Asked.Last());
-        Check("only the user's own is left to choose", pictures.ChoicesOf(card) is [{ From: PictureFinder.Own }] && pictures.FoundOf(card)!.Problem.Length > 0);
+        Check("the user's words, without what doesn't belong in a search", pictures.WordsOf(card) == "nothing of the kind" && server.Asked[0] == "search nothing of the kind", server.Asked[0]);
+        Check("there's a free photo and the user's own to choose from", pictures.ChoicesOf(card) is [{ From: "wikimedia.org" } free, { From: PictureFinder.Own }] && pictures.IsAlike(card, free) && !pictures.IsAlike(card, pictures.ChoicesOf(card)[1]));
 
         pictures.Delete();
         Done("deleted");
@@ -633,6 +788,7 @@ internal static class Checks
         var there = PictureWork.Read(helper.Ask(PictureWork.CutOrRefuse, Shop("white"), TimeSpan.FromSeconds(20)));
         var here = PictureWork.Do(Shop("white"), keep: false);
         Check("it cuts out as well as here", there is { What: "cut", Sure: true, Picture: { } p } && p.Data.SequenceEqual(here.Picture!.Data), there);
+        Check("and opens a photo as it is", PictureWork.Read(helper.Ask(PictureWork.Whole, Shop("white"), TimeSpan.FromSeconds(20))) is { What: "kept", Picture: { Width: 640, Height: 480 } });
         Check("a file that's no picture doesn't end it", helper.Ask(PictureWork.CutOrKeep, "no picture"u8.ToArray(), TimeSpan.FromSeconds(20)) is { Picture: null } && helper.Ask(PictureWork.Ready, default, TimeSpan.FromSeconds(20)).Text == "ready");
     }
 }

@@ -20,7 +20,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     private readonly AppSettings _settings;
     private readonly PictureStore _store = new(Folder);
     private readonly System.Windows.Forms.Timer _follow = new() { Interval = 300 };
-    private List<HardwarePart>? _parts;
+    private List<HardwarePart>? _parts, _named;
     private Dictionary<string, FoundPart>? _found;
     private ShownPicture[]? _shown;
 
@@ -55,8 +55,9 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
 
     // ---- What there is -----------------------------------------------------------------------
 
-    /// <summary>This PC's graphics card, memory and processor.</summary>
-    public IReadOnlyList<HardwarePart> Parts => _parts ??= HardwareParts.Read(_settings.GpuName);
+    /// <summary>This PC's graphics card, memory and processor. The card's model may have been looked up meanwhile.</summary>
+    public IReadOnlyList<HardwarePart> Parts => _named ??= (_parts ??= HardwareParts.Read(_settings.GpuName))
+        .Select(p => p.Chip.Length > 0 && FoundOf(p)?.Model is { Length: > 0 } model ? HardwareParts.Known(p, model) : p).ToList();
 
     public HardwarePart this[PicturePart part] => Parts.First(p => p.Part == part);
 
@@ -77,6 +78,10 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     /// <summary>The pictures the user can choose from: with the search off, just their own.</summary>
     public IReadOnlyList<FoundPicture> ChoicesOf(HardwarePart part) =>
         FoundOf(part)?.Pictures.Where(p => _settings.PicturesOn || p.From == PictureFinder.Own).ToList() ?? [];
+
+    /// <summary>Whether a picture only looks like the product, as far as MiniMon can tell: it's a photo of another, or the shop's title doesn't have all of its name.</summary>
+    public bool IsAlike(HardwarePart part, FoundPicture picture) => picture.From != PictureFinder.Own && (picture.Credit.Length > 0 ? picture.Title != part.Name :
+        ChoiceOf(part).Words.Length == 0 && !(part.IsExact && PictureSearch.IsSame(picture.Title, part, isFirst: FoundOf(part)?.Words == part.Words.FirstOrDefault())));
 
     public PictureChoice ChoiceOf(HardwarePart part) => _settings.PictureChoices.GetValueOrDefault(part.Key, new PictureChoice("", ""));
 
@@ -106,7 +111,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     /// <param name="size">In percent.</param>
     public PictureSet Shown(int size) => new(ShownOf(PicturePart.Gpu), ShownOf(PicturePart.Ram), ShownOf(PicturePart.Cpu), size);
 
-    private void Forget() => (_shown, _found) = (null, null);
+    private void Forget() => (_shown, _found, _named) = (null, null, null);
 
     // ---- What the user wants -----------------------------------------------------------------
 
@@ -159,9 +164,6 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Whether MiniMon knows by itself what to look for on the internet.</summary>
-    public static bool Knows(HardwarePart part) => part.Words.Length > 0 || KnownPhotos.Of(part.Family) is not null;
-
     /// <summary>Whether a search for it was gone through to the end, and for the user's words if they have any.</summary>
     private bool WasSearched(HardwarePart part) => FoundOf(part) is { } found &&
         (ChoiceOf(part).Words is { Length: > 0 } own ? found.Words == own : part.Words.Length > 0 ? found.Words.Length > 0 : found.Pictures.Any(p => p.From != PictureFinder.Own));
@@ -172,7 +174,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         _findAfter = IsSearching; // one at a time: then that's next
         if (!_settings.PicturesOn || IsSearching)
             return;
-        var fresh = Parts.Where(p => (Knows(p) || WordsOf(p).Length > 0) && !WasSearched(p)).DistinctBy(p => p.Key).ToList();
+        var fresh = Parts.Where(p => !WasSearched(p)).DistinctBy(p => p.Key).ToList();
         if (fresh.Count > 0)
             Start(fresh[0].Key, PictureFinder.Find(_store, _search ??= new Leash(), fresh.Select(Asked)));
     }
@@ -196,7 +198,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     }
 
     /// <summary>Whether there's anything from the internet on this PC.</summary>
-    public bool HasFound => Found.Values.Any(f => f.Words.Length > 0 || f.Pictures.Any(p => p.From != PictureFinder.Own));
+    public bool HasFound => Found.Values.Any(f => f.Words.Length > 0 || f.Model is not null || f.Pictures.Any(p => p.From != PictureFinder.Own));
 
     /// <summary>Deletes everything from the internet, and gets no more of it. The user's own pictures stay.</summary>
     public void Delete()

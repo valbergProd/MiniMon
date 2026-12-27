@@ -6,7 +6,8 @@ namespace MiniMon;
 /// </summary>
 internal static class PictureWork
 {
-    public const byte Ready = 0, CutOrRefuse = 1, CutOrKeep = 2;
+    /// <summary>What it's asked for. <see cref="Whole"/>: just opened, for a photo of which MiniMon knows what's where.</summary>
+    public const byte Ready = 0, CutOrRefuse = 1, CutOrKeep = 2, Whole = 3;
 
     /// <summary>The longer side of what's kept, in pixels: enough for a picture five times as large as the showcase's.</summary>
     public const int MostSide = 1000;
@@ -15,11 +16,13 @@ internal static class PictureWork
     /// <param name="Sure">Whether the edge was easy to see all around.</param>
     public sealed record Cut(Pixels? Picture, string What, bool Sure);
 
-    /// <summary>The helper's side.</summary>
+    /// <summary>The work, as it's asked of the helper.</summary>
     public static PictureHelper.Answer Do(byte what, byte[] file)
     {
         if (what == Ready)
             return new(null, "ready");
+        if (what == Whole)
+            return new(PictureFile.Read(file).Within(MostSide), "kept 1");
         var cut = Do(file, what == CutOrKeep);
         return new(cut.Picture, $"{cut.What} {(cut.Sure ? 1 : 0)}");
     }

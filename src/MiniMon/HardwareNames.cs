@@ -31,8 +31,8 @@ internal static class HardwareNames
     internal static string Clean(string name)
     {
         name = Regex.Replace(name, @"\((R|TM|C)\)|[®™]", " ", RegexOptions.IgnoreCase);
-        name = Regex.Replace(name, @"@.*$|\b\d+th Gen\b|\b\d+-Core\b|\bProcessor\b|\bCPU\b|\b(with |w/)\s*Radeon.*$", " ", RegexOptions.IgnoreCase);
-        return Tidy(name);
+        name = Regex.Replace(name, @"@.*$|\b\d+th Gen\b|\b(\d+|Dual|Triple|Quad|Six|Eight)[- ]Cores?\b|\bProcessor\b|\b[CA]PU\b|\b(with |w/|(?<=\bA\d+-\d+\w* ))\s*Radeon.*$", " ", RegexOptions.IgnoreCase);
+        return Regex.Replace(Tidy(name), @"\bFX (?=-\d)", "FX"); // "AMD FX(tm)-8350"
     }
 
     private static string ShortGpu(string name)

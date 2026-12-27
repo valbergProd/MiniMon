@@ -14,12 +14,13 @@ internal sealed partial class MainForm
 
     private bool HasPictures => HasPicture(GridItem.GpuPicture) || HasPicture(GridItem.RamPicture) || HasPicture(GridItem.CpuPicture);
 
-    /// <summary>Another picture, maybe of another shape: then the window has to fit it.</summary>
+    /// <summary>Another picture, maybe of another shape, or the card's name: then the window has to fit it.</summary>
     private void PicturesChanged()
     {
         if (_closing || _readout is null)
             return;
-        if (_readout.Contents.Pictures != ReadoutContents.Pictures)
+        var now = ReadoutContents;
+        if (_readout.Contents.Pictures != now.Pictures || _readout.Contents.Names != now.Names)
             FitToReadout();
         Invalidate();
         RefreshModules();

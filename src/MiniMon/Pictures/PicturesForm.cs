@@ -5,12 +5,15 @@ namespace MiniMon;
 /// <summary>Settings → Hardware pictures: whether MiniMon gets pictures of this PC's hardware from the internet, and which of those that were found is shown.</summary>
 internal sealed class PicturesForm : DarkForm
 {
-    private const int Wide = 760, RowHeight = 152, FirstRow = 122;
+    private const int Wide = 760, RowHeight = 152, FirstRow = 138;
 
     private static readonly Color Amber = Color.FromArgb(0xFF, 0xB6, 0x48);
 
     /// <summary>One product, with what belongs to it in the window.</summary>
-    private sealed record Row(HardwarePart Part, Control Preview, TextBox Words, Button Search, Strip Strip, Label Said);
+    private sealed record Row(Label Name, Control Preview, TextBox Words, Button Search, Strip Strip, Label Said)
+    {
+        public required HardwarePart Part { get; set; }
+    }
 
     private readonly HardwarePictures _pictures;
     private readonly Func<bool> _areShown;
@@ -40,9 +43,10 @@ internal sealed class PicturesForm : DarkForm
                 _pictures.On = _on.Checked;
         };
         // What it does has to be said before it does it: it's off until the user turns it on.
-        Say("When it's on, MiniMon sends the search words below to the product database upcitemdb.com, and gets the pictures from the shops it finds " +
-            "there and from Wikimedia Commons. It makes their background transparent and sizes them to fit. Like any website, those see your internet address, " +
-            "but nothing else about you or your PC is sent. The pictures stay on this PC. When it's off, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 66, dim: true);
+        Say("When it's on, MiniMon looks up your graphics card's model in two lists on GitHub (OpenRGB's and the PCI ID Project's), sends the search words below " +
+            "to the product database upcitemdb.com, and gets pictures from the shops it finds there and from Wikimedia Commons. If there's none of your exact model, " +
+            "it takes the closest. It makes their background transparent. Like any website, those see your internet address, but nothing else about you or your PC " +
+            "is sent. The pictures stay on this PC. When it's off, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
 
         int y = FirstRow;
         foreach (var part in pictures.Parts.DistinctBy(p => p.Key))
@@ -53,12 +57,12 @@ internal sealed class PicturesForm : DarkForm
             string kind = both ? "Processor with graphics" : part.Kind switch { PictureKind.GraphicsCard => "Graphics card", PictureKind.Memory => "Memory", PictureKind.Laptop => "Laptop", _ => "Processor" };
             int wide = (int)Math.Ceiling(TextRenderer.MeasureText(kind, Font).Width / scale) + 6; // the name right behind it
             Say(kind, 198, y - 2, wide, 22, dim: true);
-            Say(part.Name, 198 + wide, y - 2, Wide - 214 - wide, 22).Font = _bold;
+            var name = Say(part.Name, 198 + wide, y - 2, Wide - 214 - wide, 22);
+            name.Font = _bold;
 
             Say("Search words", 198, y + 24, 90, 24, dim: true);
             var words = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 80, AccessibleName = $"Search words for the {kind.ToLowerInvariant()}" }, 288, y + 25, 372, 24);
-            // Seen when it's empty: what a search is for then.
-            words.PlaceholderText = part.Words.FirstOrDefault() ?? (HardwarePictures.Knows(part) ? "Gets a free photo of its kind, or type what to search for" : "Type what it's called to search for it");
+            words.PlaceholderText = Hint(part);
             Row row = null!;
             var search = Press("Search", 668, y + 23, 76, () => Search(row));
             words.KeyDown += (_, e) =>
@@ -73,7 +77,7 @@ internal sealed class PicturesForm : DarkForm
             strip.Picked += id => Picked(row, id);
             var said = Say("", 198, y + 116, Wide - 214, 20, dim: true);
             said.AutoEllipsis = true;
-            _rows.Add(row = new Row(part, preview, words, search, strip, said));
+            _rows.Add(row = new Row(name, preview, words, search, strip, said) { Part = part });
             words.Text = pictures.WordsOf(part);
             y += RowHeight;
         }
@@ -96,7 +100,10 @@ internal sealed class PicturesForm : DarkForm
         _now.Start();
     }
 
-    private bool CanSearch(Row row) => _pictures.On && !_pictures.IsSearching && HardwareParts.Safe(row.Words.Text).Length is var letters && (letters > 2 || letters == 0 && HardwarePictures.Knows(row.Part));
+    /// <summary>What a search is for while no words are typed.</summary>
+    private static string Hint(HardwarePart part) => part.Words.FirstOrDefault("Gets a free photo of its kind, or type what to search for");
+
+    private bool CanSearch(Row row) => _pictures.On && !_pictures.IsSearching && HardwareParts.Safe(row.Words.Text).Length is var letters && letters is 0 or > 2;
 
     private void Search(Row row)
     {
@@ -137,6 +144,14 @@ internal sealed class PicturesForm : DarkForm
         _on.Checked = _pictures.On;
         foreach (var row in _rows)
         {
+            // Its model may have been looked up since.
+            if (_pictures.Parts.FirstOrDefault(p => p.Key == row.Part.Key) is { } now && now.Name != row.Part.Name)
+            {
+                if (row.Words.Text == row.Part.Words.FirstOrDefault(""))
+                    row.Words.Text = _pictures.WordsOf(now);
+                row.Words.PlaceholderText = Hint(now);
+                (row.Part, row.Name.Text) = (now, now.Name);
+            }
             var (part, choices, found) = (row.Part, _pictures.ChoicesOf(row.Part), _pictures.FoundOf(row.Part));
             string shown = _pictures.ShownOf(part.Part).Id;
             var tiles = choices.Select(p => new Strip.Tile(p.Id, p.Id, "", $"{p.Title}\n{Origin(p)}")).ToList();
@@ -155,7 +170,7 @@ internal sealed class PicturesForm : DarkForm
             var (doing, problem) = (_pictures.Doing, _pictures.On || found?.Pictures.Count > 0 ? found?.Problem ?? "" : "");
             row.Said.ForeColor = doing.Key != part.Key && problem.Length > 0 ? Amber : Text2;
             row.Said.Text = doing.Key == part.Key ? doing.Doing + "…" : problem.Length > 0 ? problem
-                : choices.FirstOrDefault(p => p.Id == shown) is { } picture ? $"{picture.Title} ({Origin(picture)})" : "Drawn by MiniMon";
+                : choices.FirstOrDefault(p => p.Id == shown) is { } picture ? $"{(_pictures.IsAlike(part, picture) ? "Similar: " : "")}{picture.Title} ({Origin(picture)})" : "Drawn by MiniMon";
             row.Preview.Invalidate();
         }
         _problem.Text = _pictures.Problem;
@@ -164,7 +179,7 @@ internal sealed class PicturesForm : DarkForm
         _filling = false;
     }
 
-    private static string Origin(FoundPicture p) => p.From == PictureFinder.Own ? "your own picture" : p.Credit.Length > 0 ? $"{p.From}, {p.Credit}" : p.From;
+    private static string Origin(FoundPicture p) => p.From == PictureFinder.Own ? "your own picture" : p.Credit.Length > 0 ? p.Credit : p.From;
 
     protected override void Dispose(bool disposing)
     {

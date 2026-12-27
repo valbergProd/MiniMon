@@ -1104,8 +1104,13 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private string? NameOf(LookColor label)
     {
         var name = _settings.Look.NameOf(label);
-        return !name.Hardware ? null : name.Own.Length > 0 ? name.Own : HardwareNames.Of(label, _settings.GpuName, name.Short);
+        return !name.Hardware ? null : name.Own.Length > 0 ? name.Own : HardwareName(label, name.Short);
     }
+
+    /// <summary>What the hardware is called. In a look that's about the hardware itself, as Showcase is, the graphics card has its maker's name.</summary>
+    private string? HardwareName(LookColor label, bool brief) =>
+        HardwareNames.Of(label, _settings.GpuName, brief) is not string name ? null
+        : label == LookColor.GpuLabel && !brief && _settings.Look.HardwareNamed ? HardwareParts.CardName(_pictures[PicturePart.Gpu], name) : name;
 
     /// <summary>Whether something that can be in a frame setup's box is shown.</summary>
     internal bool IsShown(GridItem item)
@@ -1554,7 +1559,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     void IAppearanceHost.SetDesign(bool minimal) => PreviewDesign(minimal);
     (int Background, int Text) IAppearanceHost.Transparency => (_settings.Transparency, _settings.TextTransparency);
     void IAppearanceHost.SetTransparency(int background, int text) => SetTransparency(background, text);
-    string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareNames.Of(label, _settings.GpuName, brief);
+    string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareName(label, brief);
     bool IAppearanceHost.IsShown(GridItem item) => IsShown(item);
     void IAppearanceHost.ChoosePictures() => ShowPictures();
     void IAppearanceHost.ShowLook() => ApplyLook();

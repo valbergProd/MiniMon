@@ -37,6 +37,18 @@ internal sealed record Pixels(int Width, int Height, int[] Data)
         return new Pixels(r.Width, r.Height, to);
     }
 
+    /// <summary>Turned to the right by so many quarters.</summary>
+    public Pixels Turned(int quarters)
+    {
+        if (quarters == 0)
+            return this;
+        var to = new int[Data.Length];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Width; x++)
+                to[x * Height + Height - 1 - y] = Data[y * Width + x];
+        return new Pixels(Height, Width, to).Turned(quarters - 1);
+    }
+
     /// <summary>At most this wide and high.</summary>
     public Pixels Within(int most)
     {

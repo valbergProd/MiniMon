@@ -18,7 +18,7 @@ internal static class Drawings
     {
         PictureKind.GraphicsCard => part.Family == "1 fan" ? new(620, 400) : new(900, 400),
         PictureKind.Laptop => new(900, 580),
-        PictureKind.Memory => new(860 + 30 * (Modules(part) - 1), 236 + 58 * (Modules(part) - 1)),
+        PictureKind.Memory => new((part.Family == HardwarePart.Short ? 540 : 860) + 30 * (Modules(part) - 1), 236 + 58 * (Modules(part) - 1)),
         _ => part.Family switch { "LGA1700" or "LGA1851" => new(620, 744), "chip" => new(860, 560), _ => new(680, 680) },
     };
 
@@ -185,9 +185,37 @@ internal static class Drawings
         {
             var before = g.Save();
             g.TranslateTransform(30 * i, 58 * (modules - 1 - i));
-            Module(g, family, i * 0x0A);
+            if (family == HardwarePart.Short)
+                ShortModule(g, i * 0x0A);
+            else
+                Module(g, family, i * 0x0A);
             g.Restore(before);
         }
+    }
+
+    /// <summary>One for laptops: its chips can be seen, and there's a label across them.</summary>
+    private static void ShortModule(Graphics g, int darker)
+    {
+        const float w = 540, h = 236;
+        Contacts(g, 12, h - 34, w - 24, 34, (w - 24) * 0.46f, 9.5f);
+        using (var board = Rounded(2, 2, w - 5, h - 34, 6))
+        {
+            Fill(g, board, Board, Look.Mix(Board, Color.Black, 0.3));
+            Outline(g, board, Look.Mix(Board, Color.White, 0.28), 2.5f);
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            using var chip = Rounded(32 + i * 122, 34, 108, 118, 4);
+            Fill(g, chip, Gray(0x50 - darker), Gray(0x2A - darker), 60);
+            Outline(g, chip, Gray(0x74 - darker), 2);
+        }
+        for (int i = 0; i < 14; i++)
+            Box(g, Gray(0xA8 - darker), 34 + i * 34, 166, 17, 9);
+        using (var label = Rounded(74, 60, 392, 66, 4))
+            Fill(g, label, Gray(0xEC - darker), Gray(0xC4 - darker));
+        foreach (var (y, wide) in new[] { (74, 236), (90, 190), (106, 212) })
+            Box(g, Gray(0x6A - darker), 92, y, wide, 6);
+        Box(g, Gray(0x3C - darker), 404, 70, 46, 46);
     }
 
     private static void Module(Graphics g, string family, int darker)
@@ -217,8 +245,7 @@ internal static class Drawings
                 Fill(g, groove, Gray(0x26 - darker / 2), Gray(0x44 - darker / 2));
             }
         }
-        if (family.StartsWith("DDR", StringComparison.Ordinal))
-            Engrave(g, family, new RectangleF(330, 66, w - 660, h - 136), Gray(0x2A), 46);
+        Engrave(g, family, new RectangleF(330, 66, w - 660, h - 136), Gray(0x2A), 46);
         using var light = new Pen(Gray(0xF0, 120), 3);
         g.DrawLines(light, new PointF[] { new(4, 49), new(121, 49), new(159, 15), new(329, 15), new(351, 33), new(w - 351, 33), new(w - 329, 15), new(w - 159, 15), new(w - 121, 49), new(w - 4, 49) });
     }
@@ -253,7 +280,7 @@ internal static class Drawings
         {
             "LGA1700" or "LGA1851" => Polygon(80, 44, w - 80, 44, w - 62, 62, w - 62, 184, w - 40, 206, w - 40, h - 206, w - 62, h - 184, w - 62, h - 62, w - 80, h - 44,
                 80, h - 44, 62, h - 62, 62, h - 184, 40, h - 206, 40, 206, 62, 184, 62, 62),
-            "LGA1200" or "LGA1151" => Polygon(92, 62, 196, 62, 214, 40, w - 214, 40, w - 196, 62, w - 92, 62, w - 74, 80, w - 74, h - 80, w - 92, h - 62,
+            "LGA1200" or "LGA1151" or "LGA1155" or "LGA2011" => Polygon(92, 62, 196, 62, 214, 40, w - 214, 40, w - 196, 62, w - 92, 62, w - 74, 80, w - 74, h - 80, w - 92, h - 62,
                 w - 196, h - 62, w - 214, h - 40, 214, h - 40, 196, h - 62, 92, h - 62, 74, h - 80, 74, 80),
             "AM5" => Octopus(w, h),
             _ => Rounded(38, 38, w - 77, h - 77, 26),
@@ -267,13 +294,13 @@ internal static class Drawings
         Fill(g, lid, Gray(0xE2), Gray(0x86), 55);
         Outline(g, lid, Gray(0x66), 3);
         // The raised part in the middle, with its name as if by laser.
-        float edge = family is "AM4" ? 66 : family == "AM5" ? 150 : 96;
+        float edge = family is "AM4" or "AM3" ? 66 : family == "AM5" ? 150 : 96;
         using (var plate = Rounded(edge, edge * 0.9f, w - 2 * edge, h - 1.8f * edge, 20))
         {
             Fill(g, plate, Gray(0xCC), Gray(0xF0), 55);
             Outline(g, plate, Gray(0xFA, 170), 3);
         }
-        Engrave(g, name.Replace(" Core ", " Core\n").Replace(" Ryzen ", " Ryzen\n").Replace("Threadripper ", "\n"), new RectangleF(edge + 22, edge, w - 2 * edge - 44, h - 2 * edge), Gray(0x3E), 58);
+        Engrave(g, name.Replace(" Core ", " Core\n").Replace(" Ryzen ", " Ryzen\n").Replace("Threadripper ", "Threadripper\n"), new RectangleF(edge + 22, edge, w - 2 * edge - 44, h - 2 * edge), Gray(0x3E), 58);
     }
 
     /// <summary>The lid of an AM5 processor: eight arms with gaps between them.</summary>
