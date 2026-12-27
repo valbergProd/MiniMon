@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Security.Principal;
 
 namespace MiniMon;
 
@@ -13,13 +12,26 @@ internal static class Program
     internal static string? RestartWith;
 
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
+        // Started by MiniMon itself, for the pictures of the hardware: to search for them, and to open what was found.
+        if (args is [PictureFinder.Argument, ..])
+            return PictureFinder.Run(args[1..]);
+        if (args is [PictureHelper.Argument])
+            return PictureHelper.Serve(PictureWork.Do);
+
         // The installer, or its uninstaller: the MiniMon that runs is asked to close.
         if (args is ["--exit"])
         {
             AskToExit();
-            return;
+            return 0;
+        }
+
+        // The uninstaller, after that: what only Windows' own functions can remove. The pictures themselves it deletes itself.
+        if (args is ["--forget"])
+        {
+            PictureHelper.Forget();
+            return 0;
         }
 
         // Started by the MiniMon this one replaces: it's on its way out.
@@ -32,10 +44,10 @@ internal static class Program
 
         // Started without admin rights (e.g. double-clicked) while the admin task exists:
         // hand over to the task so CPU/DIMM temperatures work, without a UAC prompt.
-        if (!IsElevated() && TryRunAdminTask())
+        if (!OrdinaryRights.IsElevated && TryRunAdminTask())
         {
             BringExistingToFront(waitMs: 3000);
-            return;
+            return 0;
         }
 
         // One instance only: two copies would double the sensor polling.
@@ -49,7 +61,7 @@ internal static class Program
         {
             // The mutex belongs to an elevated MiniMon, so one is already running.
             BringExistingToFront(waitMs: 0);
-            return;
+            return 0;
         }
 
         using (mutex)
@@ -57,7 +69,7 @@ internal static class Program
             if (!isFirst)
             {
                 BringExistingToFront(waitMs: 0);
-                return;
+                return 0;
             }
 
             ApplicationConfiguration.Initialize();
@@ -77,6 +89,7 @@ internal static class Program
                 }
             }
         }
+        return 0;
     }
 
     private static void WaitForExit(int pid)
@@ -103,12 +116,6 @@ internal static class Program
         while (Environment.TickCount64 < deadline && FindWindow(null, "MiniMon") == window)
             Thread.Sleep(100);
         WaitForExit(owner);
-    }
-
-    private static bool IsElevated()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
     /// <summary>

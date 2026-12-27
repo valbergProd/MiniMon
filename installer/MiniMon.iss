@@ -70,6 +70,8 @@ Filename: "{app}\MiniMon.exe"; Description: "Start MiniMon"; Flags: nowait posti
 [UninstallRun]
 #ifndef TEST
 Filename: "{app}\MiniMon.exe"; Parameters: "--exit"; Flags: runhidden waituntilterminated; RunOnceId: "CloseMiniMon"
+; The closed-off place Windows has for the program that opens pictures from the internet.
+Filename: "{app}\MiniMon.exe"; Parameters: "--forget"; Flags: runhidden waituntilterminated; RunOnceId: "ForgetPictureHelper"
 #endif
 ; The administrator task, only if it's this MiniMon's (a UAC prompt then).
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\admin-shortcut.ps1"" -Remove -OnlyThisExe -Exe ""{app}\MiniMon.exe"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveAdminTask"
@@ -78,6 +80,11 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Fil
 ; Left by an update, if MiniMon couldn't remove them.
 Type: files; Name: "{app}\MiniMon.exe.old"
 Type: files; Name: "{app}\MiniMon.update.exe"
+#ifndef TEST
+; The pictures of the hardware it has found.
+Type: filesandordirs; Name: "{localappdata}\MiniMon\Pictures"
+Type: dirifempty; Name: "{localappdata}\MiniMon"
+#endif
 
 [Code]
 const

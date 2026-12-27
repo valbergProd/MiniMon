@@ -5,8 +5,8 @@
 
     <!-- Runs on .NET 8 and everything later, and takes the newest there is: with Major instead of LatestMajor, a PC
          that has .NET 8 would stay on it, and that got its last security fixes on 10 November 2026.
-         Before the 8.0 goes up: MiniMon only replaces its own exe when it updates. From 1.9 on it asks what the new
-         one needs first (Updates.NeedsIn); one from before 1.9 doesn't, and would be left with an exe that can't start.
+         Before the 8.0 goes up: MiniMon only replaces its own exe when it updates. From 2.0 on it asks what the new
+         one needs first (Updates.NeedsIn); one from before 2.0 doesn't, and would be left with an exe that can't start.
          The installer has a number of its own, which can't be lower (DotNet in installer\MiniMon.iss). -->
     <TargetFramework>net8.0-windows</TargetFramework>
     <RollForward>LatestMajor</RollForward>
@@ -19,13 +19,14 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MiniMon</AssemblyName>
     <RootNamespace>MiniMon</RootNamespace>
-    <Version>1.9.0</Version>
+    <Version>2.0.0</Version>
     <Product>MiniMon</Product>
     <!-- The updater reads the .NET it needs from here (Updates.NeedsIn). -->
     <Description>Tiny GPU/CPU/RAM temperature monitor. Needs .NET $([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)', 2)) or newer.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>MiniMon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <!-- Footprint: no ICU, workstation non-concurrent GC (no background GC thread), English only. -->
     <InvariantGlobalization>true</InvariantGlobalization>

@@ -1,0 +1,350 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+namespace MiniMon;
+
+/// <summary>What the user has said about one part's picture.</summary>
+/// <param name="Id">The picture they chose, <see cref="HardwarePictures.Drawing"/>, or "" for the best that was found.</param>
+/// <param name="Words">What they want to have searched for, or "" for what MiniMon makes of the hardware.</param>
+internal readonly record struct PictureChoice(string Id, string Words);
+
+/// <summary>
+/// The pictures of this PC's hardware, as MiniMon shows them: found on the internet, the user's own, or drawn. Finding
+/// them is another process's work (see <see cref="PictureFinder"/>); this starts it and follows what it leaves in the folder.
+/// </summary>
+internal sealed class HardwarePictures : IPicturePainter, IDisposable
+{
+    /// <summary>A choice: no photo.</summary>
+    public const string Drawing = "drawing";
+
+    private readonly AppSettings _settings;
+    private readonly PictureStore _store = new(Folder);
+    private readonly System.Windows.Forms.Timer _follow = new() { Interval = 300 };
+    private List<HardwarePart>? _parts;
+    private Dictionary<string, FoundPart>? _found;
+    private ShownPicture[]? _shown;
+
+    /// <summary>Not among the settings, which may follow the user from PC to PC. (Unless it's told not to look, Windows' function says nothing if the folder isn't there yet.)</summary>
+    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "MiniMon", "Pictures");
+
+    /// <summary>Other pictures are shown, or there are more to choose from, or a search got a step further.</summary>
+    public event Action? Changed;
+
+    /// <param name="parts">What's in the PC, for the tests; else it's found out when it's needed.</param>
+    public HardwarePictures(AppSettings settings, List<HardwarePart>? parts = null)
+    {
+        (_settings, _parts) = (settings, parts);
+        _follow.Tick += (_, _) => Follow();
+        _tidy.Tick += (_, _) =>
+        {
+            _tidy.Stop();
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        };
+    }
+
+    public void Dispose()
+    {
+        _follow.Dispose();
+        _tidy.Dispose();
+        _search?.Dispose();
+        _work?.Dispose();
+        foreach (var picture in _ready)
+            picture.Dispose();
+        _ready.Clear();
+    }
+
+    // ---- What there is -----------------------------------------------------------------------
+
+    /// <summary>This PC's graphics card, memory and processor.</summary>
+    public IReadOnlyList<HardwarePart> Parts => _parts ??= HardwareParts.Read(_settings.GpuName);
+
+    public HardwarePart this[PicturePart part] => Parts.First(p => p.Part == part);
+
+    /// <summary>The sensors have found another graphics card than the one from last time.</summary>
+    public void CardChanged()
+    {
+        if (_parts is null)
+            return;
+        _parts = null;
+        Forget();
+        FindNew();
+    }
+
+    private Dictionary<string, FoundPart> Found => _found ??= _store.Read();
+
+    public FoundPart? FoundOf(HardwarePart part) => Found.GetValueOrDefault(part.Key);
+
+    /// <summary>The pictures the user can choose from: with the search off, just their own.</summary>
+    public IReadOnlyList<FoundPicture> ChoicesOf(HardwarePart part) =>
+        FoundOf(part)?.Pictures.Where(p => _settings.PicturesOn || p.From == PictureFinder.Own).ToList() ?? [];
+
+    public PictureChoice ChoiceOf(HardwarePart part) => _settings.PictureChoices.GetValueOrDefault(part.Key, new PictureChoice("", ""));
+
+    /// <summary>What is searched for: the user's words, or those that MiniMon thinks fit.</summary>
+    public string WordsOf(HardwarePart part) => ChoiceOf(part).Words is { Length: > 0 } own ? own : part.Words.FirstOrDefault("");
+
+    /// <summary>The picture of a part: the chosen one, or the best that was found, or a drawing.</summary>
+    public ShownPicture ShownOf(PicturePart part)
+    {
+        _shown ??= Enum.GetValues<PicturePart>().Select(p => Pick(this[p])).ToArray();
+        return _shown[(int)part];
+    }
+
+    private ShownPicture Pick(HardwarePart part)
+    {
+        string chosen = ChoiceOf(part).Id;
+        var all = ChoicesOf(part);
+        if (chosen != Drawing)
+            foreach (var picture in all.Where(p => p.Id == chosen).Concat(_settings.PicturesOn ? all : []))
+                if (Source(picture.Id) is { } pixels)
+                    return new(picture.Id, pixels.Width, pixels.Height);
+        var size = Drawings.SizeOf(part);
+        return new(Drawings.IdOf(part), size.Width, size.Height);
+    }
+
+    /// <summary>For a readout.</summary>
+    /// <param name="size">In percent.</param>
+    public PictureSet Shown(int size) => new(ShownOf(PicturePart.Gpu), ShownOf(PicturePart.Ram), ShownOf(PicturePart.Cpu), size);
+
+    private void Forget() => (_shown, _found) = (null, null);
+
+    // ---- What the user wants -----------------------------------------------------------------
+
+    /// <summary>Whether pictures come from the internet. Turned on, it searches for what has never been searched for.</summary>
+    public bool On
+    {
+        get => _settings.PicturesOn;
+        set
+        {
+            if (value == _settings.PicturesOn)
+                return;
+            _settings.PicturesOn = value;
+            _settings.Save();
+            Problem = "";
+            if (!value)
+                StopSearch();
+            Forget();
+            FindNew();
+            Changed?.Invoke();
+        }
+    }
+
+    // What the other process goes on for: a search only while it's wanted, the rest until it's done.
+    private Leash? _search, _work;
+    private bool _isWork, _findAfter;
+
+    /// <summary>Off is off, also for a search that has begun: it ends as soon as nobody wants it.</summary>
+    private void StopSearch()
+    {
+        _search?.Dispose();
+        _search = null;
+        if (!IsSearching || _isWork)
+            return;
+        for (int i = 0; i < 100 && PictureFinder.IsRunning; i++)
+            Thread.Sleep(5);
+        _follow.Stop();
+        Doing = ("", "");
+    }
+
+    public void Choose(HardwarePart part, string id) => Keep(part, ChoiceOf(part) with { Id = id });
+
+    private void Keep(HardwarePart part, PictureChoice choice)
+    {
+        if (choice == new PictureChoice("", ""))
+            _settings.PictureChoices.Remove(part.Key);
+        else
+            _settings.PictureChoices[part.Key] = choice;
+        _settings.Save();
+        _shown = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Whether MiniMon knows by itself what to look for on the internet.</summary>
+    public static bool Knows(HardwarePart part) => part.Words.Length > 0 || KnownPhotos.Of(part.Family) is not null;
+
+    /// <summary>Whether a search for it was gone through to the end, and for the user's words if they have any.</summary>
+    private bool WasSearched(HardwarePart part) => FoundOf(part) is { } found &&
+        (ChoiceOf(part).Words is { Length: > 0 } own ? found.Words == own : part.Words.Length > 0 ? found.Words.Length > 0 : found.Pictures.Any(p => p.From != PictureFinder.Own));
+
+    /// <summary>Searches for what's new in the PC, if the user wants pictures from the internet. What was searched for once isn't again, unless that was interrupted.</summary>
+    public void FindNew()
+    {
+        _findAfter = IsSearching; // one at a time: then that's next
+        if (!_settings.PicturesOn || IsSearching)
+            return;
+        var fresh = Parts.Where(p => (Knows(p) || WordsOf(p).Length > 0) && !WasSearched(p)).DistinctBy(p => p.Key).ToList();
+        if (fresh.Count > 0)
+            Start(fresh[0].Key, PictureFinder.Find(_store, _search ??= new Leash(), fresh.Select(Asked)));
+    }
+
+    /// <summary>Searches for a part (again), from now on with these words; without any, for what MiniMon makes of the hardware.</summary>
+    public void Search(HardwarePart part, string words)
+    {
+        words = HardwareParts.Safe(words);
+        // The best of the new ones, not the one that was chosen among the old.
+        Keep(part, new PictureChoice("", words == part.Words.FirstOrDefault("") ? "" : words));
+        Start(part.Key, PictureFinder.Find(_store, _search ??= new Leash(), [Asked(part)]));
+    }
+
+    public void More(HardwarePart part) => Start(part.Key, PictureFinder.More(_store, _search ??= new Leash(), Asked(part)));
+
+    /// <summary>One of the user's own files.</summary>
+    public void Open(HardwarePart part, string file)
+    {
+        _own = (part.Key, Found.GetValueOrDefault(part.Key)?.Pictures.Select(p => p.Id).ToHashSet() ?? []);
+        Start(part.Key, PictureFinder.Open(_store, _work ??= new Leash(), part, file), isWork: true);
+    }
+
+    /// <summary>Whether there's anything from the internet on this PC.</summary>
+    public bool HasFound => Found.Values.Any(f => f.Words.Length > 0 || f.Pictures.Any(p => p.From != PictureFinder.Own));
+
+    /// <summary>Deletes everything from the internet, and gets no more of it. The user's own pictures stay.</summary>
+    public void Delete()
+    {
+        _settings.PicturesOn = false;
+        _settings.Save();
+        StopSearch();
+        Forget();
+        Start("", PictureFinder.Delete(_store, _work ??= new Leash()), isWork: true);
+    }
+
+    private (string Key, HashSet<string> Before)? _own; // a file of the user's is being opened: it's chosen when it's there
+
+    /// <summary>With the user's words, if they have any: then those say what's a good find, too.</summary>
+    private HardwarePart Asked(HardwarePart part) => ChoiceOf(part).Words is { Length: > 0 } own ? part with { Words = [own], Name = own } : part;
+
+    // ---- While it searches -------------------------------------------------------------------
+
+    private long _started;
+    private DateTime _startedAt;
+    private bool _seen;
+
+    public bool IsSearching => _follow.Enabled;
+
+    /// <summary>What it's doing, and for which part.</summary>
+    public (string Key, string Doing) Doing { get; private set; }
+
+    /// <summary>Why the search couldn't even be started, or "".</summary>
+    public string Problem { get; private set; } = "";
+
+    private void Start(string key, bool started, bool isWork = false)
+    {
+        (_started, _startedAt, _seen, _isWork) = (Environment.TickCount64, DateTime.UtcNow, false, isWork);
+        Doing = started ? (key, "Starting") : ("", "");
+        Problem = started ? "" : "MiniMon couldn't start its search.";
+        _follow.Enabled = started;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Takes over what the other process has written since.</summary>
+    private void Follow()
+    {
+        bool running = PictureFinder.IsRunning;
+        _seen |= running;
+        bool wrote = _store.WrittenAt > _startedAt;
+        // It may be over before it's been seen; if it never came, something keeps it from starting.
+        bool over = !running && (_seen || wrote || Environment.TickCount64 - _started > 20_000);
+        if (over)
+        {
+            _follow.Stop();
+            if (!wrote)
+                Problem = _seen ? $"MiniMon can't write to {Folder}." : "MiniMon couldn't start its search.";
+            else if (_store.Status(_startedAt).Key.Length > 0)
+                Problem = "The search ended before it was done.";
+        }
+        var doing = over ? ("", "") : _store.Status(_startedAt) is { Key.Length: > 0 } status ? status : Doing;
+        bool changed = over || doing != Doing || _store.WrittenAt != _readAt;
+        Doing = doing;
+        if (!changed)
+            return;
+        if (_store.WrittenAt != _readAt)
+        {
+            _readAt = _store.WrittenAt;
+            Forget();
+        }
+        if (over && _own is var (key, before))
+        {
+            _own = null;
+            if (Found.GetValueOrDefault(key)?.Pictures.FirstOrDefault(p => p.From == PictureFinder.Own && !before.Contains(p.Id)) is { } own && Parts.FirstOrDefault(p => p.Key == key) is { } part)
+            {
+                Choose(part, own.Id);
+                return;
+            }
+        }
+        if (over && _findAfter)
+            FindNew();
+        Changed?.Invoke();
+    }
+
+    private DateTime _readAt;
+
+    // ---- Drawing them ------------------------------------------------------------------------
+
+    /// <summary>A picture at the size it's shown in, and in its color now.</summary>
+    private sealed class Ready(string id, Pixels plain) : IDisposable
+    {
+        public string Id => id;
+        public Pixels Plain => plain;
+        public readonly Tint.Tones Tones = Tint.Tones.Of(plain);
+        public readonly Bitmap Picture = new(plain.Width, plain.Height, PixelFormat.Format32bppArgb);
+        public (int? Color, int Strength, int Level)? Drawn;
+        public long Used;
+
+        public void Dispose() => Picture.Dispose();
+    }
+
+    private const int MostReady = 9; // three in the window, and in modules
+
+    private readonly List<Ready> _ready = [];
+    private readonly Dictionary<string, WeakReference<Pixels>> _sources = [];
+    private readonly System.Windows.Forms.Timer _tidy = new() { Interval = 5000 }; // a while after a picture was sized: .NET would leave the large one lying around for long
+
+    /// <summary>A picture in full size: null if it's gone. It's only kept until the memory is needed, as it's rarely used again.</summary>
+    public Pixels? Source(string id)
+    {
+        if (_sources.TryGetValue(id, out var kept) && kept.TryGetTarget(out var pixels))
+            return pixels;
+        pixels = PictureStore.IsId(id) ? _store.Load(id) : Parts.FirstOrDefault(p => Drawings.IdOf(p) == id) is { } part ? Drawings.Draw(part) : null;
+        if (pixels is not null)
+            _sources[id] = new WeakReference<Pixels>(pixels);
+        return pixels;
+    }
+
+    /// <summary>Draws a part's picture. The colored ones are kept, so this is only work when a value has changed.</summary>
+    public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, int? temperature, int? load, int warmFrom, int hotAbove, Palette palette)
+    {
+        if (area.Width < 1 || area.Height < 1)
+            return;
+        var ready = _ready.Find(r => r.Id == shown.Id && r.Plain.Width == area.Width && r.Plain.Height == area.Height);
+        if (ready is null)
+        {
+            if (Source(shown.Id) is not { } source)
+                return; // deleted meanwhile: the next time it's looked for, there's another
+            if (_ready.Count >= MostReady && _ready.MinBy(r => r.Used) is { } oldest)
+            {
+                _ready.Remove(oldest);
+                oldest.Dispose();
+            }
+            _ready.Add(ready = new Ready(shown.Id, source.Sized(area.Width, area.Height)));
+            _tidy.Stop();
+            _tidy.Start();
+        }
+        ready.Used = Environment.TickCount64;
+
+        int? by = look.Color switch { PictureColor.None => null, PictureColor.Load => load ?? temperature, _ => temperature ?? load };
+        Color? color = by is int value ? Tint.ColorOf(value, warmFrom, hotAbove, palette) : null;
+        const int steps = 4; // to a row of pixels
+        int level = look.Fill && load is int full ? (int)Math.Round(Math.Clamp(full, 0, 100) / 100.0 * area.Height * steps) : area.Height * steps;
+        var wanted = (color?.ToArgb(), look.Strength, level);
+        if (ready.Drawn != wanted)
+        {
+            Tint.Into(ready.Picture, ready.Plain, ready.Tones, color, look.Strength / 100.0, level / (double)(area.Height * steps));
+            ready.Drawn = wanted;
+        }
+        var before = g.Save();
+        g.InterpolationMode = InterpolationMode.NearestNeighbor; // pixel for pixel
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.DrawImage(ready.Picture, area);
+        g.Restore(before);
+    }
+}

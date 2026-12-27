@@ -19,6 +19,9 @@ internal static class ReadyMade
         public bool Balanced { get; init; }
         public GridRules Rules { get; init; }
 
+        /// <summary>Whether it has pictures of the hardware.</summary>
+        public bool Pictures { get; init; }
+
         /// <summary>The size of the first value of each component, in percent.</summary>
         public int Hero { get; init; } = 100;
     }
@@ -80,6 +83,18 @@ internal static class ReadyMade
             Crisp(l, accent: "#FF8000");
             l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
         }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
+        new(WithPictures, "Pictures of your hardware, in the color of its temperature and up to its load.", 20, s => Columns(s, wideStatus: true, pictures: true), l =>
+        {
+            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
+            Crisp(l, accent: "#39414D");
+            foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
+                l.SetText(name, TextLook.Default with { Size = 105 }); // a whole name would be too wide in the heavy font
+            // Only what goes by temperature and load is in their colors, as the pictures are.
+            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
+                l[other] = Look.ParseColor("#DDE3EA");
+            l.HardwareNamed = true;
+            l.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+        }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
     };
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
@@ -87,7 +102,8 @@ internal static class ReadyMade
     /// <summary>One of them, as a profile (see <see cref="Profiles"/>). The user's own names, messages, formats and temperature limits stay.</summary>
     /// <param name="name">Null for how MiniMon looks from the start.</param>
     /// <param name="isShown">What there is to arrange; all but the extra values if it isn't said.</param>
-    public static string Profile(string? name, Look current, Func<GridItem, bool>? isShown = null)
+    /// <param name="noRamTemp">See <see cref="Arrange"/>.</param>
+    public static string Profile(string? name, Look current, Func<GridItem, bool>? isShown = null, bool noRamTemp = false)
     {
         var design = name is null ? null : All.First(d => d.Name == name);
         var look = new Look();
@@ -101,17 +117,29 @@ internal static class ReadyMade
         if (design is not null)
         {
             design.Make(look);
-            Arrange(design.Name, look, isShown ?? (item => item < GridItem.GpuHotSpot));
+            Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item)), noRamTemp);
         }
         return FormattableString.Invariant($"Design=Minimal\nTransparency={design?.Transparency ?? 0}\nTextTransparency=0\n{look.Snapshot()}");
     }
 
+    /// <summary>The one that shows what the pictures of the hardware can do.</summary>
+    public const string WithPictures = "Showcase";
+
+    /// <summary>Whether one of them has pictures of the hardware.</summary>
+    public static bool HasPictures(string? name) => Array.Exists(All, d => d.Name == name && d.Pictures);
+
     /// <summary>Arranges a look that's one of them for what's shown now.</summary>
+    /// <param name="noRamTemp">The memory has no thermometer, as most of it. Below a picture, another value is shown large then, and not a dash.</param>
     /// <returns>Whether that changed it.</returns>
-    public static bool Arrange(string name, Look look, Func<GridItem, bool> isShown)
+    public static bool Arrange(string name, Look look, Func<GridItem, bool> isShown, bool noRamTemp = false)
     {
         if (Array.Find(All, d => d.Name == name) is not Design design)
             return false; // of another version of MiniMon
+        if (design.Pictures && noRamTemp)
+        {
+            var all = isShown;
+            isShown = item => item is not (GridItem.RamTemp or GridItem.RamTop) && all(item);
+        }
         string before = look.Grid.Key + look.FontsKey;
         var shown = new Shown(isShown, look.Messages.Max(m => m.Length));
         look.Grid.Use(design.Layout(shown));
@@ -141,6 +169,14 @@ internal static class ReadyMade
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var area = new RectangleF(0.5f, 0.5f, picture.Width - 1.5f, picture.Height - 1.5f);
         bool clear = design.Transparency >= 100; // no background to show
+        if (design.Pictures)
+        {
+            _card ??= Drawings.Draw(new HardwarePart(PicturePart.Gpu, PictureKind.GraphicsCard, "", "", [], "2 fans"));
+            var card = _card.Sized(S(39), S(39) * _card.Height / _card.Width);
+            using var colored = Tint.Of(card, Tint.Tones.Of(card), look[LookColor.Low]!.Value, look.Pictures.Strength / 100.0).ToBitmap();
+            g.DrawImageUnscaled(colored, (picture.Width - card.Width) / 2, (picture.Height - card.Height) / 2);
+            return picture;
+        }
         using var shape = Chrome.Rounded(area, look.Rounded ? S(5) : 0);
         using (var back = new SolidBrush(clear ? Color.Transparent : look[LookColor.Background]!.Value))
             g.FillPath(back, shape);
@@ -155,6 +191,8 @@ internal static class ReadyMade
         return picture;
     }
 
+    private static Pixels? _card; // for that
+
     // ---- arranging what's shown ------------------------------------------------------------
 
     /// <summary>What there is to arrange.</summary>
@@ -166,15 +204,15 @@ internal static class ReadyMade
     }
 
     /// <summary>A component and its values.</summary>
-    private sealed record Part(GridItem Name, GridItem Temp, GridItem Top, GridItem? Load, GridItem? Memory, GridItem? Free)
+    private sealed record Part(GridItem Picture, GridItem Name, GridItem Temp, GridItem Top, GridItem? Load, GridItem? Memory, GridItem? Free)
     {
         public IEnumerable<GridItem> Values => new[] { Temp, Top, Load, Memory, Free }.OfType<GridItem>();
     }
 
     private static readonly Part
-        Gpu = new(GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree),
-        Ram = new(GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, null, GridItem.RamMemory, GridItem.RamFree),
-        Cpu = new(GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad, null, null);
+        Gpu = new(GridItem.GpuPicture, GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree),
+        Ram = new(GridItem.RamPicture, GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, null, GridItem.RamMemory, GridItem.RamFree),
+        Cpu = new(GridItem.CpuPicture, GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad, null, null);
 
     private const int RoomForMessage = 14; // letters, in a box among the values
 
@@ -208,7 +246,8 @@ internal static class ReadyMade
     /// <param name="oneEach">Each value on a line of its own.</param>
     /// <param name="namesLast">The names are below the large values.</param>
     /// <param name="gauges">The loads are never the large value: their graphs are above them.</param>
-    private static string Columns(Shown shown, bool wideStatus = false, bool oneEach = false, bool namesLast = false, bool gauges = false)
+    /// <param name="pictures">Above it all, there's a picture of each.</param>
+    private static string Columns(Shown shown, bool wideStatus = false, bool oneEach = false, bool namesLast = false, bool gauges = false, bool pictures = false)
     {
         var parts = Parts(shown);
         if (parts.Count == 0)
@@ -231,6 +270,11 @@ internal static class ReadyMade
             Row(p => new[] { p.Load, p.Free });
             Row(p => new[] { p.Memory });
         }
+        if (pictures) // each column without gaps
+        {
+            var below = parts.Select((_, i) => rows.Select(r => r[i]).Where(b => b.Length > 0).ToList()).ToList();
+            rows = Enumerable.Range(0, below.Max(b => b.Count)).Select(r => below.Select(b => r < b.Count ? b[r] : "").ToArray()).ToList();
+        }
         rows.RemoveAll(r => r.All(b => b.Length == 0));
         // The gap in the middle, if there is one and the messages aren't too long for it.
         bool fits = !wideStatus && parts.Count == 3 && shown.Has(GridItem.Status) && !shown.Has(GridItem.Fps) && shown.LongestMessage <= RoomForMessage;
@@ -239,6 +283,7 @@ internal static class ReadyMade
             rows[gap][1] = nameof(GridItem.Status);
         string names = string.Join('|', parts.Select(p => p.Name)), first = string.Join('|', heroes);
         return Rows((namesLast ? new[] { first, names } : new[] { names, first })
+            .Prepend(pictures ? string.Join('|', parts.Select(p => p.Picture)) : "")
             .Concat(rows.Select(r => string.Join('|', r)))
             .Append($"{parts.Count}:{(gap >= 0 ? "" : shown.Box(GridItem.Status, GridItem.Fps))}"));
     }

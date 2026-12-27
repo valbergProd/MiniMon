@@ -19,6 +19,11 @@
     <Compile Include="..\..\src\MiniMon\Readout.cs" Link="Readout.cs" />
     <Compile Include="..\..\src\MiniMon\Extras.cs" Link="Extras.cs" />
     <Compile Include="..\..\src\MiniMon\Look.cs" Link="Look.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\PictureLook.cs" Link="PictureLook.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\HardwarePart.cs" Link="HardwarePart.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\Drawings.cs" Link="Drawings.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\Tint.cs" Link="Tint.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\Pixels.cs" Link="Pixels.cs" />
     <Compile Include="..\..\src\MiniMon\ReadyMade.cs" Link="ReadyMade.cs" />
     <Compile Include="..\..\src\MiniMon\FrameSetup.cs" Link="FrameSetup.cs" />
     <Compile Include="..\..\src\MiniMon\Graphs.cs" Link="Graphs.cs" />

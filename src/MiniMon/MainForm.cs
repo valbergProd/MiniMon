@@ -112,6 +112,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
         _scale = DeviceDpi / 96f;
         _settings = AppSettings.Load();
+        _pictures = new HardwarePictures(_settings);
+        _pictures.Changed += PicturesChanged;
+        // As it was arranged last time, so it isn't arranged twice at each start.
+        _noRamTemp = ReadyMade.HasPictures(_settings.ReadyProfile) && _settings.Look.Grid.BoxOf(GridItem.RamTemp) is null;
         _alerts = new SoundAlerts(_settings, Sounds.Play);
         _settings.Look.BackgroundHidden = _settings.Transparency >= AppSettings.MaxTransparency;
         _graphHover = new GraphHover(this, p => _readout!.GraphsAt(p - (Size)_readoutOrigin)
@@ -440,6 +444,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var appearance = new ToolStripMenuItem("Appearance…");
         appearance.Click += (_, _) => ShowAppearance();
 
+        var pictures = new ToolStripMenuItem("Hardware pictures…") { ToolTipText = "Pictures of your graphics card, memory and processor, from the internet if you want." };
+        pictures.Click += (_, _) => ShowPictures();
+
         var profiles = new ToolStripMenuItem("Profiles");
         FillProfiles(profiles); // it needs something in it to open at all
         profiles.DropDownOpening += (_, _) => FillProfiles(profiles);
@@ -463,7 +470,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return new ToolStripItem?[]
         {
             // how it looks
-            profiles, Advanced(appearance),
+            profiles, pictures, Advanced(appearance),
             new ToolStripSeparator(),
             // what's shown
             readings, Advanced(nerdy), Advanced(topTemp), showFps, showStatus, processes, unit,
@@ -1062,7 +1069,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         // One of the profiles MiniMon comes with arranges what's shown now; not while the user changes it.
         if (_settings.ReadyProfile is string ready && !_applyingProfile && _appearance is null)
-            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow);
+            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow, _noRamTemp);
         _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, IsInWindow);
     }
 
@@ -1086,6 +1093,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         WordAway = _settings.Look.IsReleased(ModuleId.StatusWord),
         Formats = _settings.Look.FormatsKey,
         Names = (NameOf(LookColor.GpuLabel), NameOf(LookColor.RamLabel), NameOf(LookColor.CpuLabel)),
+        // Only then is it found out what's in the PC, which takes a moment.
+        Pictures = HasPictures ? _pictures.Shown(_settings.Look.Pictures.Size) : null,
     };
 
     /// <summary>What to call the GPU, RAM or CPU, if not just that.</summary>
@@ -1115,7 +1124,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             GridItem.CpuLoad => Has(Reading.CpuLoad),
             GridItem.Fps => _settings.ShowFps,
             GridItem.Status => _settings.ShowStatus,
-            >= GridItem.GpuHotSpot => (_settings.Nerdy & Array.Find(Extras.All, e => e.Box == item)!.Flag) != 0,
+            GridItem.GpuPicture or GridItem.RamPicture or GridItem.CpuPicture => HasPicture(item),
+            _ when Extras.Has(item) => (_settings.Nerdy & Array.Find(Extras.All, e => e.Box == item)!.Flag) != 0,
             _ => !_settings.Look.IsHiddenName(item),
         };
     }
@@ -1538,6 +1548,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     void IAppearanceHost.SetTransparency(int background, int text) => SetTransparency(background, text);
     string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareNames.Of(label, _settings.GpuName, brief);
     bool IAppearanceHost.IsShown(GridItem item) => IsShown(item);
+    void IAppearanceHost.ChoosePictures() => ShowPictures();
     void IAppearanceHost.ShowLook() => ApplyLook();
     IEnumerable<(LookColor What, bool Divided)> IAppearanceHost.DividerPlaces =>
         _modules.Values.Where(m => m.Visible).Select(m => m.Values).OfType<Readout>().Prepend(_readout).SelectMany(r => r.OnLine().Skip(1)).Select(t => (t.What, t.Divided));
@@ -1659,7 +1670,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_settings.ReadyProfile is null)
             _ownScale = _fitScale ?? _readoutScale;
         _fitScale = Math.Max(_scale, _fitScale ?? _readoutScale); // easy to read, however small the last one was
-        string profile = ReadyMade.Profile(name, _settings.Look, IsInWindow);
+        string profile = ReadyMade.Profile(name, _settings.Look, IsInWindow, _noRamTemp);
         _settings.ReadyProfile = name; // not the last one any more: that would arrange this
         ApplyProfile(profile);
         FitToReadout(); // just large enough for it
@@ -1711,7 +1722,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = about,
                 Checked = _settings.Profile is null && name == _settings.ReadyProfile,
             };
-            item.Click += (_, _) => UseReadyMade(name);
+            item.Click += (_, _) =>
+            {
+                UseReadyMade(name);
+                if (ReadyMade.HasPictures(name))
+                    AskForPictures();
+            };
             menu.DropDownItems.Add(item);
         }
         menu.DropDownItems.Add(new ToolStripSeparator());
@@ -1765,7 +1781,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         MakeRoomAround();
         _switchingDesign = false;
         var contents = ReadoutContents;
-        if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs)
+        if (_readout.GridKey != look.Grid.Key || _readout.TextSize != look.TextSize || _readout.Contents.Without != contents.Without || _readout.Contents.Graphs != contents.Graphs || _readout.Contents.Pictures != contents.Pictures)
             FitToReadout();
         else if (_readout.Spacing != look.Spacing && IsSnug)
             FitToReadout(); // it goes on being just large enough
@@ -2234,6 +2250,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             context?.Dispose();
             _gearMenu.Dispose();
             _readout.Dispose();
+            _pictures.Dispose();
             _surface.Dispose();
             _menuFont.Dispose();
             _gearFont.Dispose();
@@ -2378,6 +2395,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         // What comes from frames is tracked by the window, not the sensor thread.
         view = view with { Fps = _fpsDisplay, Extra = view.Extra.With(LookColor.LowFps, _lowDisplay).With(LookColor.FrameTime, _frameDisplay) };
+        LookForRamTemp(view);
         if (view == _view)
             return;
         bool otherWidth = view.LargeMemory != _view.LargeMemory;
@@ -2385,13 +2403,18 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _view = view;
         bool otherName = view.GpuName is { Length: > 0 } && view.GpuName != _settings.GpuName;
         if (otherName)
+        {
             _settings.GpuName = view.GpuName;
+            _pictures.CardChanged();
+        }
         if (otherMessage)
             MessageChanged();
         else if (otherWidth || otherName && _readout.Contents != ReadoutContents)
             ReadoutChanged();
         Invalidate();
         RedrawModules(onlyGraphs: false);
+        if (!HasReadings)
+            _pictures.FindNew(); // new hardware since last time, if the user wants pictures from the internet
         HasReadings = true; // from now on, a module that shows more or less gets larger or smaller
     }
 
@@ -2513,6 +2536,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void PaintBoxes(Graphics g)
     {
         _readout.PaintBoxes(g, _readoutOrigin, _minimal, Behind);
+        _readout.PaintPictures(g, _readoutOrigin, _view, Palette, _pictures);
         _readout.PaintGraphs(g, _readoutOrigin, _history, Palette, _minimal, _graphHover.Mark, Behind);
     }
 

@@ -10,9 +10,13 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
-## New in 1.9.0
+## New in 2.0.0
 
+- **Pictures of your own hardware:** turn them on, and MiniMon finds pictures of your graphics card, memory and processor on the internet, makes their background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
+- **Showcase:** a finished design with those pictures and the names of your hardware. Right-click MiniMon → **Profiles** → **Showcase**.
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
+
+![The Showcase design twice: a picture of the graphics card, the memory and the processor, each above its name and readings. On a quiet PC they're green. In a game the graphics card and the processor are red and the memory is amber, up to their load](docs/showcase.png)
 
 And in 1.8.4:
 
@@ -53,13 +57,13 @@ Start with a finished design, or build your own from nothing. Whatever you can s
 
 ### Start with a finished design
 
-Right-click MiniMon, open **Profiles** and pick one: **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, and **Panel** has a column for each. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
+Right-click MiniMon, open **Profiles** and pick one: **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, **Panel** has a column for each, and **Showcase** has [pictures of your hardware](#pictures-of-your-hardware) as well. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
 
-![The eight designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
+![Eight of the designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 
 Want to change something about it? Check **Advanced MiniMon** in the same menu, and everything below is yours. Save your looks as profiles of your own to switch between them with two clicks, or export one to a file and share it.
 
-<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the eight profiles, and the same menu with Advanced MiniMon on">
+<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the finished designs, and the same menu with Advanced MiniMon on">
 
 ### Or change everything yourself
 
@@ -79,6 +83,18 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 - **Show less:** hide any reading you don't need, and choose °C or °F.
 
 <br clear="right">
+
+### Pictures of your hardware
+
+Pick the **Showcase** design, or choose **Hardware pictures…** in the right-click menu. MiniMon draws your graphics card, memory and processor itself, until you check **Get pictures of my hardware from the internet**.
+
+- **It knows what you have:** your graphics card, and for most of them who made it, your memory and your processor. In a laptop, it's the laptop.
+- **Ready to use:** it makes the background of a picture transparent, and sizes it to fit.
+- **They show your readings:** the color goes from cool to hot with the temperature, and rises with the load.
+- **Not the right one?** Pick another of those it found, search with words of your own, or use your own photo.
+- **In your own design, too:** under **Hardware pictures** in **Appearance…**, choose which ones you want, how large, and how they're colored.
+
+It's off until you turn it on, and the window shows the words that will be searched for before anything is sent. [More about where the pictures come from](#hardware-pictures)
 
 ### Take it apart
 
@@ -143,7 +159,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. T
 - **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) when you install, and installed by its own setup, which asks for administrator rights.
 - **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
 - A MiniMon that runs is closed first, and started again when the installer is done.
-- **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts and its scheduled task, and leaves your settings in *%APPDATA%\MiniMon*.
+- **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts, its scheduled task and the pictures it has of your hardware, and leaves your settings in *%APPDATA%\MiniMon*.
 
 </details>
 
@@ -223,6 +239,7 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
+- **Hardware pictures,** under **Window**: which of GPU, RAM and CPU have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. Released windows of a component can have its picture, too. They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
 - **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
@@ -272,7 +289,8 @@ A module is a part of MiniMon in a window of its own:
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** the eight designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
+- **Profiles:** the nine designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another.
+- **Hardware pictures…:** whether MiniMon gets pictures of your hardware from the internet, and which ones it shows. Off by default. See [Hardware pictures](#hardware-pictures).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.
@@ -288,6 +306,22 @@ A module is a part of MiniMon in a window of its own:
 
 </details>
 
+<a id="hardware-pictures"></a>
+<details>
+<summary><b>Hardware pictures</b></summary>
+
+**Hardware pictures…** in the right-click menu has everything about them: the switch, and for each part what's searched for and the pictures to choose from.
+
+- **Where they come from:** MiniMon asks the product database [UPCitemdb](https://www.upcitemdb.com/) for your graphics card and memory, or your laptop, and gets the pictures from the shops listed there. For the processor it gets a free photo of one of its kind from [Wikimedia Commons](https://commons.wikimedia.org/), and shows who took it.
+- **What's sent:** the search words you see in the window, such as *ASUS GeForce RTX 4090 graphics card*, and that it's MiniMon asking. Like any website, those it asks see your internet address. No serial numbers, and nothing else about you or your PC.
+- **When:** once for each part, when you turn it on or have something new in your PC. The pictures are kept in *%LOCALAPPDATA%\MiniMon\Pictures*. **More…** and **Search** ask again. The database answers a limited number of searches a day.
+- **Not found, or not yours?** Older and unusual hardware may have no picture, or one that's only like it. Pick another, change the search words (leave them empty to get MiniMon's own back), or use your own photo (PNG or JPEG). Your choice stays until you change it. Without a picture, there's MiniMon's own drawing.
+- **Turned off,** it stops at once and draws your hardware again. Your own photos stay. **Delete found pictures** removes all that came from the internet.
+- **Kept apart:** the pictures are fetched by a process with ordinary rights, also when MiniMon runs as administrator, and each is opened in another that can't reach your files or the internet. (Where Windows can't start that one, as with a .NET that isn't in *Program Files*, the first one opens them.)
+- **Not to share:** they belong to the shops and makers they come from, and are for your own screen. A profile you export has none of them in it.
+
+</details>
+
 <a id="updates"></a>
 <details>
 <summary><b>Updates</b></summary>
@@ -299,7 +333,7 @@ MiniMon asks GitHub for the latest release whenever it starts, and then every ho
 - Uncheck **Check for updates automatically** in that window to only ask yourself: the menu then has **Check for updates…** instead.
 - **.NET** isn't part of an update: MiniMon runs on the newest .NET Desktop Runtime your PC has. If that's one Microsoft no longer fixes, such as .NET 8, the right-click menu has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it. Then the same line says **Restart to use .NET 10**.
 - If a new version needs a newer .NET than your PC has, MiniMon says so, and **Update now** is **Get .NET …** until you've installed that.
-- Only GitHub is asked, and nothing is sent but the version you run. If MiniMon can't write to its own folder, such as in *Program Files*, get the new version from the release page instead.
+- Only GitHub is asked for updates, and nothing is sent but the version you run. If MiniMon can't write to its own folder, such as in *Program Files*, get the new version from the release page instead.
 
 </details>
 
@@ -397,7 +431,7 @@ MiniMon is meant to run while you play:
 - NVIDIA temperature and memory come straight from the driver (NVML) instead of polling every sensor on the card; GPU load is one read of Windows' engine counters (under 1 ms).
 - Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
 - Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
-- Typically under 0.5% of one CPU core and about 25–40 MB of memory.
+- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed.
 - The FPS counter only runs while **Show FPS** or the overlay is on, or a game session is being recorded. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
 
 </details>
@@ -414,8 +448,11 @@ MiniMon is meant to run while you play:
 ## Changelog
 
 <details>
-<summary><b>1.9.0</b></summary>
+<summary><b>2.0.0</b></summary>
 
+- **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory and processor from the internet, or of your laptop. MiniMon knows who made most graphics cards, so it looks for yours, and not just for one with the same chip. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It's off until you turn it on, and shows what will be searched for before anything is sent.
+- **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, or in their own colors: see **Hardware pictures** in **Appearance…**.
+- **Showcase,** a new finished design: a picture of each part of your PC, its name and its readings. Until you want pictures from the internet, MiniMon draws them itself.
 - **Runs on newer .NET:** MiniMon uses the newest .NET Desktop Runtime your PC has, from .NET 8 up. Before, it only ran on .NET 8, which got its last security fixes in November 2026.
 - **The installer gets .NET 10,** if your PC doesn't have that or a newer one.
 - **Still on .NET 8?** An update can't bring a new .NET, so the right-click menu then has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it, and the same line then restarts MiniMon to use it.
@@ -537,7 +574,7 @@ Requires the .NET SDK 8 or newer, on Windows.
 dotnet publish src\MiniMon\MiniMon.csproj -c Release -o publish
 ```
 
-`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tools\run-tests.ps1` runs all three on .NET 8, 10 and 11, or those of them your PC has, each as if it were the only one. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+`tests\MiniMon.Probe` prints every sensor MiniMon finds and what it reads on your PC (`--gpuload` compares GPU load methods, `--processes` prints the process list as MiniMon groups it). `tests\MiniMon.LayoutCheck` checks that the table's columns fit at 100% and 150% display scaling, however the values are written, how modules snap, and that adapted colors stay readable. `tests\MiniMon.HeatCheck` is MiniMon built so temperatures can be set from a `heat-test.txt` file next to the exe (lines like `gpu=95`), to try the overheat warning without heating real hardware. `tests\MiniMon.PictureCheck` checks the pictures of the hardware: what's searched for, how they're cut out and colored, and that what opens them is closed off. It answers MiniMon's searches itself, and asks nobody else. `tools\run-tests.ps1` runs all four on .NET 8, 10 and 11, or those of them your PC has, each as if it were the only one. `tools\make-icon.ps1` regenerates the icon, and `tools\build-installer.ps1` builds `installer-out\MiniMonSetup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 Every change to MiniMon on `main` is built, tested and released by itself (`.github/workflows/release.yml`), with the version in `MiniMon.csproj`, or the next one if that's released already. Started by hand on another branch, it only builds and tests. `tools\next-release.ps1` shows what the next release would be. Its text ends with the .NET that version needs, from the `TargetFramework` in `MiniMon.csproj`, and the exe's description says the same. MiniMon looks at both before it updates.
 

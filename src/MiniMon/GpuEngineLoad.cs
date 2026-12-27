@@ -137,7 +137,11 @@ internal sealed class GpuEngineLoad : IDisposable
 
     // ---- finding the adapter ---------------------------------------------------------------
 
-    internal static string? FindAdapterLuid(string gpuName)
+    internal static string? FindAdapterLuid(string gpuName) =>
+        FindAdapter(gpuName) is DXGI_ADAPTER_DESC1 d ? $"luid_0x{d.LuidHigh:X8}_0x{d.LuidLow:X8}" : null;
+
+    /// <summary>The adapter with this name or, failing that, the one with the most memory of its own.</summary>
+    internal static DXGI_ADAPTER_DESC1? FindAdapter(string gpuName)
     {
         var iid = typeof(IDXGIFactory1).GUID;
         if (CreateDXGIFactory1(ref iid, out var obj) != 0 || obj is not IDXGIFactory1 factory)
@@ -161,7 +165,7 @@ internal sealed class GpuEngineLoad : IDisposable
                     Marshal.ReleaseComObject(adapter);
                 }
             }
-            return (byName ?? biggest) is DXGI_ADAPTER_DESC1 d ? $"luid_0x{d.LuidHigh:X8}_0x{d.LuidLow:X8}" : null;
+            return byName ?? biggest;
         }
         finally
         {
@@ -170,7 +174,7 @@ internal sealed class GpuEngineLoad : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DXGI_ADAPTER_DESC1
+    internal struct DXGI_ADAPTER_DESC1
     {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
         public uint VendorId, DeviceId, SubSysId, Revision;

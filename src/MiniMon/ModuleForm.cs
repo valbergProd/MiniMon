@@ -17,6 +17,7 @@ internal sealed class ModuleForm : Form
     private readonly LayeredSurface _surface = new();
     private readonly GraphHover _hover;
     private FrameSetup[] _arrangements = Array.Empty<FrameSetup>();
+    private bool _pictured; // those have a picture of the hardware
     private bool _drawingScheduled;
 
     // A readout, and what it was laid out for.
@@ -108,9 +109,14 @@ internal sealed class ModuleForm : Form
     {
         if (IsGraph)
             return SizeFor(new Size(S(170), S(CurrentLook.Graphs.Names ? 58 : 46)));
-        using var readout = new Readout(textScale, oneLine: true, _main.ContentsOf(Id), CurrentLook, useGrid: false);
+        using var readout = new Readout(textScale, oneLine: true, _main.ContentsOf(Id), CurrentLook, HasPicture ? Arrangements.First() : null, useGrid: false);
         return SizeFor(readout.Size);
     }
+
+    /// <summary>Whether it has a picture of the hardware.</summary>
+    private bool HasPicture => Modules.IsComponent(Id) && CurrentLook.Pictures.Released;
+
+    private IEnumerable<FrameSetup> Arrangements => Modules.Arrangements(Id, item => PictureSet.PartOf(item) is null ? _main.IsShown(item) : HasPicture).Select(a => FrameSetup.Arrangement(a));
 
     /// <summary>Whether there's anything to show: everything in it may be hidden.</summary>
     public bool HasContent => IsGraph ? CurrentLook.Graphs.Place != GraphPlace.Off : _readout is { IsEmpty: false };
@@ -129,13 +135,19 @@ internal sealed class ModuleForm : Form
         var now = (_main.ContentsOf(Id), CurrentLook.FontsKey, "", Around);
         if (!now.Equals(_laidOut))
         {
-            _arrangements = Modules.Arrangements(Id, _main.IsShown).Select(a => FrameSetup.Arrangement(a)).ToArray();
+            _arrangements = Arrangements.ToArray();
+            bool otherPicture = HasPicture != _pictured; // there is one now, or no longer
+            _pictured = HasPicture;
             var size = Size;
             Size? moved = null; // the room made for a name that was moved left or up
             var (contents, _, _, around) = now;
             var before = _laidOut.Item4;
             size += new Size(around.Left + around.Right - before.Left - before.Right, around.Top + around.Bottom - before.Top - before.Bottom);
-            if (_readout is { IsEmpty: false })
+            if (otherPicture && _textScale > 0 && _laidOut.Item2 is not null)
+            {
+                size = NaturalSize(_textScale);
+            }
+            else if (_readout is { IsEmpty: false })
             {
                 using var next = new Readout(_textScale, oneLine: true, contents, CurrentLook, _arrangement, useGrid: false);
                 if (!next.IsEmpty)
@@ -195,7 +207,7 @@ internal sealed class ModuleForm : Form
 
         FrameSetup? best = null;
         float zoom = 0;
-        foreach (var arrangement in _arrangements.Prepend(null))
+        foreach (var arrangement in HasPicture && _arrangements.Length > 0 ? _arrangements : _arrangements.Prepend(null))
         {
             using var probe = Make(_dpi, arrangement);
             float z = Math.Min(area.Width / (float)probe.Size.Width, area.Height / (float)probe.Size.Height);
@@ -316,6 +328,7 @@ internal sealed class ModuleForm : Form
             return;
         }
         _readout?.PaintBoxes(g, _origin, _main.IsMinimal, Behind);
+        _readout?.PaintPictures(g, _origin, _main.CurrentView, palette, _main.Pictures);
         _readout?.PaintGraphs(g, _origin, _main.History, palette, _main.IsMinimal, _hover.Mark, Behind);
     }
 

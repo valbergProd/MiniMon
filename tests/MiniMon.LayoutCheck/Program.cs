@@ -345,6 +345,17 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
 
     // The profiles MiniMon comes with: with any readings nothing overlaps or sticks out, all can be read, and the user's own words stay.
+    // One has pictures: as MiniMon draws them, or found ones of any shape.
+    ShownPicture DrawnOf(PicturePart part, PictureKind kind, string family, int count = 1)
+    {
+        var its = new HardwarePart(part, kind, "", "", [], family, count);
+        return new(Drawings.IdOf(its), Drawings.SizeOf(its).Width, Drawings.SizeOf(its).Height);
+    }
+    var pictures = new[]
+    {
+        new PictureSet(DrawnOf(PicturePart.Gpu, PictureKind.GraphicsCard, "3 fans"), DrawnOf(PicturePart.Ram, PictureKind.Memory, "DDR5", 4), DrawnOf(PicturePart.Cpu, PictureKind.Processor, "LGA1700"), 0),
+        new PictureSet(new("wide", 1000, 130), new("high", 120, 900), new("small", 30, 24), 0),
+    };
     foreach (var (name, _) in ReadyMade.Names)
     {
         var mine = new Look { WarmFrom = 61 };
@@ -364,6 +375,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         foreach (var some in new[] { Reading.All, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory), Reading.GpuTemp | Reading.CpuTemp, Reading.GpuLoad | Reading.CpuLoad, Reading.RamFree, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory | Reading.RamTemp), Reading.All | Reading.Extra })
         foreach (bool peaks in new[] { false, true })
         foreach (float scale in new[] { 1f, 1.5f })
+        foreach (var picture in ReadyMade.HasPictures(name) ? pictures : [null!])
         {
             var own = new Look();
             own.Restore(profile);
@@ -381,16 +393,31 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 GridItem.CpuTemp => (some & Reading.CpuTemp) != 0,
                 GridItem.CpuTop => peaks && (some & Reading.CpuTemp) != 0,
                 GridItem.CpuLoad => (some & Reading.CpuLoad) != 0,
-                >= GridItem.GpuHotSpot => (some & Extras.All.First(e => e.Box == item).Flag) != 0,
+                GridItem.GpuPicture or GridItem.RamPicture or GridItem.CpuPicture => false,
+                _ when Extras.Has(item) => (some & Extras.All.First(e => e.Box == item).Flag) != 0,
                 _ => true,
             };
             ReadyMade.Arrange(name, own, Shows);
             Check($"{name} with {some}: it's arranged once", !ReadyMade.Arrange(name, own, Shows));
             foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Shows(i)))
                 Check($"{name} with {some}, top {peaks}: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
-            using var readout = new Readout(scale, false, withExtra with { Readings = some, Peaks = peaks, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal }, own);
+            using var readout = new Readout(scale, false, withExtra with
+            {
+                Readings = some, Peaks = peaks, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal, Pictures = picture is null ? null : picture with { Size = own.Pictures.Size },
+                Names = own.HardwareNamed ? ("ASUS TUF Gaming GeForce RTX 4090 OG OC", "Corsair Vengeance RGB Pro SL DDR4", "Core i7-12700") : default,
+            }, own);
             var areas = readout.TextAreas;
             string which = $"{name} with {some}, top {peaks}, {scale}";
+            if (picture is not null)
+            {
+                var its = readout.PictureAreas;
+                bool Any(Reading readings) => (some & readings) != 0;
+                var parts = new[] { (PicturePart.Gpu, Any(Reading.GpuTemp | Reading.GpuLoad | Reading.GpuMemory | Reading.GpuFree)), (PicturePart.Ram, Any(Reading.RamTemp | Reading.RamMemory | Reading.RamFree)), (PicturePart.Cpu, Any(Reading.CpuTemp | Reading.CpuLoad)) };
+                Check($"{which}: a picture of each part that's shown", its.Select(p => p.Part).SequenceEqual(parts.Where(p => p.Item2).Select(p => p.Item1)));
+                Check($"{which}: as large as the look says, in its own shape", its.All(p => p.Area.Size == picture[p.Part].At(scale * own.TextSize / 100f * own.Pictures.Size / 100)));
+                Check($"{which}: the pictures are within the window, and on nothing else", its.All(p => new Rectangle(Point.Empty, readout.Size).Contains(p.Area) && !areas.Any(a => a.IntersectsWith(p.Area)) && its.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
+                Check($"{which}: each is above its name", its.All(p => p.Area.Bottom <= areas.Min(a => a.Top)));
+            }
             Check($"{which}: within the window", areas.Count > 0 && areas.All(a => a.X >= 0 && a.Y >= 0 && a.Right <= readout.Size.Width && a.Bottom <= readout.Size.Height));
             for (int i = 0; i < areas.Count; i++)
                 for (int j = i + 1; j < areas.Count; j++)
@@ -644,6 +671,42 @@ for (int gray = 0; gray < 256; gray += 5)
         Check($"{what}: one line in its own shape", Way.BestIn(ways, ways[1].Base).Name == Way.Line);
     }
 }
+// Pictures of the hardware: each finds a place in any frame setup, and leaves the setup as it was when it goes. Their look is kept.
+{
+    GridItem[] all = [GridItem.GpuPicture, GridItem.RamPicture, GridItem.CpuPicture];
+    foreach (var (name, boxes) in FrameSetup.Presets)
+    foreach (var some in new[] { all, all.Reverse().ToArray(), [GridItem.GpuPicture], [GridItem.RamPicture], [GridItem.CpuPicture] })
+    {
+        var look = new Look();
+        look.Grid.On = true;
+        look.Grid.Use(boxes);
+        string before = look.Grid.Key;
+        var was = Enumerable.Range(0, look.Grid.Rows).SelectMany(look.Grid.Boxes).SelectMany(b => b.Items).ToList();
+        foreach (var picture in some)
+            look.Grid.SetPicture(picture, true);
+        var now = Enumerable.Range(0, look.Grid.Rows).SelectMany(look.Grid.Boxes).SelectMany(b => b.Items).ToList();
+        Check($"{name} with {string.Join(", ", some)}: each has one place, and nothing else is gone", some.All(p => now.Count(i => i == p) == 1) && now.Except(some).Order().SequenceEqual(was.Order()));
+        string with = look.Grid.Key;
+        foreach (var picture in some)
+            look.Grid.SetPicture(picture, true);
+        Check($"{name}: once is enough", look.Grid.Key == with);
+        foreach (var picture in some)
+            look.Grid.SetPicture(picture, false);
+        Check($"{name} with {string.Join(", ", some)}, and without again: it's as it was", look.Grid.Key == before);
+    }
+    var none = new Look();
+    none.Grid.SetPicture(GridItem.CpuPicture, true);
+    Check("without a frame setup, a picture brings one", none.Grid.On && none.Grid.BoxOf(GridItem.CpuPicture) is not null && none.Grid.BoxOf(GridItem.GpuTemp) is not null);
+
+    var own = new Look { Pictures = new PictureLook(230, PictureColor.Load, Fill: false, Strength: 35, Released: true) };
+    var saved = new Look();
+    foreach (var line in own.Save())
+        saved.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("the pictures' look is kept", saved.Pictures == own.Pictures && !new Look().Save().Any(l => l.StartsWith("Look.Pictures")));
+    Check("a strange one is the standard one", PictureLook.Parse("") == PictureLook.Default && PictureLook.Parse("x|Purple|maybe|-5|?") == PictureLook.Default with { Strength = PictureLook.MinStrength } && PictureLook.Parse("9999").Size == PictureLook.MaxSize);
+    Check("a picture is as large as goes into its room", new ShownPicture("", 1000, 100).At(1) == new Size(150, 15) && new ShownPicture("", 100, 1000).At(2) == new Size(17, 168) && new ShownPicture("", 0, 5).At(1).IsEmpty);
+}
+
 // The outline is where the background is, however large that is made; its own pixels come on top.
 foreach (int thick in new[] { 1, 4, 20 })
 foreach (float dpi in new[] { 1f, 1.5f })
@@ -715,7 +778,7 @@ foreach (var about in DividerLook.Styles)
 }
 Check("a strange divider is the standard one", DividerLook.Parse("Nothing|x") == DividerLook.Default && DividerLook.Parse("Gem|999|1") == new DividerLook(DividerStyle.Gem, DividerLook.MaxWidth, DividerLook.MinHeight));
 
-Console.WriteLine("modules, snapping, graphs, formats, colors, frames, updates and window shapes checked");
+Console.WriteLine("modules, snapping, graphs, formats, colors, frames, pictures, updates and window shapes checked");
 
 Console.WriteLine(ok ? "RESULT: all columns fit" : "RESULT: overlap or overflow");
 return ok ? 0 : 1;

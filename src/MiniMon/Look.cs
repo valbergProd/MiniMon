@@ -414,7 +414,13 @@ internal sealed class Look
 
     public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
 
-    public NameLook NameOf(LookColor label) => _names.TryGetValue(label, out var name) ? name : NameLook.Default;
+    public NameLook NameOf(LookColor label) => _names.TryGetValue(label, out var name) ? name : StandardName;
+
+    /// <summary>The names are those of the hardware, where the user hasn't said otherwise. Stored as "Look.Names=Hardware".</summary>
+    public bool HardwareNamed { get; set; }
+
+    /// <summary>What a name is if the user hasn't chosen.</summary>
+    private NameLook StandardName => HardwareNamed ? new NameLook(true, Short: false, "") : NameLook.Default;
 
     /// <summary>Whether something is a name that isn't to be shown.</summary>
     public bool IsHiddenName(GridItem item) => item switch
@@ -427,7 +433,7 @@ internal sealed class Look
 
     public void SetName(LookColor label, NameLook name)
     {
-        if (name == NameLook.Default)
+        if (name == StandardName)
             _names.Remove(label);
         else
             _names[label] = name;
@@ -435,6 +441,9 @@ internal sealed class Look
 
     /// <summary>The boxes the text is in, if it is.</summary>
     public FrameSetup Grid { get; } = new();
+
+    /// <summary>How the pictures of the hardware look, if the boxes have any.</summary>
+    public PictureLook Pictures { get; set; } = PictureLook.Default;
 
     public GraphLook Graphs { get; set; } = GraphLook.Default;
 
@@ -565,7 +574,9 @@ internal sealed class Look
         _texts.Clear();
         _parts.Clear();
         _names.Clear();
+        HardwareNamed = false;
         Grid.Reset();
+        Pictures = PictureLook.Default;
         Graphs = GraphLook.Default;
         _graphStyles.Clear();
         _formats.Clear();
@@ -717,6 +728,16 @@ internal sealed class Look
                 NetworkApart = apart;
             return;
         }
+        if (key == "Look.Names")
+        {
+            HardwareNamed = value == "Hardware";
+            return;
+        }
+        if (key == "Look.Pictures")
+        {
+            Pictures = PictureLook.Parse(value);
+            return;
+        }
         if (key.StartsWith("Look.Name.", StringComparison.Ordinal))
         {
             var parts = value.Split('|', 3);
@@ -849,10 +870,14 @@ internal sealed class Look
     /// <summary>What's shown and where, rather than how: a theme leaves it alone.</summary>
     private IEnumerable<string> SaveContent()
     {
+        if (HardwareNamed) // before the names themselves: those are what differs from it
+            yield return "Look.Names=Hardware";
         foreach (var (what, n) in _names.OrderBy(n => n.Key))
             yield return $"Look.Name.{what}={(n.Hidden ? "Hidden," : "")}{n.Hardware}|{n.Short}|{n.Own}";
         foreach (var line in Grid.Save())
             yield return line;
+        if (Pictures != PictureLook.Default)
+            yield return $"Look.Pictures={Pictures.Save()}";
         if (StatusLabel != StatusLabel.Default)
             yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)

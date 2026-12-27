@@ -38,6 +38,9 @@ internal interface IAppearanceHost
     /// <summary>Whether something is shown at all (Settings → Readings and so on).</summary>
     bool IsShown(GridItem item);
 
+    /// <summary>Settings → Hardware pictures: which ones they are.</summary>
+    void ChoosePictures();
+
     /// <summary>Which of the extra values are shown.</summary>
     Reading Extra { get; set; }
 
@@ -72,7 +75,7 @@ internal sealed class AppearanceForm : Form
     {
         ("All text", new (LookColor?, string)[] { (null, "Font"), (LookColor.Outline, "Outline"), (LookColor.Divider, "Dividers") }),
         ("Automatic colors", new (LookColor?, string)[] { (LookColor.Low, "Low"), (LookColor.Medium, "Medium"), (LookColor.High, "High") }),
-        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
+        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (null, PicturesRow), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
         ("GPU", new (LookColor?, string)[] { (LookColor.GpuLabel, "Name"), (LookColor.GpuTemp, "Temperature"), (LookColor.GpuLoad, "Load"), (LookColor.GpuMemory, "VRAM used"), (LookColor.GpuFree, "VRAM free") }),
         ("RAM", new (LookColor?, string)[] { (LookColor.RamLabel, "Name"), (LookColor.RamTemp, "Temperature"), (LookColor.RamMemory, "Used"), (LookColor.RamFree, "Free") }),
         ("CPU", new (LookColor?, string)[] { (LookColor.CpuLabel, "Name"), (LookColor.CpuTemp, "Temperature"), (LookColor.CpuLoad, "Load") }),
@@ -84,7 +87,7 @@ internal sealed class AppearanceForm : Form
     };
 
     private static readonly (string Heading, (LookColor? What, string Name)[] Items) OverlayGroup = ("Overlay", new (LookColor?, string)[] { (null, ShowsRow), (null, PlaceRow) });
-    private const string ShowsRow = "What it shows", PlaceRow = "Where it is";
+    private const string ShowsRow = "What it shows", PlaceRow = "Where it is", PicturesRow = "Hardware pictures";
 
     /// <param name="Name">Empty for a heading.</param>
     /// <param name="What">Null for something without a color (the font).</param>
@@ -110,7 +113,7 @@ internal sealed class AppearanceForm : Form
     }
 
     /// <summary>The settings below the color, of which only those for what's selected are shown.</summary>
-    private enum Page { None, Text, Font, Background, Outline, Dividers, Frame, Grid, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
+    private enum Page { None, Text, Font, Background, Outline, Dividers, Frame, Grid, Pictures, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
 
     private readonly List<(Control Control, Page Page)> _pages = new();
     private Page _making; // the page that controls being made belong to
@@ -142,6 +145,10 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _gridSetup, _gridAlign;
     private readonly NumericUpDown _gridLine, _gridCorner, _gridPadding, _gridGap, _gridFill;
     private readonly Button _editBoxes;
+    private readonly List<(CheckBox Box, GridItem Picture)> _pictures = new();
+    private readonly NumericUpDown _pictureSize, _pictureStrength;
+    private readonly ComboBox _pictureColor;
+    private readonly CheckBox _pictureFill, _pictureReleased;
     private readonly ComboBox _divider;
     private readonly NumericUpDown _dividerWidth, _dividerHeight;
     private readonly CheckBox _dividerFollows;
@@ -232,7 +239,7 @@ internal sealed class AppearanceForm : Form
         foreach (var (heading, items) in host.Overlay is null ? Groups : Groups.Prepend(OverlayGroup))
         {
             _list.Items.Add(new Row(heading, "", null));
-            foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear)))
+            foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear) && i.Name != PicturesRow))
                 _list.Items.Add(new Row(heading, name, what));
         }
         _list.DrawItem += DrawRow;
@@ -530,6 +537,41 @@ internal sealed class AppearanceForm : Form
         _gridFill.ValueChanged += (_, _) => Change(() => _look.Grid.Fill = (int)_gridFill.Value);
         _editBoxes = Put(new Button { Text = "Edit boxes…" }, x + S(100), y + S(36), w - S(100), S(27));
         _editBoxes.Click += (_, _) => EditBoxes();
+
+        _making = Page.Pictures;
+        y = S(40);
+        void ChangePictures(Func<PictureLook, PictureLook> change) => Change(() => _look.Pictures = change(_look.Pictures));
+        Put(new Label { Text = "Pictures of your hardware. Their color shows the temperature, and how far up it goes shows the load.", ForeColor = Text2 }, x, y, w, S(34));
+        Caption("Shown", y += S(42));
+        foreach (var (i, text, picture) in new[] { (0, "GPU", GridItem.GpuPicture), (1, "RAM", GridItem.RamPicture), (2, "CPU", GridItem.CpuPicture) })
+        {
+            var box = Put(Check(text), x + S(100) + i * S(66), y + S(1), S(62), S(22));
+            box.CheckedChanged += (_, _) => Change(() =>
+            {
+                _look.Grid.SetPicture(picture, box.Checked);
+                _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown)); // it may be a new setup
+            });
+            _pictures.Add((box, picture));
+        }
+        Caption("Size", y += S(34), "%");
+        _pictureSize = Put(Number(PictureLook.MinSize, PictureLook.MaxSize), x + S(100), y, S(56), S(24));
+        _pictureSize.Increment = 10;
+        _pictureSize.ValueChanged += (_, _) => ChangePictures(p => p with { Size = (int)_pictureSize.Value });
+        Caption("Color", y += S(34));
+        _pictureColor = Put(Combo(), x + S(100), y, w - S(100), S(24));
+        _pictureColor.Items.AddRange(new object[] { "By temperature", "By load", "Their own" }); // as PictureColor
+        _pictureColor.SelectedIndexChanged += (_, _) => ChangePictures(p => p with { Color = (PictureColor)_pictureColor.SelectedIndex });
+        Caption("Strength", y += S(34), "%");
+        _pictureStrength = Put(Number(PictureLook.MinStrength, 100), x + S(100), y, S(56), S(24));
+        _pictureStrength.Increment = 5;
+        _pictureStrength.ValueChanged += (_, _) => ChangePictures(p => p with { Strength = (int)_pictureStrength.Value });
+        _pictureFill = Put(Check("In color only up to the load, like a gauge"), x, y += S(34), w, S(22));
+        _pictureFill.CheckedChanged += (_, _) => ChangePictures(p => p with { Fill = _pictureFill.Checked });
+        _pictureReleased = Put(Check("Also in released windows of the GPU, RAM and CPU"), x, y += S(26), w, S(22));
+        _pictureReleased.CheckedChanged += (_, _) => ChangePictures(p => p with { Released = _pictureReleased.Checked });
+        var choose = Put(new Button { Text = "Choose the pictures…" }, x, y += S(34), S(150), S(27));
+        choose.Click += (_, _) => host.ChoosePictures();
+        Put(new Label { Text = "Low, medium and high have the colors and limits under Automatic colors. To move a picture to another box, use Frame setup → Edit boxes.", ForeColor = Text2 }, x, y + S(38), w, S(54));
 
         _making = Page.Graphs;
         y = S(302);
@@ -890,7 +932,7 @@ internal sealed class AppearanceForm : Form
         var part = row.Part; // everything about one part of the PC, as if it were one text
         bool colored = row.What is not null || part is not null;
         bool window = _host.Overlay is null;
-        var page = !colored ? row.IsExtras ? Page.Extras : row.Name switch { ShowsRow => Page.Shows, PlaceRow => Page.Place, _ => Page.Font } : what switch
+        var page = !colored ? row.IsExtras ? Page.Extras : row.Name switch { ShowsRow => Page.Shows, PlaceRow => Page.Place, PicturesRow => Page.Pictures, _ => Page.Font } : what switch
         {
             _ when Look.IsText(what) => Page.Text,
             LookColor.Outline => Page.Outline,
@@ -1241,7 +1283,7 @@ internal sealed class AppearanceForm : Form
             _boxes.Activate();
             return;
         }
-        _boxes = new FrameSetupForm(_look.Grid, _host.IsShown, _scale) { Icon = Icon, TopMost = TopMost };
+        _boxes = new FrameSetupForm(_look.Grid, _host.IsShown, _host.Overlay is null, _scale) { Icon = Icon, TopMost = TopMost };
         _boxes.Changed += () => Change(() => { });
         _boxes.FormClosed += (_, _) => _boxes = null;
         _boxes.Show(this);
@@ -1526,6 +1568,13 @@ internal sealed class AppearanceForm : Form
         _gridFill.Value = grid.Fill;
         _gridAlign.SelectedIndex = (int)grid.Align;
         _editBoxes.Enabled = grid.On;
+        foreach (var (box, picture) in _pictures)
+            box.Checked = grid.On && grid.BoxOf(picture) is not null;
+        var pictures = _look.Pictures;
+        (_pictureSize.Value, _pictureStrength.Value) = (pictures.Size, pictures.Strength);
+        _pictureColor.SelectedIndex = (int)pictures.Color;
+        (_pictureFill.Checked, _pictureReleased.Checked) = (pictures.Fill, pictures.Released);
+        _pictureStrength.Enabled = pictures.Color != PictureColor.None;
         var graphs = _look.Graphs;
         _graphs.SelectedIndex = Array.FindIndex(GraphLook.Places, p => p.Place == graphs.Place);
         _graphReadings.Text = graphs.Place == GraphPlace.Off || HasGraph(graphs.Readings) ? "Choose readings…" : "None chosen: choose readings…";

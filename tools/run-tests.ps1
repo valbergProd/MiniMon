@@ -4,17 +4,20 @@
 
   MiniMon starts on the newest .NET it finds (RollForward in MiniMon.csproj), so each one gets a temporary folder
   with a copy of that .NET alone. Settings are kept in there too: yours aren't used or changed. A few windows of
-  MiniMon's open meanwhile, and close by themselves.
+  MiniMon's open meanwhile, and close by themselves: leave them alone. Nothing gets out to the internet: where
+  MiniMon would search for pictures, a test answers instead.
 
   -DotNet  the versions to run on; one that this PC doesn't have is skipped
   -All     one that this PC doesn't have is an error (for .github\workflows\release.yml)
-  -Exe     a published MiniMon.exe, which is then started on each of them as well
+  -Exe     a published MiniMon.exe, which is then started on each of them as well, and has to open a picture
+  -Only    just these: LayoutCheck, PictureCheck, Probe, HeatCheck, MiniMon.exe, Pictures (the last two need -Exe)
 #>
-param([int[]]$DotNet = @(8, 10, 11), [switch]$All, [string]$Exe)
+param([int[]]$DotNet = @(8, 10, 11), [switch]$All, [string]$Exe, [string[]]$Only)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $name = "minimon-tests-$PID"
 $work = Join-Path ([IO.Path]::GetTempPath()) $name
+$administrator = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
 if ($Exe) { $Exe = (Resolve-Path $Exe).Path }
 if (Get-Process MiniMon, MiniMon.HeatCheck -ErrorAction SilentlyContinue) {
     throw 'MiniMon is running, and there can be only one: close it first (right-click it and choose Exit).'
@@ -22,6 +25,7 @@ if (Get-Process MiniMon, MiniMon.HeatCheck -ErrorAction SilentlyContinue) {
 
 Add-Type -Namespace MiniMonTests -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, [Out] int[] edges);
+[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
 [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
 [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
 [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr window, out int process);
@@ -55,16 +59,27 @@ function Copy-Newest([string]$Folder, [int]$Major, [string]$To) {
     }
 }
 
-# Starts a program that finds only the .NET, the settings and the temporary files in $here.
+# Each test begins with MiniMon's standard settings, whatever the one before did with them.
+function Reset-Settings {
+    if (Test-Path "$here\user") { Remove-Item "$here\user" -Recurse -Force }
+    New-Item -ItemType Directory "$here\user\AppData\Roaming\MiniMon" | Out-Null
+    [IO.File]::WriteAllText("$here\user\AppData\Roaming\MiniMon\settings.ini", "CheckUpdates=False`r`n")
+}
+
+# Starts a program that finds only the .NET, the settings and the temporary files in $here, and no way out to the internet.
 function Start-Here([string]$File, [string]$Arguments, [switch]$Read) {
     $start = [Diagnostics.ProcessStartInfo]::new($File, $Arguments)
     $start.UseShellExecute = $false
     $start.WorkingDirectory = "$here\temp"
-    $start.RedirectStandardOutput = $Read
+    $start.RedirectStandardOutput = $start.RedirectStandardError = $Read
     $with = $start.EnvironmentVariables
     $with['DOTNET_ROOT'] = $with['DOTNET_ROOT_X64'] = "$here\dotnet"
     $with['TEMP'] = $with['TMP'] = "$here\temp"
     $with['USERPROFILE'] = "$here\user"
+    $with['APPDATA'] = "$here\user\AppData\Roaming"
+    $with['LOCALAPPDATA'] = "$here\user\AppData\Local"
+    $with['HTTP_PROXY'] = $with['HTTPS_PROXY'] = 'http://127.0.0.1:9' # nobody is there
+    $with['NO_PROXY'] = '127.0.0.1' # a test's own server
     $with['DOTNET_DISABLE_GUI_ERRORS'] = '1' # no message that waits for a click if it can't start
     [Diagnostics.Process]::Start($start)
 }
@@ -73,9 +88,11 @@ function Start-Here([string]$File, [string]$Arguments, [switch]$Read) {
 function Test-Program([string]$File) {
     $process = Start-Here $File -Read
     $printed = $process.StandardOutput.ReadToEndAsync()
+    $errors = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit(300000)) { $process.Kill(); throw 'it still runs after 5 minutes' }
-    if ($process.ExitCode) { throw "exit code $($process.ExitCode)`n$($printed.Result)" }
+    if ($process.ExitCode) { throw "exit code $($process.ExitCode)`n$($printed.Result)$($errors.Result)" }
     if ($printed.Result -notmatch "(?m)^On \.NET $([regex]::Escape($core))\s*$") { throw "it didn't run on .NET $core`n$($printed.Result)" }
+    if ($printed.Result -match 'would change your settings') { throw 'it left out what needs settings of its own, though it has them here' }
 }
 
 # A MiniMon: when its window is there, something is done with it, and it's closed as the installer does that.
@@ -88,6 +105,7 @@ function Test-Window([string]$File, [scriptblock]$Do) {
         if ($runtime -notlike "*\$name\$major\dotnet\*") { throw "it runs on $runtime" }
         Start-Sleep 5 # the first readings
         & $Do
+        if (-not [MiniMonTests.Window]::IsWindow($window)) { throw 'its window is gone: it closed, or somebody closed it' }
         if (-not [MiniMonTests.Window]::IsWindowEnabled($window)) { throw 'a message is open in front of it' }
         (Start-Here $File '--exit').WaitForExit()
         if (-not $process.WaitForExit(10000)) { throw 'it didn''t close when it was asked to' }
@@ -107,14 +125,40 @@ function Wait-Until([string]$What, [scriptblock]$Is) {
     throw "a minute went by before $What"
 }
 
+# A published MiniMon.exe opens a picture of the user's own, in the program it closes off for that (it ends with 4 if that didn't start).
+function Test-Picture([string]$File) {
+    Add-Type -AssemblyName System.Drawing
+    $picture = [Drawing.Bitmap]::new(400, 300)
+    $graphics = [Drawing.Graphics]::FromImage($picture)
+    $graphics.Clear([Drawing.Color]::White)
+    $graphics.FillRectangle([Drawing.Brushes]::SteelBlue, 50, 80, 300, 140)
+    $graphics.Dispose()
+    $picture.Save("$here\temp\card.png")
+    $picture.Dispose()
+    $finder = Start-Here $File "--pictures `"$here\pictures`" `"`" open card `"$here\temp\card.png`""
+    if (-not $finder.WaitForExit(60000)) { $finder.Kill(); throw 'opening a picture took more than a minute' }
+    (Start-Here $File '--forget').WaitForExit()
+    if ($finder.ExitCode -eq 4 -and $administrator) { return } # it may not start then, but MiniMon never starts it with those rights
+    if ($finder.ExitCode) { throw "opening a picture ended with $($finder.ExitCode)" }
+    $found = Get-Content "$here\pictures\found.json" -Raw | ConvertFrom-Json
+    if ("$($found.parts.card.pictures.width) x $($found.parts.card.pictures.height)" -ne '300 x 140') { throw "the picture wasn't cut out: $(Get-Content "$here\pictures\found.json" -Raw)" }
+}
+
+function Test-Unpacked {
+    if (Test-Path "$here\temp\.net") { throw "it unpacks files to %TEMP%: $((Get-ChildItem "$here\temp\.net" -Recurse -File).Name)" }
+}
+
 function Get-Width {
     $edges = [int[]]::new(4)
-    [MiniMonTests.Window]::GetWindowRect($window, $edges) | Out-Null
+    if (-not [MiniMonTests.Window]::GetWindowRect($window, $edges)) { throw 'its window is gone: it closed, or somebody closed it' }
     $edges[2] - $edges[0]
 }
 
-$failed = 0
+$tested = $failed = 0
 function Test([string]$What, [scriptblock]$Do) {
+    if ($Only -and $What -notin $Only) { return }
+    $script:tested++
+    Reset-Settings
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try { & $Do; $result = 'passed' }
     catch { $result = "FAILED: $($_.Exception.Message)"; $script:failed++ }
@@ -122,12 +166,14 @@ function Test([string]$What, [scriptblock]$Do) {
 }
 
 try {
-    foreach ($test in 'LayoutCheck', 'Probe', 'HeatCheck') {
+    foreach ($test in 'LayoutCheck', 'PictureCheck', 'Probe', 'HeatCheck' | Where-Object { -not $Only -or $_ -in $Only }) {
         dotnet build "$root\tests\MiniMon.$test" -c Release -o "$work\$test" -nologo -v q
         if ($LASTEXITCODE) { throw "$test was not built." }
     }
     foreach ($major in $DotNet) {
         $here = "$work\$major"
+        # The program that opens pictures is closed off. It can read what's in Program Files, as .NET is, but not here.
+        icacls (New-Item -ItemType Directory "$here\dotnet") /grant '*S-1-15-2-1:(OI)(CI)RX' /q | Out-Null
         $core = Copy-Newest 'shared\Microsoft.NETCore.App' $major "$here\dotnet"
         $desktop = Copy-Newest 'shared\Microsoft.WindowsDesktop.App' $major "$here\dotnet"
         if (-not ($core -and $desktop -and (Copy-Newest 'host\fxr' $major "$here\dotnet"))) {
@@ -135,12 +181,13 @@ try {
             Write-Output ".NET $major isn't on this PC: skipped."
             continue
         }
-        New-Item -ItemType Directory "$here\temp", "$here\user\AppData\Roaming\MiniMon" | Out-Null
-        [IO.File]::WriteAllText("$here\user\AppData\Roaming\MiniMon\settings.ini", "CheckUpdates=False`r`n")
+        New-Item -ItemType Directory "$here\temp" | Out-Null
+        Reset-Settings
         $settings = (Start-Here 'powershell.exe' '-NoProfile -Command "[Environment]::GetFolderPath(''ApplicationData'')"' -Read).StandardOutput.ReadToEnd().Trim()
         if ($settings -notlike "*\$name\$major\user\*") { throw "The tests would use the settings in $settings." }
 
         Test 'LayoutCheck' { Test-Program "$work\LayoutCheck\MiniMon.LayoutCheck.exe" }
+        Test 'PictureCheck' { Test-Program "$work\PictureCheck\MiniMon.PictureCheck.exe" }
         Test 'Probe' { Test-Program "$work\Probe\MiniMon.Probe.exe" }
 
         # Too hot: a warning comes beside the readings, so the window gets wider. Cooler: it goes again.
@@ -158,10 +205,8 @@ try {
         }
 
         if ($Exe) {
-            Test 'MiniMon.exe' {
-                Test-Window $Exe {}
-                if (Test-Path "$here\temp\.net") { throw "it unpacks files to %TEMP%: $((Get-ChildItem "$here\temp\.net" -Recurse -File).Name)" }
-            }
+            Test 'MiniMon.exe' { Test-Window $Exe {}; Test-Unpacked }
+            Test 'Pictures' { Test-Picture $Exe; Test-Unpacked }
         }
     }
 }
@@ -169,3 +214,4 @@ finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($failed) { throw "$failed of the tests failed." }
+if (-not $tested) { throw 'Nothing was tested.' }

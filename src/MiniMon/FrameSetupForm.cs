@@ -18,7 +18,13 @@ internal sealed class FrameSetupForm : Form
         "FPS", "Status message",
     };
 
-    private static string NameOf(GridItem item) => (int)item < Names.Length ? Names[(int)item] : Array.Find(Extras.All, e => e.Box == item)!.Name;
+    private static string NameOf(GridItem item) => item switch
+    {
+        GridItem.GpuPicture => "GPU picture",
+        GridItem.RamPicture => "RAM picture",
+        GridItem.CpuPicture => "CPU picture",
+        _ => (int)item < Names.Length ? Names[(int)item] : Array.Find(Extras.All, e => e.Box == item)!.Name,
+    };
 
     private sealed record Entry(GridItem Item, string Text)
     {
@@ -27,6 +33,7 @@ internal sealed class FrameSetupForm : Form
 
     private readonly FrameSetup _grid;
     private readonly Func<GridItem, bool> _isShown;
+    private readonly IReadOnlyList<GridItem> _all;
     private readonly float _scale;
     private readonly NumericUpDown _rows, _columns, _span;
     private readonly Canvas _canvas;
@@ -39,10 +46,12 @@ internal sealed class FrameSetupForm : Form
     public event Action? Changed;
 
     /// <param name="isShown">Whether something is shown at all (Settings → Readings and so on).</param>
-    public FrameSetupForm(FrameSetup grid, Func<GridItem, bool> isShown, float scale)
+    /// <param name="pictures">Whether the boxes can have pictures of the hardware: the overlay's can't.</param>
+    public FrameSetupForm(FrameSetup grid, Func<GridItem, bool> isShown, bool pictures, float scale)
     {
         _grid = grid;
         _isShown = isShown;
+        _all = Enum.GetValues<GridItem>().Where(i => pictures || PictureSet.PartOf(i) is null).ToList();
         _scale = scale;
         Text = "Frame setup";
         AutoScaleMode = AutoScaleMode.None;
@@ -159,10 +168,10 @@ internal sealed class FrameSetupForm : Form
         _items.BeginUpdate();
         _items.Items.Clear();
         // What's in the box first, in its order.
-        foreach (var item in box.Items.Concat(Enum.GetValues<GridItem>().Except(box.Items)))
+        foreach (var item in box.Items.Concat(_all.Except(box.Items)))
         {
             bool here = box.Items.Contains(item);
-            string where = _isShown(item) ? "" : " (hidden)";
+            string where = _isShown(item) || PictureSet.PartOf(item) is not null ? "" : " (hidden)"; // a picture is shown once it has a place
             if (!here && _grid.BoxOf(item) is (int r, int c))
                 where += $" – in {r + 1},{c + 1}";
             _items.Items.Add(new Entry(item, NameOf(item) + where), here);

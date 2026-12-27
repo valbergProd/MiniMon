@@ -41,7 +41,7 @@ internal sealed partial class MainForm
     /// <summary>What's shown in a module: its own, but not what's been released from it again.</summary>
     internal Contents ContentsOf(ModuleId id)
     {
-        int shown = Modules.Mask(Modules.Shown(id));
+        long shown = Modules.Mask(Modules.Shown(id));
         if (id == ModuleId.StatusWord) // wherever the message itself is
             return ReadoutContents with { Without = ~shown, IsWord = true, StatusMessage = ReadoutContents.StatusMessage is null ? null : _settings.Look.StatusLabel.Text };
         foreach (var other in _settings.Look.Released)
@@ -49,11 +49,14 @@ internal sealed partial class MainForm
             if (other != id && !Modules.IsComponent(other))
                 shown &= ~Modules.Mask(Modules.Taken(other));
         }
-        return ReadoutContents with { Without = ~shown };
+        bool picture = Modules.IsComponent(id) && _settings.Look.Pictures.Released;
+        if (picture && _noRamTemp)
+            shown &= ~Modules.Mask(new[] { GridItem.RamTemp, GridItem.RamTop });
+        return ReadoutContents with { Without = ~shown, Pictures = picture ? _pictures.Shown(_settings.Look.Pictures.Size) : null };
     }
 
     /// <summary>What's no longer shown in the MiniMon window.</summary>
-    private int ReleasedItems => Modules.Mask(_settings.Look.Released.SelectMany(Modules.Taken));
+    private long ReleasedItems => Modules.Mask(_settings.Look.Released.SelectMany(Modules.Taken));
 
     /// <summary>The graphs in a readout: not those that have been released.</summary>
     private GraphLayout ReadoutGraphs

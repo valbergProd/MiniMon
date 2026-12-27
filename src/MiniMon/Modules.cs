@@ -142,9 +142,9 @@ internal static class Modules
     /// <summary>What a module shows, from left to right. One value has its component's name with it.</summary>
     public static IReadOnlyList<GridItem> Shown(ModuleId id) => id switch
     {
-        ModuleId.Gpu => new[] { GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree },
-        ModuleId.Ram => new[] { GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, GridItem.RamMemory, GridItem.RamFree },
-        ModuleId.Cpu => new[] { GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad },
+        ModuleId.Gpu => new[] { GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree, GridItem.GpuPicture },
+        ModuleId.Ram => new[] { GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, GridItem.RamMemory, GridItem.RamFree, GridItem.RamPicture },
+        ModuleId.Cpu => new[] { GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad, GridItem.CpuPicture },
         ModuleId.GpuTemp => new[] { GridItem.GpuName, GridItem.GpuTemp },
         ModuleId.GpuLoad => new[] { GridItem.GpuName, GridItem.GpuLoad },
         ModuleId.GpuMemory => new[] { GridItem.GpuName, GridItem.GpuMemory },
@@ -165,11 +165,12 @@ internal static class Modules
     public static IEnumerable<GridItem> Taken(ModuleId id) =>
         id == ModuleId.StatusWord ? Array.Empty<GridItem>() : IsComponent(id) ? Shown(id) : Shown(id).Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName));
 
-    public static int Mask(IEnumerable<GridItem> items) => items.Aggregate(0, (mask, item) => mask | 1 << (int)item);
+    public static long Mask(IEnumerable<GridItem> items) => items.Aggregate(0L, (mask, item) => mask | 1L << (int)item);
 
     /// <summary>
     /// Other ways than one line to arrange what a module shows, for a window that isn't long and low:
-    /// rows separated by "/", boxes by "|" (see <see cref="FrameSetup.Use"/>).
+    /// rows separated by "/", boxes by "|" (see <see cref="FrameSetup.Use"/>). One line can't have a picture:
+    /// with that, there's always one of these, and the first is what it has when it's released.
     /// </summary>
     public static IEnumerable<string> Arrangements(ModuleId id, Func<GridItem, bool> isShown)
     {
@@ -181,8 +182,9 @@ internal static class Modules
             return new[] { 1, 2, 3 }.Where(columns => extras.Count > columns).Select(columns => string.Join('/', extras.Chunk(columns).Select(row => string.Join('|', row))));
         }
         // A name, and the values; the top temperature goes with the temperature.
-        var shown = Shown(id).Where(isShown).ToList();
-        if (shown.Count < 2)
+        var shown = Shown(id).Where(i => PictureSet.PartOf(i) is null && isShown(i)).ToList();
+        var picture = Shown(id).Where(i => PictureSet.PartOf(i) is not null && isShown(i)).Select(i => i.ToString()).FirstOrDefault();
+        if (shown.Count < 2 && picture is null)
             return Array.Empty<string>();
         bool named = shown[0] is GridItem.GpuName or GridItem.RamName or GridItem.CpuName;
         var values = new List<string>();
@@ -192,6 +194,13 @@ internal static class Modules
                 values[^1] += $",{item}";
             else
                 values.Add(item.ToString());
+        }
+        if (picture is not null)
+        {
+            // Above the rest: the values in pairs, below each other or in a row. Or to the left of it all.
+            string name = named ? shown[0].ToString() : "";
+            string Below(int columns) => $"{columns}:{picture}/{columns}:{name}/" + string.Join('/', values.Chunk(columns).Select(row => row.Length == columns ? string.Join('|', row) : $"{columns}:{row[0]}"));
+            return new[] { 2, 1, values.Count }.Where(columns => columns > 0 && (columns <= 2 || values.Count % columns == 0)).Select(Below).Append($"{picture}|{string.Join(',', values.Prepend(name).Where(v => v.Length > 0))}").Distinct();
         }
         if (!named) // its name isn't shown
         {

@@ -83,6 +83,9 @@ internal static class Extras
 
     public static Extra? Of(LookColor what) => what >= LookColor.GpuHotSpot ? Array.Find(All, e => e.What == what) : null;
 
+    /// <summary>Whether something in a frame setup's box is one of them.</summary>
+    public static bool Has(GridItem item) => item is >= GridItem.GpuHotSpot and <= GridItem.FrameTime;
+
     /// <summary>Those that come from the FPS meter, which then has to run.</summary>
     public const Reading FromFrames = Reading.LowFps | Reading.FrameTime;
 

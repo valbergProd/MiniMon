@@ -10,6 +10,8 @@ internal enum GridItem
     CpuName, CpuTemp, CpuTop, CpuLoad,
     Fps, Status,
     GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
+    // pictures of the hardware (see PictureLook): shown where they've been placed
+    GpuPicture, RamPicture, CpuPicture,
 }
 
 internal enum GridAlign { Left, Center, Right }
@@ -175,9 +177,9 @@ internal sealed class FrameSetup
             return;
         foreach (var item in items.Where(i => BoxOf(i) is null).ToList())
         {
-            bool isExtra = item >= GridItem.GpuHotSpot;
+            bool isExtra = Extras.Has(item);
             var last = Boxes(Rows - 1).First();
-            bool joins = isExtra && Boxes(Rows - 1).Count() == 1 && last.Items.Count is 1 or 2 && last.Items.All(i => i >= GridItem.GpuHotSpot);
+            bool joins = isExtra && Boxes(Rows - 1).Count() == 1 && last.Items.Count is 1 or 2 && last.Items.All(Extras.Has);
             if (!joins && Rows < MaxRows)
             {
                 SetSize(Rows + 1, Columns);
@@ -187,6 +189,76 @@ internal sealed class FrameSetup
             }
             Place(item, Rows - 1, 0);
         }
+    }
+
+    private static readonly (GridItem Picture, GridItem First, GridItem Last)[] WithPicture =
+    {
+        (GridItem.GpuPicture, GridItem.GpuName, GridItem.GpuFree), (GridItem.RamPicture, GridItem.RamName, GridItem.RamFree), (GridItem.CpuPicture, GridItem.CpuName, GridItem.CpuLoad),
+    };
+
+    /// <summary>
+    /// Gives a picture of the hardware a place, or takes it away. It goes above its values where those of
+    /// another component are beside them, else before them. Without a setup, one is used where they are.
+    /// </summary>
+    public void SetPicture(GridItem picture, bool on)
+    {
+        var at = On ? BoxOf(picture) : null;
+        if (!on)
+        {
+            Remove(picture);
+            if (at is (int row, _) && Rows > 1 && Boxes(row).All(b => b.Items.Count == 0))
+                RemoveRow(row); // it was made for it
+            return;
+        }
+        if (at is not null)
+            return;
+        if (!On || IsEmpty)
+            Use(Presets.First(p => p.Name == "Columns").Boxes);
+        On = true;
+        var (_, first, last) = Array.Find(WithPicture, w => w.Picture == picture);
+        bool Its(GridItem i) => i >= first && i <= last;
+        for (int r = 0; r < Rows; r++)
+        {
+            if (!Boxes(r).Any(b => b.Items.Any(Its)))
+                continue;
+            int column = Boxes(r).First(b => b.Items.Any(Its)).Column;
+            bool others = Boxes(r).Any(b => b.Items.Any(i => !Its(i) && WithPicture.Any(w => i >= w.First && i <= w.Last)));
+            bool ready = r > 0 && Boxes(r - 1).All(b => b.Items.All(i => PictureSet.PartOf(i) is not null)) && Boxes(r - 1).Any(b => b.Items.Count > 0);
+            if (others && !ready && Rows < MaxRows)
+            {
+                InsertRow(r);
+                (r, ready) = (r + 1, true);
+            }
+            if (others && ready)
+                Place(picture, r - 1, Boxes(r - 1).Last(b => b.Column <= column).Column);
+            else
+                _boxes[r, column] = _boxes[r, column] with { Items = _boxes[r, column].Items.Prepend(picture).ToArray() };
+            return;
+        }
+        MakeRoomFor(new[] { picture }); // its values are nowhere
+    }
+
+    /// <summary>An empty row before another, with boxes as wide as that one's.</summary>
+    private void InsertRow(int at)
+    {
+        for (int r = Rows; r > at; r--)
+        {
+            for (int c = 0; c < MaxColumns; c++)
+                _boxes[r, c] = _boxes[r - 1, c];
+        }
+        for (int c = 0; c < MaxColumns; c++)
+            _boxes[at, c] = new Box(_boxes[at, c].Span, Array.Empty<GridItem>());
+        Rows++;
+    }
+
+    private void RemoveRow(int at)
+    {
+        for (int r = at; r < Rows; r++)
+        {
+            for (int c = 0; c < MaxColumns; c++)
+                _boxes[r, c] = r + 1 < Rows ? _boxes[r + 1, c] : new Box(1, Array.Empty<GridItem>());
+        }
+        Rows--;
     }
 
     // ---- ready-made ones -------------------------------------------------------------------

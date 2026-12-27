@@ -15,10 +15,12 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <DefineConstants>$(DefineConstants);HEAT_TEST</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="..\..\src\MiniMon\*.cs" LinkBase="MiniMon" />
+    <Compile Include="..\..\src\MiniMon\Pictures\*.cs" LinkBase="Pictures" />
   </ItemGroup>
 
   <ItemGroup>

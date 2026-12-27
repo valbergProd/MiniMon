@@ -107,7 +107,7 @@ internal static class Updates
     /// <summary>
     /// The oldest .NET that a new MiniMon runs on: "Needs .NET 10.0 or newer". Its release says it, at the end of its text
     /// (tools\next-release.ps1), and its exe does, in its description (MiniMon.csproj): both from what it's built for.
-    /// MiniMon doesn't put a new exe in place of its own if this PC can't start it. One from before 1.9 doesn't ask.
+    /// MiniMon doesn't put a new exe in place of its own if this PC can't start it. One from before 2.0 doesn't ask.
     /// </summary>
     internal static Version? NeedsIn(string? text) =>
         Regex.Match(text ?? "", @"Needs \.NET (\d+\.\d+) or newer", RegexOptions.RightToLeft) is { Success: true } said ? Version.Parse(said.Groups[1].Value) : null;

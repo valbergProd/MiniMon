@@ -35,6 +35,9 @@ internal readonly record struct View(
     /// <summary>The values of "Extra nerdy monitoring".</summary>
     public ExtraDisplays Extra { get; init; }
 
+    /// <summary>What the pictures of the hardware show.</summary>
+    public Levels Levels { get; init; }
+
     public static View From(Readings r, Peaks p) => new(
         GpuTemp: Temp(r.GpuTemp, LookColor.GpuTemp),
         GpuPeak: Peak(p.Gpu),
@@ -52,6 +55,7 @@ internal readonly record struct View(
     {
         LargeMemory = Math.Max(r.VramTotalMB ?? 0, r.RamTotalMB ?? 0) >= 99.95 * 1024, // shown as "100.0"
         Extra = ExtraDisplays.From(r.Extra, Formats),
+        Levels = Levels.Of(r),
     };
 
     /// <summary>"144 FPS" for the app in front, or "— FPS" when it isn't drawing frames or FPS can't be read.</summary>
@@ -230,9 +234,12 @@ internal readonly record struct Contents(Reading Readings, bool Peaks, bool Fps,
     public string? Formats { get; init; }
 
     /// <summary>What's left out even so, a bit per <see cref="GridItem"/>: it's in another window (see <see cref="Modules"/>).</summary>
-    public int Without { get; init; }
+    public long Without { get; init; }
 
     public bool Has(GridItem item) => (Without >> (int)item & 1) == 0;
+
+    /// <summary>The pictures of the hardware, for a frame setup that has them in its boxes.</summary>
+    public PictureSet? Pictures { get; init; }
 
     public static readonly Contents Everything = new(Reading.All, Peaks: true, Fps: true, LargeMemory: true, new Look().Messages[^1], Status.Warning);
 }
@@ -297,6 +304,7 @@ internal sealed class Readout : IDisposable
     private readonly List<Rectangle> _dividers = new(); // one line: between the components, 1 px wide
     private readonly List<Rectangle> _boxes = new(); // a frame setup's
     private readonly List<Rectangle> _rules = new(); // and the thin lines between those (see GridRules)
+    private readonly List<(PicturePart Part, Rectangle Area)> _pictures = new();
     private readonly List<(LookColor What, Rectangle Area)> _graphs = new();
     private readonly List<LookColor> _edgeGraphs = new(); // those to place along an edge, when the rest is laid out
     private TextFormatFlags _valueFlags = Right;
@@ -351,8 +359,11 @@ internal sealed class Readout : IDisposable
         .Concat(new Part?[] { Part.Status, Part.Status }).Zip(TextAreas)
         .Concat(_graphs.Where(_ => Contents.Graphs.Place is GraphPlace.Behind or GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below).Select(g => (Look.MovedWith(g.What), g.Area))).ToList();
 
+    /// <summary>Where the pictures of the hardware are.</summary>
+    internal IReadOnlyList<(PicturePart Part, Rectangle Area)> PictureAreas => _pictures;
+
     /// <summary>Whether there's nothing in it.</summary>
-    public bool IsEmpty => _labels.Count == 0 && _cells.Count == 0 && _status is null;
+    public bool IsEmpty => _labels.Count == 0 && _cells.Count == 0 && _pictures.Count == 0 && _status is null;
 
     /// <param name="arrangement">Boxes to place the texts by, instead of the user's frame setup; they aren't drawn.</param>
     /// <param name="useGrid">Whether the user's frame setup is used, where no arrangement is given: the MiniMon window's is, a module's not.</param>
@@ -403,6 +414,7 @@ internal sealed class Readout : IDisposable
         _dividers.Clear();
         _boxes.Clear();
         _rules.Clear();
+        _pictures.Clear();
         _graphs.Clear();
         _edgeGraphs.Clear();
         _status = null;
@@ -785,6 +797,8 @@ internal sealed class Readout : IDisposable
             for (int i = 0; i < rectangles.Count; i++)
                 rectangles[i] = new Rectangle(rectangles[i].X + x, rectangles[i].Y + y, rectangles[i].Width, rectangles[i].Height);
         }
+        for (int i = 0; i < _pictures.Count; i++)
+            _pictures[i] = _pictures[i] with { Area = new Rectangle(_pictures[i].Area.Location + new Size(x, y), _pictures[i].Area.Size) };
         for (int i = 0; i < _graphs.Count; i++)
             _graphs[i] = _graphs[i] with { Area = new Rectangle(_graphs[i].Area.X + x, _graphs[i].Area.Y + y, _graphs[i].Area.Width, _graphs[i].Area.Height) };
         if (_status is Point p)
@@ -1036,8 +1050,11 @@ internal sealed class Readout : IDisposable
         return extra > 0 ? part != Look.PartOf(_extras[extra - 1].What) : _components.Length > 0 && !_fps || _fps && part is not null;
     }
 
-    /// <summary>One of a box's texts, with the room it needs. Neither a value nor a name: the status message.</summary>
-    private sealed record Placed(LookColor What, Cell? Value, Component? Name, int Width);
+    /// <summary>One of a box's texts, with the room it needs. Neither a value nor a name: the status message, or a picture.</summary>
+    private sealed record Placed(LookColor What, Cell? Value, Component? Name, int Width)
+    {
+        public (PicturePart Part, Size Size)? Picture { get; init; }
+    }
 
     /// <summary>A frame setup: the texts in boxes. Null if nothing that's shown is in any of them.</summary>
     private Size? LayOutGrid(FrameSetup grid)
@@ -1046,11 +1063,17 @@ internal sealed class Readout : IDisposable
         {
             var label = item switch
             {
-                <= GridItem.GpuFree => LookColor.GpuLabel,
-                <= GridItem.RamFree => LookColor.RamLabel,
+                <= GridItem.GpuFree or GridItem.GpuPicture => LookColor.GpuLabel,
+                <= GridItem.RamFree or GridItem.RamPicture => LookColor.RamLabel,
                 _ => LookColor.CpuLabel,
             };
             var component = Array.Find(_components, c => c.What == label);
+            if (PictureSet.PartOf(item) is PicturePart part)
+            {
+                // It goes with its values: without any, it would show nothing.
+                var its = component is null || !Contents.Has(item) || Contents.Pictures is not { } pictures ? Size.Empty : pictures[part].At(_scale * _look.TextSize / 100 * pictures.Size / 100);
+                return its.IsEmpty ? null : new Placed(default, null, null, its.Width) { Picture = (part, its) };
+            }
             var cell = item switch
             {
                 GridItem.GpuTemp or GridItem.RamTemp or GridItem.CpuTemp => component?.Temp,
@@ -1059,7 +1082,7 @@ internal sealed class Readout : IDisposable
                 GridItem.GpuMemory or GridItem.RamMemory => component?.Memory,
                 GridItem.GpuFree or GridItem.RamFree => component?.Free,
                 GridItem.Fps when _fps => FpsCell,
-                >= GridItem.GpuHotSpot => Array.Find(_extras, c => Extras.Of(c.What)!.Box == item),
+                _ when Extras.Has(item) => Array.Find(_extras, c => Extras.Of(c.What)!.Box == item),
                 _ => null,
             };
             int Framed(LookColor what, int width) => FrameRoom(what) is var room ? room.Left + width + room.Right : width;
@@ -1182,9 +1205,12 @@ internal sealed class Readout : IDisposable
             int lead = !tiled ? edgeY : IsTiled(done - 1) ? S(2) : end, tail = !tiled ? edgeY : IsTiled(done + 1) ? S(2) : end;
             int more = grid.Loose ? 0 : _extra.Height * (done + 1) / rows.Count - _extra.Height * done / rows.Count;
             done++;
-            var inRow = filled.Where(b => b.Row == r).SelectMany(b => b.Items).Select(i => i.What).ToList();
-            int height = BandOf(0, inRow).Height + lead + tail + more;
-            var row = BandOf(y + lead + more / 2, inRow);
+            var inRow = filled.Where(b => b.Row == r).SelectMany(b => b.Items).ToList();
+            var texts = inRow.Where(i => i.Picture is null).Select(i => i.What).ToList();
+            // A picture may be higher than the texts beside it: then those are in the middle. On their own, pictures all stand on the same line.
+            int high = BandOf(0, texts).Height, tall = Math.Max(high, inRow.Max(i => i.Picture?.Size.Height ?? 0));
+            int height = tall + lead + tail + more;
+            var row = BandOf(y + lead + more / 2 + (tall - high) / 2, texts);
             bool under = done > 1 && filled.Count(b => b.Row == r) == 1 && open.Any(o => o is not null); // a box below all the columns
             if (done > 1 && (grid.Rules == GridRules.Rows || grid.Rules == GridRules.Columns && under))
                 _rules.Add(new Rectangle(edgeX, (above + y - hair + 1) / 2, wide - 2 * edgeX, hair));
@@ -1221,7 +1247,9 @@ internal sealed class Readout : IDisposable
                 foreach (var i in b.Items)
                 {
                     int before = GraphRoomBefore(i.What), inside = left + FrameRoom(i.What).Left;
-                    if (i.Value is not null)
+                    if (i.Picture is var (its, size))
+                        _pictures.Add((its, new Rectangle(new Point(left, y + lead + more / 2 + (tall - size.Height) / (high > 0 ? 2 : 1)), size)));
+                    else if (i.Value is not null)
                         Place(i.Value, inside + before, inside + before + SlotFor(i.What, Contents.LargeMemory), row);
                     else if (i.Name is not null)
                         _labels.Add((i.Name.Label, i.What, i.Name.Color, inside, TopOf(i.What, row)));
@@ -1271,6 +1299,16 @@ internal sealed class Readout : IDisposable
                 g.DrawPath(line, path);
         }
         g.Restore(state);
+    }
+
+    /// <summary>Draws the pictures of the hardware, in the colors of what they show.</summary>
+    public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter)
+    {
+        foreach (var (part, area) in _pictures)
+        {
+            var (temperature, load) = v.Levels[part];
+            painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, temperature, load, _look.WarmFrom, _look.HotAbove, palette);
+        }
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>

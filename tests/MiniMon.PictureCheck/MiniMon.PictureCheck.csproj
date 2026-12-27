@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Checks what's behind the pictures of the hardware: what MiniMon makes of a PC, what it takes from an answer of the
+       database, cutting out, the folder, the search from start to end, and that the program that opens foreign pictures is
+       closed off. A server of its own on this PC answers instead of the internet, with drawn pictures. Nothing here ships.
+       A program without a window, as MiniMon is: a console's can't start the closed-off one. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <StartupObject>PictureCheck.Checks</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\MiniMon\*.cs" LinkBase="MiniMon" />
+    <Compile Include="..\..\src\MiniMon\Pictures\*.cs" LinkBase="Pictures" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="Mono.Posix.NETStandard" Version="1.0.0" ExcludeAssets="all" /> <!-- as in MiniMon.csproj -->
+  </ItemGroup>
+
+</Project>
