@@ -626,7 +626,19 @@ internal static class Checks
                 Check("it fits a screen with 1080 lines", window.ClientSize.Height <= 1080 - 72 - 47, window.ClientSize.Height);
         }
         Forget();
-        pictures.On = true;
+        // Shown where there's no screen, and without getting the keyboard: this may run while somebody works.
+        using (var window = new PicturesForm(pictures, (_, _, _) => { }, () => false, () => { }, 1) { StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) })
+        {
+            ShowWindow(window.Handle, 8 /* SW_SHOWNA */);
+            var (get, box) = (window.Controls.OfType<Button>().First(b => b.Text == "Get real photos"), window.Controls.OfType<CheckBox>().First());
+            Check("while it's off, the window has a button for it, and no box", get.Visible && !box.Visible, $"{get.Visible}, {box.Visible}");
+            get.PerformClick();
+            Check("the button turns it on, and then there's a box to turn it off", pictures.On && !get.Visible && box is { Visible: true, Checked: true }, $"{pictures.On}, {get.Visible}, {box.Visible}");
+            box.Checked = false;
+            Check("the box turns it off, and there's the button again", !pictures.On && !pictures.IsSearching && get.Visible && !box.Visible, $"{pictures.On}, {get.Visible}, {box.Visible}");
+            Forget();
+            get.PerformClick();
+        }
         Done("turned on");
         Check("all have a photo", PictureStore.IsId(Of(PicturePart.Gpu)) && PictureStore.IsId(Of(PicturePart.Cpu)) && PictureStore.IsId(Of(PicturePart.Ram)), $"{Of(PicturePart.Gpu)}, {Of(PicturePart.Ram)}, {Of(PicturePart.Cpu)}");
         string best = Of(PicturePart.Gpu);
@@ -732,6 +744,9 @@ internal static class Checks
     }
 
     /// <summary>Waits until it's so. MiniMon follows its search with a timer, so messages go on meanwhile.</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int how);
+
     private static bool Within(double seconds, Func<bool> isSo)
     {
         for (var clock = Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < seconds; Thread.Sleep(20))

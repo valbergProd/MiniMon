@@ -86,7 +86,7 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 
 ### Pictures of your hardware
 
-Pick the **Showcase** design, or choose **Hardware pictures…** in the right-click menu. MiniMon draws your graphics card, memory and processor itself, until you check **Get pictures of my hardware from the internet**.
+Pick the **Showcase** design, or choose **Hardware pictures…** in the right-click menu. MiniMon draws your graphics card, memory and processor itself, until you press **Get real photos** in the window that opens.
 
 - **It knows what you have:** your graphics card, often down to the model, your memory and your processor. In a laptop, it's the laptop.
 - **The real thing, or the closest to it:** if there's no picture of your exact model, you get the one that looks most like it, and MiniMon says so.
@@ -319,7 +319,7 @@ A module is a part of MiniMon in a window of its own:
 - **What's sent:** the search words you see in the window, such as *ASUS TUF Gaming GeForce RTX 4090 OG*, and that it's MiniMon asking. The two lists are fetched whole and looked through on your PC, so nobody learns your card's number. Like any website, those it asks see your internet address. No serial numbers, and nothing else about you or your PC.
 - **When:** once for each part, when you turn it on or have something new in your PC. The pictures are kept in *%LOCALAPPDATA%\MiniMon\Pictures*. **More…** and **Search** ask again. The database answers a limited number of searches a day.
 - **Not the one you want?** Pick another, change the search words (leave them empty to get MiniMon's own back), or use your own photo (PNG or JPEG). Your choice stays until you change it.
-- **Turned off,** it stops at once and draws your hardware again. Your own photos stay. **Delete found pictures** removes all that came from the internet.
+- **To turn it off,** uncheck **Get pictures of my hardware from the internet**: it stops at once, and draws your hardware again. Your own photos stay. **Delete found pictures** removes all that came from the internet.
 - **Kept apart:** the pictures are fetched by a process with ordinary rights, also when MiniMon runs as administrator, and each is opened in another that can't reach your files or the internet. (Where Windows can't start that one, as with a .NET that isn't in *Program Files*, the first one opens them.)
 - **Not to share:** they belong to the shops and makers they come from, and are for your own screen. A profile you export has none of them in it.
 

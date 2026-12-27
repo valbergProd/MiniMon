@@ -7,7 +7,7 @@ internal sealed class PicturesForm : DarkForm
 {
     private const int Wide = 760, RowHeight = 152, FirstRow = 138;
 
-    private static readonly Color Amber = Color.FromArgb(0xFF, 0xB6, 0x48);
+    private static readonly Color Amber = Color.FromArgb(0xFF, 0xB6, 0x48), Accent = Color.FromArgb(0x2F, 0x6F, 0xD6);
 
     /// <summary>One product, with what belongs to it in the window.</summary>
     private sealed record Row(Label Name, Control Preview, TextBox Words, Button Search, Strip Strip, Label Said)
@@ -19,8 +19,8 @@ internal sealed class PicturesForm : DarkForm
     private readonly Func<bool> _areShown;
     private readonly List<Row> _rows = new();
     private readonly CheckBox _on;
-    private readonly Button _delete, _showcase;
-    private readonly Label _problem;
+    private readonly Button _get, _delete, _showcase;
+    private readonly Label _question, _problem;
     private readonly Font _bold;
     private readonly System.Windows.Forms.Timer _now = new() { Interval = 1000 }; // for the previews' colors
     private bool _filling;
@@ -35,18 +35,22 @@ internal sealed class PicturesForm : DarkForm
         _areShown = areShown;
         _bold = new Font(Font, FontStyle.Bold);
 
+        // A box to check was too easy to miss: while it's off, there's a question and its button.
+        _question = Say("Want real photos of your hardware?", 16, 10, 400);
+        _get = Press("Get real photos", Wide - 176, 8, 160, () => _pictures.On = true);
+        _get.BackColor = _get.FlatAppearance.BorderColor = Accent;
         _on = Check("Get pictures of my hardware from the internet", 16, 12, 400);
-        _on.Font = _bold;
+        _question.Font = _get.Font = _on.Font = _bold;
         _on.CheckedChanged += (_, _) =>
         {
             if (!_filling)
                 _pictures.On = _on.Checked;
         };
         // What it does has to be said before it does it: it's off until the user turns it on.
-        Say("When it's on, MiniMon looks up your graphics card's model in two lists on GitHub (OpenRGB's and the PCI ID Project's), sends the search words below " +
+        Say("For that, MiniMon looks up your graphics card's model in two lists on GitHub (OpenRGB's and the PCI ID Project's), sends the search words below " +
             "to the product database upcitemdb.com, and gets pictures from the shops it finds there and from Wikimedia Commons. If there's none of your exact model, " +
             "it takes the closest. It makes their background transparent. Like any website, those see your internet address, but nothing else about you or your PC " +
-            "is sent. The pictures stay on this PC. When it's off, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
+            "is sent. The pictures stay on this PC. Without them, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
 
         int y = FirstRow;
         foreach (var part in pictures.Parts.DistinctBy(p => p.Key))
@@ -141,7 +145,14 @@ internal sealed class PicturesForm : DarkForm
         if (IsDisposed)
             return;
         _filling = true;
-        _on.Checked = _pictures.On;
+        // One or the other, and the keyboard goes along.
+        bool on = _on.Checked = _pictures.On;
+        Control there = on ? _on : _get, gone = on ? _get : _on;
+        there.Visible = true;
+        if (gone.Focused)
+            there.Select();
+        gone.Visible = false;
+        _question.Visible = !on;
         foreach (var row in _rows)
         {
             // Its model may have been looked up since.
