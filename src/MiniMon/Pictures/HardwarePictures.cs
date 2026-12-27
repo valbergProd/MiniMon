@@ -35,6 +35,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     {
         (_settings, _parts) = (settings, parts);
         _follow.Tick += (_, _) => Follow();
+        _again.Tick += (_, _) => FindNew();
         _tidy.Tick += (_, _) =>
         {
             _tidy.Stop();
@@ -45,6 +46,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     public void Dispose()
     {
         _follow.Dispose();
+        _again.Dispose();
         _tidy.Dispose();
         _search?.Dispose();
         _work?.Dispose();
@@ -120,6 +122,21 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
 
     // ---- What the user wants -----------------------------------------------------------------
 
+    /// <summary>Whether there's somewhere to show pictures, or the window where they're chosen is open. Only then it searches by itself: nothing is sent for someone who has none.</summary>
+    public bool Needed
+    {
+        get => _needed;
+        set
+        {
+            bool begins = value && !_needed;
+            _needed = value;
+            if (begins)
+                FindNew();
+        }
+    }
+
+    private bool _needed;
+
     /// <summary>Whether pictures come from the internet. Turned on, it searches for what has never been searched for.</summary>
     public bool On
     {
@@ -148,6 +165,8 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     {
         _search?.Dispose();
         _search = null;
+        _again.Stop();
+        _wentWrong = 0;
         if (!IsSearching || _isWork)
             return;
         for (int i = 0; i < 100 && PictureFinder.IsRunning; i++)
@@ -173,15 +192,38 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     private bool WasSearched(HardwarePart part) => FoundOf(part) is { } found &&
         (ChoiceOf(part).Words is { Length: > 0 } own ? found.Words == own : part.Words.Length > 0 ? found.Words.Length > 0 : found.Pictures.Any(p => p.From != PictureFinder.Own));
 
-    /// <summary>Searches for what's new in the PC, if the user wants pictures from the internet. What was searched for once isn't again, unless that was interrupted.</summary>
-    public void FindNew()
+    /// <summary>Searches for what's new in the PC, if pictures are needed and may come from the internet. What was searched for once isn't again, unless that was interrupted.</summary>
+    private void FindNew()
     {
+        _again.Stop();
         _findAfter = IsSearching; // one at a time: then that's next
-        if (!_settings.PicturesOn || IsSearching)
+        if (!_settings.PicturesOn || !_needed || IsSearching)
             return;
         var fresh = Parts.Where(p => !WasSearched(p)).DistinctBy(p => p.Key).ToList();
         if (fresh.Count > 0)
             Start(fresh[0].Key, PictureFinder.Find(_store, _search ??= new Leash(), fresh.Select(Asked)));
+    }
+
+    private readonly System.Windows.Forms.Timer _again = new();
+    private int _wentWrong; // how many times in a row
+
+    /// <summary>When it searches again by itself for what it couldn't search for; null if there's nothing like that.</summary>
+    public TimeSpan? TriesAgainIn => _again.Enabled ? TimeSpan.FromMilliseconds(_again.Interval) : null;
+
+    /// <summary>
+    /// A search is over. If it went wrong, that may be for now: Windows has just started and isn't connected yet, or the database has had enough
+    /// searches for today. So it's tried again, after a longer wait each time: 1, 5, 25 minutes, 2 hours, and then every 10.
+    /// </summary>
+    private void TryAgain()
+    {
+        _again.Stop();
+        if (!_settings.PicturesOn || Parts.All(WasSearched))
+        {
+            _wentWrong = 0;
+            return;
+        }
+        _again.Interval = (int)TimeSpan.FromMinutes(Math.Min(600, Math.Pow(5, _wentWrong++))).TotalMilliseconds;
+        _again.Start();
     }
 
     /// <summary>Searches for a part (again), from now on with these words; without any, for what MiniMon makes of the hardware.</summary>
@@ -240,6 +282,8 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         Doing = started ? (key, "Starting") : ("", "");
         Problem = started ? "" : "MiniMon couldn't start its search.";
         _follow.Enabled = started;
+        if (!started && !isWork)
+            TryAgain();
         Changed?.Invoke();
     }
 
@@ -280,6 +324,8 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         }
         if (over && _findAfter)
             FindNew();
+        else if (over)
+            TryAgain();
         Changed?.Invoke();
     }
 
@@ -317,12 +363,24 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         return pixels;
     }
 
+    /// <summary>While the window's edges are dragged, the pictures are stretched from the size they had: to size them properly takes too long for each step of that.</summary>
+    public bool Hurried { get; set; }
+
     /// <summary>Draws a part's picture. The colored ones are kept, so this is only work when a value has changed.</summary>
     public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, Level now, int warmFrom, int hotAbove, Palette palette)
     {
         if (area.Width < 1 || area.Height < 1)
             return;
         var ready = _ready.Find(r => r.Id == shown.Id && r.Plain.Width == area.Width && r.Plain.Height == area.Height);
+        if (ready is null && Hurried && _ready.Where(r => r.Id == shown.Id && r.Drawn is not null).MaxBy(r => r.Used) is { } last)
+        {
+            var state = g.Save();
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(last.Picture, area);
+            g.Restore(state);
+            return;
+        }
         if (ready is null)
         {
             if (Source(shown.Id) is not { } source)

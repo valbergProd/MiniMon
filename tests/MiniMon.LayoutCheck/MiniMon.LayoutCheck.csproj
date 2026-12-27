@@ -31,6 +31,7 @@
     <Compile Include="..\..\src\MiniMon\Pictures\Pixels.cs" Link="Pixels.cs" />
     <Compile Include="..\..\src\MiniMon\ReadyMade.cs" Link="ReadyMade.cs" />
     <Compile Include="..\..\src\MiniMon\FrameSetup.cs" Link="FrameSetup.cs" />
+    <Compile Include="..\..\src\MiniMon\FrameSetup.Flow.cs" Link="FrameSetup.Flow.cs" />
     <Compile Include="..\..\src\MiniMon\Graphs.cs" Link="Graphs.cs" />
     <Compile Include="..\..\src\MiniMon\GraphPainter.cs" Link="GraphPainter.cs" />
     <Compile Include="..\..\src\MiniMon\Chrome.cs" Link="Chrome.cs" />

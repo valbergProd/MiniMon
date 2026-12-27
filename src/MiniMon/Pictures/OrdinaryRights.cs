@@ -12,6 +12,22 @@ internal static class OrdinaryRights
     /// <summary>Whether MiniMon has an administrator's rights. (The tests say no: GitHub runs them as one.)</summary>
     public static bool IsElevated { get; internal set; } = Elevated();
 
+    /// <summary>Whether this user is an administrator whose programs run without those rights until Windows has asked. For another, someone else would have to
+    /// sign in for it, and MiniMon would run as that one: with other settings.</summary>
+    public static bool CanRise
+    {
+        get
+        {
+            const int elevationType = 18, limited = 3; // TokenElevationType, TokenElevationTypeLimited
+            using var identity = WindowsIdentity.GetCurrent();
+            return GetTokenInformation(identity.Token, elevationType, out int type, sizeof(int), out _) && type == limited;
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int what, out int value, int size, out int needed);
+
     private static bool Elevated()
     {
         using var identity = WindowsIdentity.GetCurrent();

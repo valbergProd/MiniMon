@@ -165,7 +165,7 @@ internal sealed class AppearanceForm : Form
     private readonly List<(CheckBox Box, GridItem Picture)> _pictures = new();
     private readonly NumericUpDown _pictureSize, _pictureStrength;
     private readonly ComboBox _pictureColor;
-    private readonly CheckBox _pictureFill, _pictureReleased;
+    private readonly CheckBox _pictureFill, _pictureFlow, _pictureReleased;
     private readonly ComboBox _divider;
     private readonly NumericUpDown _dividerWidth, _dividerHeight;
     private readonly CheckBox _dividerFollows;
@@ -593,10 +593,14 @@ internal sealed class AppearanceForm : Form
         _pictureStrength.ValueChanged += (_, _) => ChangePictures(p => p with { Strength = (int)_pictureStrength.Value });
         _pictureFill = Put(Check("In color only up to the load, like a gauge"), x, y += S(34), w, S(22));
         _pictureFill.CheckedChanged += (_, _) => ChangePictures(p => p with { Fill = _pictureFill.Checked });
+        _pictureFlow = Put(Check("Rearrange them when I resize the window"), x, y += S(26), w, S(22));
+        _pictureFlow.CheckedChanged += (_, _) => Change(() => _look.Grid.Flow = _pictureFlow.Checked);
+        _saveTip.SetToolTip(_pictureFlow, "As many side by side as gives the largest pictures and text: all on one line in a wide window,\nbelow each other in a narrow one. Unchecked, they stay where Frame setup has them.");
         _pictureReleased = Put(Check("Also in released windows of the GPU, RAM and CPU"), x, y += S(26), w, S(22));
         _pictureReleased.CheckedChanged += (_, _) => ChangePictures(p => p with { Released = _pictureReleased.Checked });
         var choose = Put(new Button { Text = "Choose the pictures…" }, x, y += S(34), S(150), S(27));
         choose.Click += (_, _) => host.ChoosePictures();
+        _saveTip.SetToolTip(choose, "MiniMon gets photos of your hardware from the internet.\nPick others, use your own, or turn that off.");
         Put(new Label { Text = "Low, medium and high have the colors and limits under Automatic colors. To move a picture to another box, use Frame setup → Edit boxes.", ForeColor = Text2 }, x, y + S(38), w, S(54));
 
         _making = Page.Graphs;
@@ -1608,6 +1612,8 @@ internal sealed class AppearanceForm : Form
         (_pictureSize.Value, _pictureStrength.Value) = (pictures.Size, pictures.Strength);
         _pictureColor.SelectedIndex = (int)pictures.Color;
         (_pictureFill.Checked, _pictureReleased.Checked) = (pictures.Fill, pictures.Released);
+        _pictureFlow.Checked = grid.Flow;
+        _pictureFlow.Enabled = grid.On && _pictures.Count(p => p.Box.Checked) > 1;
         _pictureStrength.Enabled = pictures.Color != PictureColor.None;
         var graphs = _look.Graphs;
         _graphs.SelectedIndex = Array.FindIndex(GraphLook.Places, p => p.Place == graphs.Place);

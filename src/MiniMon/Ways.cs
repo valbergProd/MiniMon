@@ -2,9 +2,10 @@ namespace MiniMon;
 
 /// <summary>
 /// A way to arrange what the MiniMon window shows: the table, one long line, or one of the others for
-/// windows of other shapes. The window gets the one with the largest text in the room there is.
+/// windows of other shapes. The window gets the one with the largest text in the room there is. The same goes for
+/// a frame setup that arranges its parts for that (see <see cref="FrameSetup.Flow"/>).
 /// </summary>
-/// <param name="Setup">The boxes that place the texts (they aren't drawn); null for the table and the line.</param>
+/// <param name="Setup">The boxes that place the texts (only those of a frame setup are drawn); null for the table, the line, and the user's own frame setup as it is.</param>
 /// <param name="Favor">The usual ones are preferred: another must give clearly larger text.</param>
 /// <param name="Base">Its size at the standard text size, and at the smallest.</param>
 internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float Favor, Size Base, Size Smallest)
@@ -18,14 +19,14 @@ internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float F
 
     public Readout Make(float scale, Contents contents, Look look) => new(scale, OneLine, contents, look, Setup);
 
-    /// <summary>The ways there are, measured. With the user's own frame setup there's just that.</summary>
+    /// <summary>The ways there are, measured. With a frame setup there's just that, the first, and its parts arranged differently if it does that.</summary>
     /// <param name="isShown">Whether something is shown in the window: not hidden, nor released from it.</param>
     public static List<Way> All(Contents contents, Look look, float scale, float smallestScale, Func<GridItem, bool> isShown)
     {
         var ways = new List<Way>();
-        void Add(string name, bool oneLine, string? boxes, float favor)
+        void Add(string name, bool oneLine, FrameSetup? setup, float favor)
         {
-            var way = new Way(name, oneLine, boxes is null ? null : FrameSetup.Arrangement(boxes, GridAlign.Left), favor, default, default);
+            var way = new Way(name, oneLine, setup, favor, default, default);
             Size SizeAt(float s)
             {
                 using var readout = way.Make(s, contents, look);
@@ -34,11 +35,13 @@ internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float F
             ways.Add(way with { Base = SizeAt(scale), Smallest = SizeAt(smallestScale) });
         }
         Add(Table, oneLine: false, null, 1);
+        foreach (var (name, setup) in look.Grid.Flowed(isShown))
+            Add(name, oneLine: false, setup, 1);
         if (look.Grid.On)
             return ways;
         Add(Line, oneLine: true, null, 1);
         foreach (var (name, boxes, favor) in Boxes(isShown))
-            Add(name, oneLine: false, boxes, favor);
+            Add(name, oneLine: false, FrameSetup.Arrangement(boxes, GridAlign.Left), favor);
         return ways;
     }
 

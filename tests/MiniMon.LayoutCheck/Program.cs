@@ -434,12 +434,15 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
             fresh.Restore(ReadyMade.Profile(name, own, Shows));
             Check($"{name} with {some}, {drives} drives: as if it had been chosen now", fresh.FontsKey == own.FontsKey && fresh.Grid.Key == own.Grid.Key);
             Check($"{name}, {drives} drives: their texts are like the graphics card's", Enumerable.Range(0, drives).All(i => own.TextOf(Drives.At(LookColor.Drive1Label, i)) == own.TextOf(LookColor.GpuLabel)
-                && own.TextOf(Drives.At(LookColor.Drive1Temp, i)) == own.TextOf(LookColor.GpuTemp) && own.TextOf(Drives.At(LookColor.Drive1Load, i)) == own.TextOf(LookColor.GpuLoad))
+                && own.TextOf(Drives.At(LookColor.Drive1Temp, i)) == own.TextOf(LookColor.GpuTemp) && own.TextOf(Drives.At(LookColor.Drive1Load, i)) == own.TextOf(LookColor.GpuLoad) with { Size = 100 })
                 && (drives == 0 || own.TextOf(LookColor.BoardLabel) == own.TextOf(LookColor.GpuLabel)));
             Check($"{name}, {drives} drives: nothing is saved for a drive that isn't there", !own.Save().Any(l => Enumerable.Range(drives, Drives.Most - drives).Any(i => l.Contains($"Text.Drive{i + 1}"))));
             foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Drives.Kind(i) != GridItem.Drive1Used && Shows(i)))
                 Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
-            using var readout = new Readout(scale, false, withExtra with
+            // Those with pictures show a load large where there's no temperature.
+            Check($"{name} with {some}: what's large", new[] { (LookColor.GpuTemp, LookColor.GpuLoad, Reading.GpuTemp), (LookColor.CpuTemp, LookColor.CpuLoad, Reading.CpuTemp) }.All(p =>
+                !ReadyMade.HasPictures(name) || own.TextOf(p.Item2).Size == ((some & p.Item3) != 0 ? 100 : own.TextOf(p.Item1).Size) && own.TextOf(p.Item1).Size > 150));
+            var contents = withExtra with
             {
                 Readings = some, Peaks = peaks, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal, Pictures = picture is null ? null : picture with { Size = own.Pictures.Size },
                 Names = own.HardwareNamed ? new PartNames("ASUS TUF Gaming GeForce RTX 4090 OG OC", "Corsair Vengeance RGB Pro SL DDR4", "Core i7-12700")
@@ -447,7 +450,8 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                     Drives = PerDrive<string?>.Of(i => i < drives ? new[] { "WD_BLACK SN750 SE 1TB", "Crucial MX500 1TB", "Seagate BarraCuda 4TB", "ADATA XPG GAMMIX S70 BLADE 1TB" }[i] : null),
                     Board = drives > 0 ? "ASUS ROG STRIX B550-F GAMING (WI-FI)" : null,
                 } : default,
-            }, own);
+            };
+            using var readout = new Readout(scale, false, contents, own);
             var areas = readout.TextAreas;
             string which = $"{name} with {some}, top {peaks}, {drives} drives, {scale}";
             if (picture is not null)
@@ -469,6 +473,62 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 for (int j = i + 1; j < areas.Count; j++)
                     if (Rectangle.Intersect(areas[i], areas[j]) is { Width: > 1, Height: > 3 } both)
                         Check($"{which}: {areas[i]} and {areas[j]} overlap by {both.Size}", false);
+
+            // In a window of another shape, the same parts are on one line, on more, or below each other.
+            if (picture is null || picture != pictures[0] || peaks || scale != 1)
+                continue;
+            int count = readout.PictureAreas.Count;
+            bool IsThere(GridItem item) => PictureSet.PartOf(item) is not null || Shows(item);
+            var ways = Way.All(contents, own, 1, 0.75f, IsThere);
+            Check($"{which}: {string.Join(", ", ways.Select(w => w.Name))}", ways.Select(w => w.Name).Distinct().Count() == ways.Count
+                && ways.Count == Enumerable.Range(1, Math.Max(count, 1)).Select(lines => (count + lines - 1) / lines).Distinct().Count());
+            var texts = own.Grid.Rows > 0 ? Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).SelectMany(b => b.Items).Where(IsThere).Order().ToList() : [];
+            foreach (var way in ways.Skip(1))
+            {
+                using var other = way.Make(1, contents, own);
+                var (its, all) = (other.PictureAreas, other.TextAreas);
+                int lines = way.Name == "parts in a column" ? count : int.Parse(way.Name["parts in ".Length..]);
+                var onEach = its.GroupBy(p => all.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).Select(g => g.Count()).ToList();
+                Check($"{which}, {way.Name}: {string.Join(" + ", onEach)}", its.Count == count && onEach.Count == lines && onEach.SkipLast(1).All(n => n == (count + lines - 1) / lines) && onEach[^1] <= onEach[0]);
+                Check($"{which}, {way.Name}: the parts are in their order", its.OrderBy(p => all.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).ThenBy(p => p.Area.Left).Select(p => p.Part)
+                    .SequenceEqual(readout.PictureAreas.OrderBy(p => areas.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).ThenBy(p => p.Area.Left).Select(p => p.Part)));
+                Check($"{which}, {way.Name}: everything is there, once", all.Count == areas.Count && Enumerable.Range(0, way.Setup!.Rows).SelectMany(way.Setup.Boxes).SelectMany(b => b.Items).Order().SequenceEqual(texts));
+                Check($"{which}, {way.Name}: each picture is right above its name, and on nothing else", its.All(p => all.Any(a => a.Top >= p.Area.Bottom && a.Top - p.Area.Bottom < 30 && Math.Abs(a.Left + a.Right - p.Area.Left - p.Area.Right) <= 4)
+                    && !all.Any(a => a.IntersectsWith(p.Area)) && its.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
+                Check($"{which}, {way.Name}: within the window, and nothing overlaps", all.Concat(its.Select(p => p.Area)).All(new Rectangle(Point.Empty, other.Size).Contains)
+                    && !all.Where((a, i) => all.Take(i).Any(b => Rectangle.Intersect(a, b) is { Width: > 1, Height: > 3 })).Any());
+            }
+            if (count > 1)
+            {
+                string In(int width, int height) => Way.BestIn(ways, new Size(width, height)).Name;
+                Check($"{which}: on one line in a wide window, and below each other in a narrow one", In(6000, 300) == (count > 4 ? "parts in 1" : Way.Table) && In(250, 3000) == "parts in a column");
+                Check($"{which}: as it is in the window it asks for", Way.BestIn(ways, readout.Size).Name == Way.Table);
+            }
+        }
+    }
+
+    // A MiniMon before 2.0, started in between, drops the settings it doesn't know. Showcase has them again at the next start.
+    {
+        var its = new Look();
+        its.Restore(ReadyMade.Profile(ReadyMade.WithPictures, its));
+        var (snapshot, was) = (its.Snapshot(), its.Pictures);
+        (its.HardwareNamed, its.Pictures) = (false, PictureLook.Default);
+        Check("Showcase has back what an older MiniMon dropped", ReadyMade.Arrange(ReadyMade.WithPictures, its, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && its.HardwareNamed && its.Pictures == was && its.Snapshot() == snapshot);
+        // It's kept that the parts rearrange themselves, in a place where older ones see nothing they'd misread.
+        var saved = new Look();
+        foreach (var line in its.Save())
+            saved.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+        Check("that its parts rearrange themselves is kept", its.Grid.Flow && saved.Grid.Flow && saved.Grid.Key == its.Grid.Key && its.Save().Single(l => l.StartsWith("Look.GridStyle=")).Split('|').Length == 7);
+        saved.Grid.Flow = false;
+        Check("not unless that's wanted", Way.All(Contents.Everything, saved, 1, 0.75f, _ => true).Count == 1 && !new Look().Grid.Flow);
+        // The user's own boxes: with two parts in one, there's no telling them apart, and they stay as they are.
+        foreach (var (boxes, ways) in new[] { ("GpuName,RamName|CpuName/GpuTemp,RamTemp|CpuTemp", 1), ("GpuName|RamName|CpuName/GpuTemp|RamTemp|CpuTemp", 3), ("GpuName|GpuTemp/RamName|RamTemp/CpuName|CpuTemp", 3), ("GpuTemp|GpuName", 1) })
+        {
+            var mine = new Look();
+            (mine.Grid.On, mine.Grid.Flow) = (true, true);
+            mine.Grid.Use(boxes);
+            mine.Grid.Flow = true;
+            Check($"{boxes}: {ways} ways", Way.All(Contents.Everything, mine, 1, 0.75f, _ => true).Count == ways);
         }
     }
 

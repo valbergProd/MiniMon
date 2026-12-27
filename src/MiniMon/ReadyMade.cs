@@ -83,7 +83,7 @@ internal static class ReadyMade
             Crisp(l, accent: "#FF8000");
             l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
         }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
-        new(WithPictures, "Pictures of your hardware, in the color of its temperature and up to its load.", 20, Showcase, l =>
+        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Showcase, l =>
         {
             Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
             Crisp(l, accent: "#39414D");
@@ -92,8 +92,7 @@ internal static class ReadyMade
             // Only what goes by temperature and load is in their colors, as the pictures are.
             foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
                 l[other] = Look.ParseColor("#DDE3EA");
-            l.HardwareNamed = true;
-            l.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+            NameAndShow(l);
         }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
     };
 
@@ -105,8 +104,7 @@ internal static class ReadyMade
     /// </summary>
     /// <param name="name">Null for how MiniMon looks from the start.</param>
     /// <param name="isShown">What there is to arrange; all but the extra values if it isn't said.</param>
-    /// <param name="noRamTemp">See <see cref="Arrange"/>.</param>
-    public static string Profile(string? name, Look current, Func<GridItem, bool>? isShown = null, bool noRamTemp = false)
+    public static string Profile(string? name, Look current, Func<GridItem, bool>? isShown = null)
     {
         var design = name is null ? null : All.First(d => d.Name == name);
         var look = new Look();
@@ -120,7 +118,7 @@ internal static class ReadyMade
         design?.Make(look);
         look.TakeNames(current);
         if (design is not null)
-            Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item) && !FrameSetup.IsOther(item)), noRamTemp);
+            Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item) && !FrameSetup.IsOther(item)));
         return FormattableString.Invariant($"Design=Minimal\nTransparency={design?.Transparency ?? 0}\nTextTransparency=0\n{look.Snapshot()}");
     }
 
@@ -130,25 +128,28 @@ internal static class ReadyMade
     /// <summary>For what the hardware is called: a whole name would be too wide in the heavy font.</summary>
     private static readonly TextLook WholeName = TextLook.Default with { Size = 105 };
 
+    private static void NameAndShow(Look look)
+    {
+        look.HardwareNamed = true;
+        look.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+    }
+
     /// <summary>Whether one of them has pictures of the hardware.</summary>
     public static bool HasPictures(string? name) => Array.Exists(All, d => d.Name == name && d.Pictures);
 
     /// <summary>Arranges a look that's one of them for what's shown now.</summary>
-    /// <param name="noRamTemp">The memory has no thermometer, as most of it. Below a picture, another value is shown large then, and not a dash.</param>
     /// <returns>Whether that changed it.</returns>
-    public static bool Arrange(string name, Look look, Func<GridItem, bool> isShown, bool noRamTemp = false)
+    public static bool Arrange(string name, Look look, Func<GridItem, bool> isShown)
     {
         if (Array.Find(All, d => d.Name == name) is not Design design)
             return false; // of another version of MiniMon
-        if (design.Pictures && noRamTemp)
-        {
-            var all = isShown;
-            isShown = item => item is not (GridItem.RamTemp or GridItem.RamTop) && all(item);
-        }
-        string before = look.Grid.Key + look.FontsKey;
+        string Now() => $"{look.Grid.Key} {look.FontsKey} {look.HardwareNamed} {look.Pictures}";
+        string before = Now();
+        if (design.Pictures)
+            NameAndShow(look); // a MiniMon before 2.0 that was used in between has dropped these: it doesn't know them
         var shown = new Shown(isShown, look.Messages.Max(m => m.Length));
         look.Grid.Use(design.Layout(shown));
-        (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced, look.Grid.Rules) = (design.Even, design.Tiles, design.Even || design.Balanced, design.Rules);
+        (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced, look.Grid.Rules, look.Grid.Flow) = (design.Even, design.Tiles, design.Even || design.Balanced, design.Rules, design.Pictures);
         look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(isShown));
         if (design.Hero != 100)
         {
@@ -157,6 +158,13 @@ internal static class ReadyMade
             // Without a temperature it's the memory that's free: a longer text, so not as large.
             void Free(LookColor what, bool large) => look.SetText(what, look.TextOf(what) with { Size = large ? 100 + (design.Hero - 100) / 3 : 100 });
             Free(LookColor.RamFree, !isShown(GridItem.RamTemp));
+            // For the other two it's their load, below a picture.
+            void Load(LookColor what, bool large) => look.SetText(what, look.TextOf(what) with { Size = large ? design.Hero : 100 });
+            if (design.Pictures)
+            {
+                Load(LookColor.GpuLoad, !isShown(GridItem.GpuTemp));
+                Load(LookColor.CpuLoad, !isShown(GridItem.CpuTemp));
+            }
             // The drives and the motherboard look like the rest, also those the PC didn't have when this one was chosen.
             for (int i = 0; i < Drives.Most && design.Pictures; i++)
             {
@@ -170,7 +178,7 @@ internal static class ReadyMade
             if (design.Pictures && isShown(GridItem.BoardName))
                 look.SetText(LookColor.BoardLabel, WholeName);
         }
-        return look.Grid.Key + look.FontsKey != before;
+        return Now() != before;
     }
 
     /// <summary>A small picture of one for the menu: a number in its font and colors.</summary>

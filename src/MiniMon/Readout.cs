@@ -409,10 +409,15 @@ internal sealed class Readout : IDisposable
     /// <summary>Where the pictures of the hardware are.</summary>
     internal IReadOnlyList<(PicturePart Part, Rectangle Area)> PictureAreas => _pictures;
 
+    /// <summary>Whether a point is at one of a component's texts, or at its picture.</summary>
+    /// <param name="label">Its name.</param>
+    public bool IsAt(Point p, LookColor label, PicturePart picture) => _labels.Select(l => l.What).Concat(_cells.Select(c => c.Cell.What)).Zip(TextAreas).Any(t => t.Second.Contains(p) && Modules.ComponentOf(t.First) == label)
+        || _pictures.Any(i => i.Part == picture && i.Area.Contains(p));
+
     /// <summary>Whether there's nothing in it.</summary>
     public bool IsEmpty => _labels.Count == 0 && _cells.Count == 0 && _pictures.Count == 0 && _status is null;
 
-    /// <param name="arrangement">Boxes to place the texts by, instead of the user's frame setup; they aren't drawn.</param>
+    /// <param name="arrangement">Boxes to place the texts by, instead of the user's frame setup. They're only drawn if they're those of the user's (see <see cref="FrameSetup.Flow"/>).</param>
     /// <param name="useGrid">Whether the user's frame setup is used, where no arrangement is given: the MiniMon window's is, a module's not.</param>
     public Readout(float scale, bool oneLine, Contents contents, Look? look = null, FrameSetup? arrangement = null, bool useGrid = true)
     {
@@ -428,7 +433,7 @@ internal sealed class Readout : IDisposable
         DividersKey = _look.DividersKey;
         MovesKey = _look.MovesKey;
         _grid = arrangement ?? (useGrid && _look.Grid.On ? _look.Grid : null);
-        _paintsBoxes = arrangement is null;
+        _paintsBoxes = arrangement is null or { Loose: false };
         _fps = contents.Fps && contents.Has(GridItem.Fps);
         _message = contents.Has(GridItem.Status) ? contents.StatusMessage : null;
 
@@ -1259,6 +1264,8 @@ internal sealed class Readout : IDisposable
             {
                 bool sameTile = IsTiled(done - 1) && IsTiled(done);
                 y += (grid.Loose ? RowGap(grid.Gap) : sameTile ? 0 : gap) + (StartsPart(r) ? apart + (int)(taller * part) : taller);
+                if (!grid.Loose && !sameTile && filled.Any(b => b.Row == r && b.Items.Any(i => i.Picture is not null)) && !filled.Any(b => b.Row == r && b.Items.Any(i => i.Picture is null)))
+                    y += Gap(8); // a line of pictures begins, and what's above it belongs to others
                 if (!sameTile)
                     FinishTiles();
             }

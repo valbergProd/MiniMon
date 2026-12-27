@@ -116,6 +116,25 @@ function Test-Window([string]$File, [scriptblock]$Do) {
     }
 }
 
+# For the temperatures MiniMon starts itself again, as administrator. That one waits until the first has closed, and then it opens.
+function Test-Again([string]$File) {
+    $script:next = $null
+    try {
+        Test-Window $File {
+            $script:next = Start-Here $File "--after $($process.Id)"
+            Start-Sleep 2
+            if ($next.HasExited -or [MiniMonTests.Window]::Of($next.Id) -ne 0) { throw 'the one that takes its place didn''t wait for it to close' }
+        }
+        $process = $next
+        Wait-Until 'its window opened, after the one before it had closed' { [MiniMonTests.Window]::Of($next.Id) -ne 0 }
+        (Start-Here $File '--exit').WaitForExit()
+        if (-not $next.WaitForExit(10000)) { throw 'the second one didn''t close when it was asked to' }
+    }
+    finally {
+        if ($next -and -not $next.HasExited) { $next.Kill(); $next.WaitForExit() }
+    }
+}
+
 function Wait-Until([string]$What, [scriptblock]$Is) {
     for ($i = 0; $i -lt 300; $i++) {
         if ($process.HasExited) { throw ('it ended before {0}: exit code 0x{1:X8}' -f $What, $process.ExitCode) }
@@ -199,7 +218,7 @@ try {
         # And a look of the user's own has the same window again after one of MiniMon's, which needs another. This one has a frame.
         Test 'HeatCheck' {
             $settings = "$here\user\AppData\Roaming\MiniMon"
-            [IO.File]::AppendAllText("$settings\settings.ini", "ShowStatus=False`r`nPicturesAsked=True`r`n")
+            [IO.File]::AppendAllText("$settings\settings.ini", "ShowStatus=False`r`nPictures=False`r`n")
             New-Item -ItemType Directory "$settings\profiles" | Out-Null
             [IO.File]::WriteAllText("$settings\profiles\Mine.ini", "Design=Minimal`nColor.Border=#FF8000`nLook.Border=3`nLook.BackgroundEdges=6|6|6|6`nLook.TextSize=80")
             $temperature = "$work\HeatCheck\heat-test.txt"
@@ -224,7 +243,7 @@ try {
         }
 
         if ($Exe) {
-            Test 'MiniMon.exe' { Test-Window $Exe {}; Test-Unpacked }
+            Test 'MiniMon.exe' { Test-Again $Exe; Test-Unpacked }
             Test 'Pictures' { Test-Picture $Exe; Test-Unpacked }
         }
     }

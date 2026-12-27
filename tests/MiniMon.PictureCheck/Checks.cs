@@ -768,9 +768,20 @@ internal static class Checks
         void Done(string what) => Check($"{what}: it ends", Within(30, () => !pictures.IsSearching) && pictures.Problem == "", pictures.Problem);
         void Forget() { lock (server.Asked) server.Asked.Clear(); }
 
-        Check("off from the start: all are drawn, and nothing is asked", !pictures.On && Drawn(card, memory, processor) && !pictures.IsSearching && !pictures.HasFound);
-        pictures.FindNew();
-        Check("off is off", !pictures.IsSearching);
+        Forget();
+        Check("on from the start, but nothing is asked while no pictures are shown", pictures.On && Drawn(card, memory, processor) && !Within(1, () => pictures.IsSearching || server.Asked.Count > 0) && !pictures.HasFound);
+        pictures.Needed = true;
+        Check("as soon as they are, it searches, and says for what", pictures.IsSearching && Within(20, () => server.Asked.Contains($"search {card.Words[0]}")) && pictures.Doing.Key == card.Key, $"{pictures.Doing}, {server.Asked.FirstOrDefault()}");
+        Done("by itself");
+        Check("all have a photo by itself", new[] { PicturePart.Gpu, PicturePart.Ram, PicturePart.Cpu }.All(p => PictureStore.IsId(Of(p))) && pictures.TriesAgainIn is null, pictures.TriesAgainIn);
+        (pictures.Needed, pictures.Needed) = (false, true);
+        Check("shown again another time: that's not another search", !pictures.IsSearching);
+        pictures.Delete();
+        Done("deleted for the next");
+        Forget();
+        pictures.Needed = false;
+        pictures.Needed = true;
+        Check("off is off", !pictures.On && !pictures.IsSearching && !Within(1, () => server.Asked.Count > 0) && !AppSettings.Load().PicturesOn);
         foreach (float scale in new[] { 1, 1.25f, 1.5f, 1.75f, 2, 2.25f, 2.5f, 3 })
         {
             using var window = new PicturesForm(pictures, (_, _, _) => { }, () => false, () => { }, scale);
@@ -901,9 +912,25 @@ internal static class Checks
         Forget();
         using (var next = new HardwarePictures(AppSettings.Load(), [card with { Words = ["ASUS GeForce RTX 4090 OC graphics card"] }, memory, processor]))
         {
-            next.FindNew();
+            next.Needed = true;
             Check("another start, and another name for the same card: it isn't searched for again", next.On && !next.IsSearching && next.ShownOf(PicturePart.Gpu) == pictures.ShownOf(PicturePart.Gpu));
         }
+
+        // The database has had enough for today: MiniMon tries again by itself, after a longer wait each time, and not once it's off.
+        for (int i = 0; i < 2; i++)
+        {
+            pictures.Search(card, "used up");
+            Done("a search that can't be done");
+            Check("it says so, and tries again", pictures.FoundOf(card)!.Problem.EndsWith("MiniMon tries again later.") && pictures.TriesAgainIn == TimeSpan.FromMinutes(i == 0 ? 1 : 5), $"{pictures.FoundOf(card)!.Problem} {pictures.TriesAgainIn}");
+        }
+        pictures.On = false;
+        Check("off: it doesn't", pictures.TriesAgainIn is null, pictures.TriesAgainIn);
+        pictures.On = true;
+        Done("on again, which tries at once");
+        Check("and then waits as at first", pictures.TriesAgainIn == TimeSpan.FromMinutes(1), pictures.TriesAgainIn);
+        pictures.Search(card, "");
+        Done("one that can be done");
+        Check("then there's nothing to try again", pictures.TriesAgainIn is null, pictures.TriesAgainIn);
 
         // Ended by force.
         pictures.Search(card, "a slow answer");

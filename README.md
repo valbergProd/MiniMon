@@ -12,8 +12,8 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 ## New in 2.0.0
 
-- **Pictures of your own hardware:** turn them on, and MiniMon finds pictures of your graphics card, memory, processor, drives and motherboard on the internet, makes their background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
-- **Showcase:** a finished design with those pictures and the names of your hardware. Right-click MiniMon → **Profiles** → **Showcase**.
+- **Photos of your own hardware:** MiniMon finds your graphics card, memory, processor, drives and motherboard on the internet, makes the photos' background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
+- **Showcase:** a finished design with those photos and the names of your hardware. Right-click MiniMon → **Profiles** → **Showcase**. Drag the window's edges, and the photos rearrange themselves: all on one line, in rows, or below each other.
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
 
 ![The Showcase design while a game runs: pictures of the graphics card, the memory, the processor, an SSD, a hard disk and the motherboard, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/showcase.png)
@@ -86,16 +86,17 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 
 ### Pictures of your hardware
 
-Pick the **Showcase** design, or choose **Hardware pictures…** in the right-click menu. MiniMon draws your hardware itself, until you press **Get real photos** in the window that opens.
+Pick the **Showcase** design, and MiniMon gets photos of your hardware from the internet. The first time, that takes a minute or two. Until a photo is there, and for what there's none of, it draws your hardware itself.
 
 - **It knows what you have:** your graphics card, often down to the model, your memory, your processor, up to four drives and your motherboard. In a laptop, it's the laptop.
 - **The real thing, or the closest to it:** if there's no picture of your exact model, you get the one that looks most like it, and MiniMon says so.
 - **Ready to use:** it makes the background of a picture transparent, and sizes it to fit.
 - **They show your readings:** the color goes from cool to hot with the temperature, and rises with the load. A drive's rises as it fills up.
-- **Not the right one?** Pick another of those it found, search with words of your own, or use your own photo.
+- **In any shape:** drag the window's edges, and they rearrange themselves. A wide window has all of them on one line, a tall one has them below each other.
+- **Not the right one?** Choose **Hardware pictures…** in the right-click menu, and pick another of those it found, search with words of your own, or use your own photo.
 - **In your own design, too:** under **Hardware pictures** in **Appearance…**, choose which ones you want, how large, and how they're colored.
 
-It's off until you turn it on, and the window shows the words that will be searched for before anything is sent. [More about where the pictures come from](#hardware-pictures)
+MiniMon only searches once you show pictures, and what it sends is the names of your parts. [What exactly, to whom, and how to turn it off](#hardware-pictures)
 
 ### Take it apart
 
@@ -171,7 +172,7 @@ Or without installing: [download `MiniMon.exe`](https://github.com/valbergProd/M
 Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver. The installer can set up both. Without it:
 
 1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon itself never installs drivers.
-2. Run MiniMon as administrator (right-click → *Run as administrator*).
+2. Run MiniMon as administrator: right-click it → **Show the CPU temperature…**, or right-click `MiniMon.exe` → *Run as administrator*.
 
 To skip the UAC prompt every time, download [`admin-shortcut.ps1`](https://github.com/valbergProd/MiniMon/releases/latest/download/admin-shortcut.ps1), put it next to `MiniMon.exe`, and run it once:
 
@@ -240,7 +241,7 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. In **Showcase** a graphics card has the name of its model, if MiniMon knows it, such as *ASUS TUF Gaming GeForce RTX 4090 OG OC*. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
-- **Hardware pictures,** under **Window**: which parts have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. A drive's or the motherboard's picture brings its name and readings along. Released windows of the GPU, RAM and CPU can have their picture, too. They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
+- **Hardware pictures,** under **Window**: which parts have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. **Rearrange them when I resize the window** puts as many side by side as gives the largest pictures and text, as in **Showcase**. A drive's or the motherboard's picture brings its name and readings along. Released windows of the GPU, RAM and CPU can have their picture, too. They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
 - **Drives and motherboard:** each drive in your PC is in the list as **SSD C:**, **HDD D:** and so on, with its temperature, its activity (how much of the time it's busy) and its used and free space. They're shown where you give them a box: check their picture under **Hardware pictures**, or use **Edit boxes…**. Their space is colored by how full the drive is: low up to the **High above** limit, high from halfway between that and full. That's from 80% and 90%, unless you've changed the limit.
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
@@ -292,7 +293,7 @@ A module is a part of MiniMon in a window of its own:
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
 - **Profiles:** the nine designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
-- **Hardware pictures…:** whether MiniMon gets pictures of your hardware from the internet, and which ones it shows. Off by default. See [Hardware pictures](#hardware-pictures).
+- **Hardware pictures…:** which photos of your hardware MiniMon shows, and whether it gets any from the internet. See [Hardware pictures](#hardware-pictures).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.
@@ -319,7 +320,7 @@ A module is a part of MiniMon in a window of its own:
 - **If there's none of yours:** MiniMon takes the closest. First that's another of the same line or brand, then of the same kind, and if no shop has one, a free photo: of the processor with the nearest number for the same socket, of a card with as many fans, of memory with or without a heat spreader, of an M.2 SSD or of a motherboard. The window then says **Similar**. Only if that can't be had either, there's MiniMon's own drawing.
 - **Drives and the motherboard:** they say themselves what they are. Drives often only have the number they're ordered by; MiniMon knows what many of those are sold as, such as *Kingston KC3000* for *SKC3000D2048G*. USB drives aren't shown. The motherboard of a finished PC often has only its maker's own number, which no shop knows: that one is drawn.
 - **What's sent:** the search words you see in the window, such as *ASUS TUF Gaming GeForce RTX 4090 OG*, and that it's MiniMon asking. The database gets the words for all your parts from the same address, so it can tell that they're in one PC. The two lists are fetched whole and looked through on your PC, so nobody learns your card's number. Like any website, those it asks see your internet address. No serial numbers, and nothing else about you or your PC.
-- **When:** once for each part, when you turn it on or have something new in your PC. The pictures are kept in *%LOCALAPPDATA%\MiniMon\Pictures*. **More…** and **Search** ask again. The database answers a limited number of searches a day.
+- **When:** once for each part, as soon as you show pictures or open **Hardware pictures…**, and when you have something new in your PC. As long as you do neither, nothing is searched for. The pictures are kept in *%LOCALAPPDATA%\MiniMon\Pictures*. **More…** and **Search** ask again. The database answers a limited number of searches a day; if it can't be asked, MiniMon tries again later by itself.
 - **Not the one you want?** Pick another, change the search words (leave them empty to get MiniMon's own back), or use your own photo (PNG or JPEG). Your choice stays until you change it.
 - **To turn it off,** uncheck **Get pictures of my hardware from the internet**: it stops at once, and draws your hardware again. Your own photos stay. **Delete found pictures** removes all that came from the internet.
 - **Kept apart:** the pictures are fetched by a process with ordinary rights, also when MiniMon runs as administrator, and each is opened in another that can't reach your files or the internet. (Where Windows can't start that one, as with a .NET that isn't in *Program Files*, the first one opens them.)
@@ -455,10 +456,12 @@ MiniMon is meant to run while you play:
 <details>
 <summary><b>2.0.0</b></summary>
 
-- **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory, processor, drives and motherboard from the internet, or of your laptop. MiniMon looks up which model your graphics card is, and searches for just that. If there's no picture of your exact hardware, you get the one that looks most like it. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It's off until you turn it on, and shows what will be searched for before anything is sent.
+- **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory, processor, drives and motherboard from the internet, or of your laptop. MiniMon looks up which model your graphics card is, and searches for just that. If there's no picture of your exact hardware, you get the one that looks most like it. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It begins once you show pictures, sends no more than the names of your parts, and can be turned off.
 - **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, or in their own colors: see **Hardware pictures** in **Appearance…**.
 - **Your drives and your motherboard:** up to four drives with their name, temperature, activity, and used and free space, and the motherboard with its name. **Showcase** has them, and any look can: check them under **Hardware pictures**, or put them in boxes yourself.
-- **Showcase,** a new finished design: a picture of each part of your PC, its name and its readings. Until you want pictures from the internet, MiniMon draws them itself.
+- **Showcase,** a new finished design: a photo of each part of your PC, its name and its readings. What there's no photo of, MiniMon draws itself.
+- **Pictures in any shape:** drag the edges of a window with **Showcase**, and its parts rearrange themselves: all on one line, in rows, or below each other. A look of your own can do that too: see **Hardware pictures** in **Appearance…**.
+- **Show the CPU temperature…** is first in the right-click menu if MiniMon could show it, but runs without administrator rights: it starts again with them. As long as there's no temperature, **Showcase** shows the load large instead.
 - **SSD temperature from more drives:** some NVMe drives, such as Kingston's KC3000, don't answer when Windows asks how warm they are. MiniMon now gets it from their own health report. A hard disk that's asleep is left asleep.
 - **Tidier names:** a processor called *AMD Ryzen 5 2600 Six-Core* or *AMD FX -8350 Eight-Core* before is now *AMD Ryzen 5 2600* and *AMD FX-8350*.
 - **Back to your own look:** after you've tried a finished design, your own look has the same window again. Before, a look on one line could come back as a table in the window of the other design.

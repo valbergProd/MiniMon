@@ -18,6 +18,9 @@ internal sealed class GraphHover : IDisposable
     private string _text = "";
     private Point _place;
 
+    /// <summary>Something else to say at a point in the window.</summary>
+    public Func<Point, string?>? Hint { get; init; }
+
     /// <summary>The value the mouse is at. The window is repainted when it changes.</summary>
     public GraphMark? Mark { get; private set; }
 
@@ -32,7 +35,7 @@ internal sealed class GraphHover : IDisposable
     /// <summary>The mouse moved in the window: if it's at a graph now, follows it until it leaves.</summary>
     public void Watch()
     {
-        if (_timer.Enabled || _window.IsDisposed || _graphsAt(Mouse).Count == 0)
+        if (_timer.Enabled || _window.IsDisposed || _graphsAt(Mouse).Count == 0 && Hint?.Invoke(Mouse) is null)
             return;
         _timer.Start();
         Update();
@@ -49,9 +52,10 @@ internal sealed class GraphHover : IDisposable
         }
         var mouse = Mouse;
         // Not during a drag, and not over another window in front.
-        var graphs = _window.Visible && Control.MouseButtons == MouseButtons.None && IsOver(MainForm.MouseAt())
-            ? _graphsAt(mouse) : Array.Empty<(LookColor, Rectangle)>();
-        if (graphs.Count == 0)
+        bool here = _window.Visible && Control.MouseButtons == MouseButtons.None && IsOver(MainForm.MouseAt());
+        var graphs = here ? _graphsAt(mouse) : Array.Empty<(LookColor, Rectangle)>();
+        string? hint = here ? Hint?.Invoke(mouse) : null;
+        if (graphs.Count == 0 && hint is null)
             _timer.Stop();
 
         int seconds = _look.Graphs.Seconds;
@@ -79,6 +83,9 @@ internal sealed class GraphHover : IDisposable
             }
         }
         lines.AddRange(graphs.Where(g => g.What is < LookColor.TopTemp or (>= LookColor.GpuHotSpot and <= LookColor.CpuClock)).Select(g => _hardware(Modules.ComponentOf(g.What))).OfType<string>().Distinct());
+
+        if (hint is not null)
+            lines.Add(hint);
 
         GraphMark? mark = marked != Reading.None ? new GraphMark(marked, markedTime) : null;
         if (mark != Mark)

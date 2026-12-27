@@ -153,6 +153,9 @@ internal sealed class SensorReader : IDisposable
         _engineLoadTried = true;
     }
 
+    /// <summary>Whether the driver is installed that the temperatures of the CPU and the memory need.</summary>
+    public static bool HasDriver => LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled;
+
     /// <summary>
     /// Finds genuine DIMM temperature sensors (SPD thermal sensors; needs administrator + PawnIO).
     /// Takes several seconds, so it runs after the first values are already on screen.

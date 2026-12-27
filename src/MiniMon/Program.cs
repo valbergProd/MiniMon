@@ -11,6 +11,9 @@ internal static class Program
     /// <summary>Set when MiniMon has been updated, or is to use a newer .NET: this exe is started again when it has closed.</summary>
     internal static string? RestartWith;
 
+    /// <summary>With the id of the MiniMon this one replaces, which is on its way out.</summary>
+    internal const string AfterArgument = "--after";
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -41,6 +44,10 @@ internal static class Program
             Updates.CleanUp(Environment.ProcessPath!);
             Updates.TellWindows(Environment.ProcessPath!);
         }
+
+        // The same, started as administrator for the temperatures (see MainForm.StartElevated).
+        if (args is [AfterArgument, var last] && int.TryParse(last, out int id))
+            WaitForExit(id);
 
         // Started without admin rights (e.g. double-clicked) while the admin task exists:
         // hand over to the task so CPU/DIMM temperatures work, without a UAC prompt.

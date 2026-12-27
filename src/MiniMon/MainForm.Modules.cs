@@ -50,8 +50,8 @@ internal sealed partial class MainForm
                 shown &= ~Modules.Mask(Modules.Taken(other));
         }
         bool picture = Modules.IsComponent(id) && _settings.Look.Pictures.Released;
-        if (picture && _noRamTemp)
-            shown &= ~Modules.Mask(new[] { GridItem.RamTemp, GridItem.RamTop });
+        if (picture)
+            shown &= ~Modules.Mask(Modules.Shown(id).Where(IsMissing));
         return ReadoutContents with { Without = ~shown, Pictures = picture ? _pictures.Shown(_settings.Look.Pictures.Size) : null };
     }
 
@@ -489,6 +489,7 @@ internal sealed partial class MainForm
     protected override void OnResizeBegin(EventArgs e)
     {
         base.OnResizeBegin(e);
+        _pictures.Hurried = true;
         _following = AttachedModules(VisibleBounds);
         _dragStart = Bounds;
         _dragMouse = MouseAt();

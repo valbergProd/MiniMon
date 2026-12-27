@@ -161,11 +161,8 @@ internal sealed class AppSettings
     /// <summary>A newer version the user doesn't want to hear about. Stored as "SkipUpdate".</summary>
     public string? SkipUpdate { get; set; }
 
-    /// <summary>Whether MiniMon gets pictures of the hardware from the internet. Off until the user turns it on. Stored as "Pictures".</summary>
-    public bool PicturesOn { get; set; }
-
-    /// <summary>Whether the user has been asked about that. Stored as "PicturesAsked".</summary>
-    public bool PicturesAsked { get; set; }
+    /// <summary>Whether MiniMon gets pictures of the hardware from the internet, once there's somewhere to show them. On by default. Stored as "Pictures".</summary>
+    public bool PicturesOn { get; set; } = true;
 
     /// <summary>What the user has chosen for one product, by its key (see <see cref="HardwarePart"/>). Stored as "Picture.key=id|words".</summary>
     public Dictionary<string, PictureChoice> PictureChoices { get; } = new();
@@ -256,7 +253,6 @@ internal sealed class AppSettings
                             settings.SetSound(alert, new AlertSound(which, Math.Clamp(limit, AlertSound.Lowest, AlertSound.Highest)));
                         break;
                     case "Pictures" when bool.TryParse(parts[1], out var pics): settings.PicturesOn = pics; break;
-                    case "PicturesAsked" when bool.TryParse(parts[1], out var asked): settings.PicturesAsked = asked; break;
                     case var picture when picture.StartsWith("Picture.", StringComparison.Ordinal) && parts[1].Split('|', 2) is [var id, var words]:
                         settings.PictureChoices[picture[8..]] = new PictureChoice(id, HardwareParts.Safe(words)); break;
                     case "SnapModules" when bool.TryParse(parts[1], out var sm): settings.SnapModules = sm; break;
@@ -340,7 +336,6 @@ internal sealed class AppSettings
             if (SkipUpdate is not null)
                 lines.Add($"SkipUpdate={SkipUpdate}");
             lines.Add($"Pictures={PicturesOn}");
-            lines.Add($"PicturesAsked={PicturesAsked}");
             lines.AddRange(PictureChoices.OrderBy(c => c.Key).Select(c => $"Picture.{c.Key}={c.Value.Id}|{c.Value.Words}"));
             if (LogFolder is not null)
                 lines.Add($"LogFolder={LogFolder}");

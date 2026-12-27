@@ -179,8 +179,9 @@ internal sealed class PictureFinder : IDisposable
         catch (PictureFetch.Failed e)
         {
             (words, next) = ("", 0); // so it's tried again another time
-            problem = e.Code != HttpStatusCode.TooManyRequests ? $"The search didn't work: {e.Message}." : e.Said.Contains("TOO_FAST") ? "The database is busy. Try again in a minute." :
-                "The database allows about 20 searches a day, and today's are used up. Try again tomorrow.";
+            problem = e.Code != HttpStatusCode.TooManyRequests ? $"The search didn't work: {e.Message}." : e.Said.Contains("TOO_FAST") ? "The database is busy." :
+                "The database allows about 20 searches a day, and today's are used up.";
+            problem += more ? " Try again later." : " MiniMon tries again later."; // see HardwarePictures.TryAgain
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
         {

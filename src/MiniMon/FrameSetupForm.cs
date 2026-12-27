@@ -47,7 +47,7 @@ internal sealed class FrameSetupForm : Form
     private readonly float _scale;
     private readonly NumericUpDown _rows, _columns, _span;
     private readonly Canvas _canvas;
-    private readonly Label _title;
+    private readonly Label _title, _help;
     private readonly CheckedListBox _items;
     private (int Row, int Column) _selected;
     private bool _updating;
@@ -97,7 +97,7 @@ internal sealed class FrameSetupForm : Form
         _columns.ValueChanged += (_, _) => Change(() => _grid.SetSize(_grid.Rows, (int)_columns.Value));
 
         _canvas = Put(new Canvas(this), 14, 46, 452, 330);
-        Put(new Label { Text = "Click a box to choose what's in it. Drag a box onto another to swap them.", ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, 14, 384, 452, 36);
+        _help = Put(new Label { ForeColor = Text2, TextAlign = ContentAlignment.MiddleLeft }, 14, 384, 452, 36);
 
         _title = Put(new Label { Font = new Font(Font, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft }, 480, 12, 206, 24);
         _items = Put(new CheckedListBox { CheckOnClick = true, BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.None, IntegralHeight = false }, 480, 38, 206, 306);
@@ -175,6 +175,8 @@ internal sealed class FrameSetupForm : Form
         _span.Maximum = _grid.Columns - box.Column;
         _span.Value = box.Span;
         _title.Text = $"Box: row {row + 1}, column {box.Column + 1}";
+        _help.Text = "Click a box to choose what's in it. Drag a box onto another to swap them." +
+            (_grid.Flow ? "\nIn a window of another shape, MiniMon rearranges the parts." : "");
         _items.BeginUpdate();
         _items.Items.Clear();
         // What's in the box first, in its order.

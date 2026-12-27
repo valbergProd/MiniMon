@@ -29,13 +29,13 @@ internal enum GridRules { None, Columns, Rows }
 /// The text in a grid of boxes (Settings → Appearance → Frame setup): how many rows and columns,
 /// what's in each box, how many columns it's wide, and what the boxes look like.
 /// </summary>
-internal sealed class FrameSetup
+internal sealed partial class FrameSetup
 {
     public const int MaxRows = 20, MaxColumns = 8, MaxLine = 5, MaxPadding = 30, MaxGap = 30, MaxCorner = 20;
 
     private readonly record struct Box(int Span, GridItem[] Items);
 
-    private const int Capacity = 32; // rows: an arrangement (see Arrangement) can have more than a setup of the user's
+    private const int Capacity = 48; // rows: an arrangement (see Arrangement and Flow) can have more than a setup of the user's
     private readonly Box[,] _boxes = new Box[Capacity, MaxColumns];
 
     /// <summary>It only arranges the texts: there are no boxes to see, and an empty row parts what's above from what's below.</summary>
@@ -82,7 +82,7 @@ internal sealed class FrameSetup
     {
         On = false;
         Clear(1, 1);
-        (Line, Padding, Gap, Corner, Fill, Align, Even, Tiles, Balanced, Rules) = (1, 8, 0, 0, 100, GridAlign.Center, false, false, false, GridRules.None);
+        (Line, Padding, Gap, Corner, Fill, Align, Even, Tiles, Balanced, Rules, Flow) = (1, 8, 0, 0, 100, GridAlign.Center, false, false, false, GridRules.None, false);
     }
 
     private void Clear(int rows, int columns)
@@ -338,7 +338,7 @@ internal sealed class FrameSetup
                 c += box.Span;
             }
         }
-        (On, Even, Tiles, Balanced) = (true, false, false, false);
+        (On, Even, Tiles, Balanced, Flow) = (true, false, false, false, false);
     }
 
     /// <summary>Texts arranged like this, without any boxes around them.</summary>
@@ -393,6 +393,7 @@ internal sealed class FrameSetup
                 int more = n.Length == 7 ? n[6] : 0;
                 (Even, Tiles, Balanced) = ((more & 1) != 0, (more & 2) != 0, (more & 4) != 0);
                 Rules = (more & 8) != 0 ? GridRules.Columns : (more & 16) != 0 ? GridRules.Rows : GridRules.None;
+                Flow = (more & 32) != 0;
             }
         }
         else if (key.Split('.') is ["Look", "Box", var r, var c] && int.TryParse(r, out int row) && int.TryParse(c, out int column)
@@ -419,7 +420,7 @@ internal sealed class FrameSetup
         if (!On && IsEmpty)
             yield break; // never used
         yield return FormattableString.Invariant($"Look.Grid={(On ? 1 : 0)}|{Rows}|{Columns}");
-        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}") + (Even || Tiles || Balanced || Rules != GridRules.None ? $"|{(Even ? 1 : 0) + (Tiles ? 2 : 0) + (Balanced ? 4 : 0) + (Rules == GridRules.Columns ? 8 : Rules == GridRules.Rows ? 16 : 0)}" : "");
+        yield return FormattableString.Invariant($"Look.GridStyle={Line}|{Padding}|{Gap}|{Corner}|{Fill}|{(int)Align}") + (Even || Tiles || Balanced || Rules != GridRules.None || Flow ? $"|{(Even ? 1 : 0) + (Tiles ? 2 : 0) + (Balanced ? 4 : 0) + (Rules == GridRules.Columns ? 8 : Rules == GridRules.Rows ? 16 : 0) + (Flow ? 32 : 0)}" : "");
         foreach (var box in SaveBoxes())
             yield return box;
     }

@@ -27,6 +27,10 @@ internal sealed partial class MainForm
             _wake.Set(); // they haven't been read until now
     }
 
+    /// <summary>MiniMon searches for photos once there's somewhere to show them; but not before it knows which graphics card this is.</summary>
+    private void UpdateNeedForPictures() => _pictures.Needed = HasReadings && !_closing &&
+        (HasPictures || _picturesForm is not null || _settings.Look.Pictures.Released && _settings.Look.Released.Any(Modules.IsComponent));
+
     /// <summary>Another picture, maybe of another shape, or the card's name: then the window has to fit it.</summary>
     private void PicturesChanged()
     {
@@ -34,27 +38,9 @@ internal sealed partial class MainForm
             return;
         var now = ReadoutContents;
         if (_readout.Contents.Pictures != now.Pictures || _readout.Contents.Names != now.Names)
-            FitToReadout();
+            FitAgain();
         Invalidate();
         RefreshModules();
-    }
-
-    // ---- whether there's a temperature for the memory --------------------------------------
-
-    /// <summary>The memory has no thermometer, which a ready-made profile with pictures arranges for.</summary>
-    private bool _noRamTemp;
-    private long? _readingSince;
-
-    /// <summary>That there is one is known at once, and that there's none after a while: some sensors take time to start.</summary>
-    private void LookForRamTemp(View view)
-    {
-        long now = Environment.TickCount64;
-        bool none = view.Levels.RamTemp is null && (_noRamTemp || now - (_readingSince ??= now) > 20_000);
-        if (none == _noRamTemp)
-            return;
-        _noRamTemp = none;
-        if (ReadyMade.HasPictures(_settings.ReadyProfile))
-            ReadoutChanged();
     }
 
     // ---- the window ------------------------------------------------------------------------
@@ -67,21 +53,14 @@ internal sealed partial class MainForm
             _picturesForm.Activate();
             return;
         }
-        if (!_settings.PicturesAsked)
-        {
-            _settings.PicturesAsked = true;
-            _settings.Save();
-        }
         _picturesForm = new PicturesForm(_pictures, PaintPictureNow, () => HasPictures, () => UseReadyMade(ReadyMade.WithPictures), _scale) { Icon = Icon, TopMost = _settings.HoverOver };
-        _picturesForm.FormClosed += (_, _) => _picturesForm = null;
+        _picturesForm.FormClosed += (_, _) =>
+        {
+            _picturesForm = null;
+            UpdateNeedForPictures();
+        };
         _picturesForm.Show(this);
-    }
-
-    /// <summary>A profile with pictures was chosen: the first time, the user is asked where they're to come from. Until then they're drawn.</summary>
-    private void AskForPictures()
-    {
-        if (!_settings.PicturesOn && !_settings.PicturesAsked)
-            ShowPictures();
+        UpdateNeedForPictures();
     }
 
     /// <summary>A picture in its color now, in the middle of an area.</summary>

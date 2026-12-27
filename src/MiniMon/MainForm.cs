@@ -114,12 +114,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _settings = AppSettings.Load();
         _pictures = new HardwarePictures(_settings);
         _pictures.Changed += PicturesChanged;
-        // As it was arranged last time, so it isn't arranged twice at each start.
-        _noRamTemp = ReadyMade.HasPictures(_settings.ReadyProfile) && _settings.Look.Grid.BoxOf(GridItem.RamTemp) is null;
+        RememberMissing();
         _alerts = new SoundAlerts(_settings, Sounds.Play);
         _settings.Look.BackgroundHidden = _settings.Transparency >= AppSettings.MaxTransparency;
         _graphHover = new GraphHover(this, p => _readout!.GraphsAt(p - (Size)_readoutOrigin)
-            .Select(graph => (graph.What, new Rectangle(graph.Area.Location + (Size)_readoutOrigin, graph.Area.Size))).ToList(), _history, _settings.Look, HardwareOf);
+            .Select(graph => (graph.What, new Rectangle(graph.Area.Location + (Size)_readoutOrigin, graph.Area.Size))).ToList(), _history, _settings.Look, HardwareOf) { Hint = CpuTempHint };
         _peakHours = _settings.PeakHours;
 
         Text = "MiniMon";
@@ -447,7 +446,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var appearance = new ToolStripMenuItem("Appearance…");
         appearance.Click += (_, _) => ShowAppearance();
 
-        var pictures = new ToolStripMenuItem("Hardware pictures…") { ToolTipText = "Pictures of your graphics card, memory and processor, from the internet if you want." };
+        var pictures = new ToolStripMenuItem("Hardware pictures…") { ToolTipText = "The photos MiniMon has found of your hardware: pick others,\nuse your own, or turn them off." };
         pictures.Click += (_, _) => ShowPictures();
 
         var profiles = new ToolStripMenuItem("Profiles");
@@ -470,7 +469,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _advancedItems.Add(item);
             return item;
         }
-        return new ToolStripItem?[]
+        return BuildCpuTempItems().Concat(new ToolStripItem?[]
         {
             // how it looks
             profiles, pictures, Advanced(appearance),
@@ -488,7 +487,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             advanced,
             new ToolStripSeparator(),
             BuildUpdateItem(), Environment.Version < DotNet.StillFixed ? BuildDotNetItem() : null, minimize, exit,
-        }.OfType<ToolStripItem>().ToArray();
+        }.OfType<ToolStripItem>()).ToArray();
     }
 
     private readonly List<ToolStripItem> _advancedItems = new();
@@ -992,6 +991,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     protected override void OnResizeEnd(EventArgs e)
     {
         base.OnResizeEnd(e);
+        _pictures.Hurried = false;
+        if (HasPictures)
+            Invalidate(); // sharp again
         _following = null;
         if (_modules.Count > 0)
             ModulePlaced(); // at least from the window's corner, they are somewhere else now
@@ -1073,6 +1075,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_started)
             Rearrange();
         UpdateWantedDrives();
+        if (IsHandleCreated)
+            BeginInvoke(UpdateNeedForPictures); // once this is done: a search that begins says so at once, and the window is measured again then
         _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, IsInWindow);
     }
 
@@ -1082,7 +1086,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void Rearrange()
     {
         if (_settings.ReadyProfile is string ready && !_applyingProfile && _appearance is null)
-            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow, _noRamTemp);
+            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, ArrangedIn(ready));
     }
 
     /// <summary>Whether something is shown, and not released from the window.</summary>
@@ -1163,7 +1167,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private float? _fitScale;     // the text size the window was last fitted to; null once the user resizes it
 
     /// <summary>Another frame setup or size of all text: the window gets the size it needs, so the text isn't shrunk or stretched to fit.</summary>
-    private void FitToReadout()
+    /// <param name="afresh">A frame setup's parts are arranged as they are to begin with, and not as they are now (see <see cref="FrameSetup.Flow"/>).</param>
+    private void FitToReadout(bool afresh = false)
     {
         var grid = _settings.Look.Grid;
         if (_readout.GridKey.Length == 0)
@@ -1176,10 +1181,27 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         MeasureReadouts();
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
         {
-            using var next = NewReadout(scale, grid.On ? null : _wayBeforeGrid);
+            using var next = NewReadout(scale, !grid.On ? _wayBeforeGrid : afresh ? null : _way?.Name);
             Bounds = Resized(SizeFromClientSize(ClientSizeFor(next.Size)));
         }
         UpdateMinimumSize();
+        LayoutReadout();
+    }
+
+    /// <summary>What's shown is arranged differently now, or has other pictures, and not because the user is changing the look: a window that was just large enough is again. One that
+    /// the user has made larger stays as large, if its parts are arranged for whatever window there is.</summary>
+    private void FitAgain()
+    {
+        if (!_settings.Look.Grid.Flow || _fitScale is not null || IsSnug || WindowState != FormWindowState.Normal)
+        {
+            FitToReadout();
+            return;
+        }
+        _rearranged = false;
+        (_movedScale, _movedExtra, _settings.Arranged) = (null, null, null);
+        MeasureReadouts();
+        UpdateMinimumSize();
+        GrowToFit();
         LayoutReadout();
     }
 
@@ -1204,7 +1226,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         MeasureReadouts();
         if (_rearranged)
         {
-            FitToReadout(); // just large enough for the new arrangement
+            FitAgain();
             RefreshModules();
             return;
         }
@@ -1708,10 +1730,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_settings.ReadyProfile is null)
             _ownScale = _fitScale ?? _readoutScale;
         _fitScale = Math.Max(_scale, _fitScale ?? _readoutScale); // easy to read, however small the last one was
-        string profile = ReadyMade.Profile(name, _settings.Look, IsInWindow, _noRamTemp);
+        string profile = ReadyMade.Profile(name, _settings.Look, ArrangedIn(name ?? ""));
         _settings.ReadyProfile = name; // not the last one any more: that would arrange this
         ApplyProfile(profile);
-        FitToReadout(); // just large enough for it
+        FitToReadout(afresh: true); // just large enough for it
         RememberWindow();
         _settings.Profile = null;
         KeepAppearance(inProfile: false, ready: name);
@@ -1808,12 +1830,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = about,
                 Checked = _settings.Profile is null && name == _settings.ReadyProfile,
             };
-            item.Click += (_, _) =>
-            {
-                UseReadyMade(name);
-                if (ReadyMade.HasPictures(name))
-                    AskForPictures();
-            };
+            item.Click += (_, _) => UseReadyMade(name);
             menu.DropDownItems.Add(item);
         }
         menu.DropDownItems.Add(new ToolStripSeparator());
@@ -2268,10 +2285,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _started = true;
         _settings.Profile = _settings.Profile is string used && Profiles.OfWindow.Exists(used) ? used : _settings.ReadyProfile is null ? ProfileLikeThis() : null;
         // The window was made for the arrangement that was saved. If that's another now (there's a new drive in the PC, or a newer MiniMon), it gets
-        // the size that one needs, and the text stays as large as it was.
+        // the size that one needs, and the text stays as large as it was; unless the user has made the window larger than that.
         Rearrange();
         if (_rearranged)
-            FitToReadout();
+            FitAgain();
         _modulesOpen = true;
         _followed = VisibleBounds;
         SyncModules();
@@ -2378,14 +2395,18 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             ReadAndPublish(reader, peaks, overheat, rows: null);
             try { reader.Open(); }
             catch { /* hardware library unavailable: RAM still works, the rest shows "—" */ }
+            _sensorsOpen = true;
             if (_stop.WaitOne(0))
                 return;
             ReadAndPublish(reader, peaks, overheat, rows: null);
 
             try { reader.OpenGpuEngines(); }
             catch { /* GPU load falls back to the driver's utilization */ }
-            if (_stop.WaitOne(0))
+            // Only as administrator does the next step take long. The GPU load needs half a second first, and shouldn't wait for all of that.
+            if (_stop.WaitOne(OrdinaryRights.IsElevated ? 550 : 0))
                 return;
+            if (OrdinaryRights.IsElevated)
+                ReadAndPublish(reader, peaks, overheat, rows: null);
 
             try { reader.OpenDimms(); }
             catch { /* no DIMM temperature */ }
@@ -2452,6 +2473,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private void Publish(View view, Readings readings, Peaks peaks, List<HotSpot> hot, List<ProcessRow>? rows)
     {
+        bool opened = _sensorsOpen;
         try
         {
             if (IsHandleCreated && !IsDisposed)
@@ -2466,6 +2488,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                     if (_settings.Look.Graphs.Place != GraphPlace.Off)
                         Invalidate(); // they move even when no value changes
                     RedrawModules(onlyGraphs: true);
+                    LookForTemperatures(view, opened);
                     Apply(view);
                     ApplyOverheat(hot);
                     if (rows is not null && _processesOpen)
@@ -2480,7 +2503,6 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         // What comes from frames is tracked by the window, not the sensor thread.
         view = view with { Fps = _fpsDisplay, Extra = view.Extra.With(LookColor.LowFps, _lowDisplay).With(LookColor.FrameTime, _frameDisplay) };
-        LookForRamTemp(view);
         if (view == _view)
             return;
         bool otherWidth = view.LargeMemory != _view.LargeMemory;
@@ -2498,9 +2520,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             ReadoutChanged();
         Invalidate();
         RedrawModules(onlyGraphs: false);
-        if (!HasReadings)
-            _pictures.FindNew(); // new hardware since last time, if the user wants pictures from the internet
+        if (HasReadings)
+            return;
         HasReadings = true; // from now on, a module that shows more or less gets larger or smaller
+        UpdateNeedForPictures(); // there may be new hardware since last time
     }
 
     /// <summary>The first readings have been shown: until then, what's shown isn't what will be.</summary>

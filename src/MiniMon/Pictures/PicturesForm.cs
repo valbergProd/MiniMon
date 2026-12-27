@@ -47,11 +47,11 @@ internal sealed class PicturesForm : DarkForm
             if (!_filling)
                 _pictures.On = _on.Checked;
         };
-        // What it does has to be said before it does it: it's off until the user turns it on.
+        // It's on unless the user turns it off, so here's all it does.
         Say("For that, MiniMon looks up your graphics card's model in two lists on GitHub (OpenRGB's and the PCI ID Project's), sends the search words below " +
             "to the product database upcitemdb.com, and gets pictures from the shops it finds there and from Wikimedia Commons. If there's none of your exact model, " +
             "it takes the closest. It makes their background transparent. Like any website, those see your internet address, and the database sees which parts are in " +
-            "the same PC, but nothing else about you or your PC is sent. The pictures stay on this PC. Without them, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
+            "the same PC, but nothing else about you or your PC is sent. The pictures stay on this PC. MiniMon's own drawing is only for what there's no picture of, or if you turn this off.", 16, 36, Wide - 32, 88, dim: true);
 
         // The rows, which are scrolled if there are more than the screen has room for.
         var parts = pictures.Parts.DistinctBy(p => p.Key).ToList();
