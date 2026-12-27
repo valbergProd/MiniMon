@@ -353,8 +353,15 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
     var pictures = new[]
     {
-        new PictureSet(DrawnOf(PicturePart.Gpu, PictureKind.GraphicsCard, "3 fans"), DrawnOf(PicturePart.Ram, PictureKind.Memory, "DDR5", 4), DrawnOf(PicturePart.Cpu, PictureKind.Processor, "LGA1700"), 0),
-        new PictureSet(new("wide", 1000, 130), new("high", 120, 900), new("small", 30, 24), 0),
+        new PictureSet(DrawnOf(PicturePart.Gpu, PictureKind.GraphicsCard, "3 fans"), DrawnOf(PicturePart.Ram, PictureKind.Memory, "DDR5", 4), DrawnOf(PicturePart.Cpu, PictureKind.Processor, "LGA1700"), 0)
+        {
+            Drives = PerDrive<ShownPicture>.Of(i => DrawnOf(PicturePart.Drive1 + i, PictureKind.Drive, new[] { DriveModels.Stick, DriveModels.Box, DriveModels.HardDisk, DriveModels.SmallDisk }[i])),
+            Board = DrawnOf(PicturePart.Board, PictureKind.Motherboard, HardwareParts.Atx),
+        },
+        new PictureSet(new("wide", 1000, 130), new("high", 120, 900), new("small", 30, 24), 0)
+        {
+            Drives = PerDrive<ShownPicture>.Of(i => i % 2 == 0 ? new("wide", 1000, 130) : new("high", 120, 900)), Board = new("small", 30, 24),
+        },
     };
     foreach (var (name, _) in ReadyMade.Names)
     {
@@ -395,6 +402,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         foreach (bool peaks in new[] { false, true })
         foreach (float scale in new[] { 1f, 1.5f })
         foreach (var picture in ReadyMade.HasPictures(name) ? pictures : [null!])
+        foreach (int drives in ReadyMade.HasPictures(name) ? new[] { 0, 1, 2, 3, 4 } : [0]) // and a motherboard, if there are any
         {
             var own = new Look();
             own.Restore(profile);
@@ -412,30 +420,49 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 GridItem.CpuTemp => (some & Reading.CpuTemp) != 0,
                 GridItem.CpuTop => peaks && (some & Reading.CpuTemp) != 0,
                 GridItem.CpuLoad => (some & Reading.CpuLoad) != 0,
-                GridItem.GpuPicture or GridItem.RamPicture or GridItem.CpuPicture => false,
+                _ when PictureSet.PartOf(item) is not null => false,
+                GridItem.Drive2Temp => false, // that one doesn't say how warm it is
+                _ when Drives.Has(item) => Drives.Of(item) < drives,
+                GridItem.BoardName => drives > 0,
                 _ when Extras.Has(item) => (some & Extras.All.First(e => e.Box == item).Flag) != 0,
                 _ => true,
             };
             ReadyMade.Arrange(name, own, Shows);
             Check($"{name} with {some}: it's arranged once", !ReadyMade.Arrange(name, own, Shows));
-            foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Shows(i)))
-                Check($"{name} with {some}, top {peaks}: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
+            // This one was chosen when MiniMon knew of no drives: it's as if it had been chosen now, and they look like the rest.
+            var fresh = new Look();
+            fresh.Restore(ReadyMade.Profile(name, own, Shows));
+            Check($"{name} with {some}, {drives} drives: as if it had been chosen now", fresh.FontsKey == own.FontsKey && fresh.Grid.Key == own.Grid.Key);
+            Check($"{name}, {drives} drives: their texts are like the graphics card's", Enumerable.Range(0, drives).All(i => own.TextOf(Drives.At(LookColor.Drive1Label, i)) == own.TextOf(LookColor.GpuLabel)
+                && own.TextOf(Drives.At(LookColor.Drive1Temp, i)) == own.TextOf(LookColor.GpuTemp) && own.TextOf(Drives.At(LookColor.Drive1Load, i)) == own.TextOf(LookColor.GpuLoad))
+                && (drives == 0 || own.TextOf(LookColor.BoardLabel) == own.TextOf(LookColor.GpuLabel)));
+            Check($"{name}, {drives} drives: nothing is saved for a drive that isn't there", !own.Save().Any(l => Enumerable.Range(drives, Drives.Most - drives).Any(i => l.Contains($"Text.Drive{i + 1}"))));
+            foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Drives.Kind(i) != GridItem.Drive1Used && Shows(i)))
+                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
             using var readout = new Readout(scale, false, withExtra with
             {
                 Readings = some, Peaks = peaks, StatusMessage = "FEELSGOODMAN", Status = Status.Optimal, Pictures = picture is null ? null : picture with { Size = own.Pictures.Size },
-                Names = own.HardwareNamed ? ("ASUS TUF Gaming GeForce RTX 4090 OG OC", "Corsair Vengeance RGB Pro SL DDR4", "Core i7-12700") : default,
+                Names = own.HardwareNamed ? new PartNames("ASUS TUF Gaming GeForce RTX 4090 OG OC", "Corsair Vengeance RGB Pro SL DDR4", "Core i7-12700")
+                {
+                    Drives = PerDrive<string?>.Of(i => i < drives ? new[] { "WD_BLACK SN750 SE 1TB", "Crucial MX500 1TB", "Seagate BarraCuda 4TB", "ADATA XPG GAMMIX S70 BLADE 1TB" }[i] : null),
+                    Board = drives > 0 ? "ASUS ROG STRIX B550-F GAMING (WI-FI)" : null,
+                } : default,
             }, own);
             var areas = readout.TextAreas;
-            string which = $"{name} with {some}, top {peaks}, {scale}";
+            string which = $"{name} with {some}, top {peaks}, {drives} drives, {scale}";
             if (picture is not null)
             {
                 var its = readout.PictureAreas;
                 bool Any(Reading readings) => (some & readings) != 0;
                 var parts = new[] { (PicturePart.Gpu, Any(Reading.GpuTemp | Reading.GpuLoad | Reading.GpuMemory | Reading.GpuFree)), (PicturePart.Ram, Any(Reading.RamTemp | Reading.RamMemory | Reading.RamFree)), (PicturePart.Cpu, Any(Reading.CpuTemp | Reading.CpuLoad)) };
-                Check($"{which}: a picture of each part that's shown", its.Select(p => p.Part).SequenceEqual(parts.Where(p => p.Item2).Select(p => p.Item1)));
+                var others = Enumerable.Range(0, drives).Select(i => PicturePart.Drive1 + i).Concat(drives > 0 ? [PicturePart.Board] : Array.Empty<PicturePart>());
+                Check($"{which}: a picture of each part that's shown", its.Select(p => p.Part).SequenceEqual(parts.Where(p => p.Item2).Select(p => p.Item1).Concat(others)));
+                // At most four are side by side, and as many below as above, or one fewer.
+                var lines = its.GroupBy(p => areas.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / (int)(20 * scale)).Select(g => g.Count()).ToList();
+                Check($"{which}: arranged {string.Join(" + ", lines)}", its.Count == 0 || lines[0] <= 4 && lines.Count == (its.Count > 4 ? 2 : 1) && lines[0] - lines[^1] is 0 or 1);
                 Check($"{which}: as large as the look says, in its own shape", its.All(p => p.Area.Size == picture[p.Part].At(scale * own.TextSize / 100f * own.Pictures.Size / 100)));
                 Check($"{which}: the pictures are within the window, and on nothing else", its.All(p => new Rectangle(Point.Empty, readout.Size).Contains(p.Area) && !areas.Any(a => a.IntersectsWith(p.Area)) && its.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
-                Check($"{which}: each is above its name", its.All(p => p.Area.Bottom <= areas.Min(a => a.Top)));
+                Check($"{which}: each is right above its name", its.All(p => areas.Any(a => a.Top >= p.Area.Bottom && a.Top - p.Area.Bottom < 30 * scale && Math.Abs(a.Left + a.Right - p.Area.Left - p.Area.Right) <= 4 * scale)));
             }
             Check($"{which}: within the window", areas.Count > 0 && areas.All(a => a.X >= 0 && a.Y >= 0 && a.Right <= readout.Size.Width && a.Bottom <= readout.Size.Height));
             for (int i = 0; i < areas.Count; i++)
@@ -499,13 +526,17 @@ for (int format = 0; format < ValueFormat.Examples(what).Length; format++)
         for (int n = 0; n <= 100; n++)
         {
             float part = n + 0.44f > 100 ? 100 : n + 0.44f;
-            var v = View.From(new Readings(part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part), new Peaks(part, part, part)) with { Fps = View.FpsOf(n * 9.98f) };
+            // Drives of half a terabyte, two, four and 22.
+            var drives = PerDrive<DriveReading>.Of(i => new[] { 476_940.0, 1_907_729, 3_815_447, 20_981_760 }[i] is var room ? new(part, part, room * n / 100, room) : default);
+            var v = View.From(new Readings(part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part, part, 99.4 * 1024 * n / 100, 99.4 * 1024, part) with { Drives = drives }, new Peaks(part, part, part)) with { Fps = View.FpsOf(n * 9.98f) };
             var extra = Extras.Of(what);
             string text = (what switch
             {
                 LookColor.GpuTemp => v.GpuTemp, LookColor.GpuLoad => v.GpuLoad, LookColor.GpuMemory => v.GpuMemory, LookColor.GpuFree => v.GpuFree,
                 LookColor.RamTemp => v.RamTemp, LookColor.RamMemory => v.RamMemory, LookColor.RamFree => v.RamFree,
-                LookColor.CpuTemp => v.CpuTemp, LookColor.CpuLoad => v.CpuLoad, LookColor.TopTemp => v.GpuPeak, _ => extra is null ? v.Fps : Extras.Show(extra, extra.Widest * n / 100, null, format),
+                LookColor.CpuTemp => v.CpuTemp, LookColor.CpuLoad => v.CpuLoad, LookColor.TopTemp => v.GpuPeak,
+                _ when Drives.Has(what) => v.Drives[Drives.Of(what)] is var d && Drives.Kind(what) switch { LookColor.Drive1Temp => d.Temp, LookColor.Drive1Load => d.Load, LookColor.Drive1Used => d.Used, _ => d.Free } is var shown ? shown : default,
+                _ => extra is null ? v.Fps : Extras.Show(extra, extra.Widest * n / 100, null, format),
             }).Text;
             if (text.Length == 0 || text.Length > widest.Length)
             {
@@ -692,9 +723,9 @@ for (int gray = 0; gray < 256; gray += 5)
 }
 // Pictures of the hardware: each finds a place in any frame setup, and leaves the setup as it was when it goes. Their look is kept.
 {
-    GridItem[] all = [GridItem.GpuPicture, GridItem.RamPicture, GridItem.CpuPicture];
+    GridItem[] all = [GridItem.GpuPicture, GridItem.RamPicture, GridItem.CpuPicture], disks = [GridItem.Drive1Picture, GridItem.Drive2Picture, GridItem.Drive4Picture, GridItem.BoardPicture];
     foreach (var (name, boxes) in FrameSetup.Presets)
-    foreach (var some in new[] { all, all.Reverse().ToArray(), [GridItem.GpuPicture], [GridItem.RamPicture], [GridItem.CpuPicture] })
+    foreach (var some in new[] { all, all.Reverse().ToArray(), [GridItem.GpuPicture], [GridItem.RamPicture], [GridItem.CpuPicture], [GridItem.Drive1Picture], [GridItem.BoardPicture], disks, [.. disks, .. all] })
     {
         var look = new Look();
         look.Grid.On = true;
@@ -704,7 +735,10 @@ for (int gray = 0; gray < 256; gray += 5)
         foreach (var picture in some)
             look.Grid.SetPicture(picture, true);
         var now = Enumerable.Range(0, look.Grid.Rows).SelectMany(look.Grid.Boxes).SelectMany(b => b.Items).ToList();
-        Check($"{name} with {string.Join(", ", some)}: each has one place, and nothing else is gone", some.All(p => now.Count(i => i == p) == 1) && now.Except(some).Order().SequenceEqual(was.Order()));
+        Check($"{name} with {string.Join(", ", some)}: each has one place, and nothing else is gone", some.All(p => now.Count(i => i == p) == 1) && now.Except(some).Where(i => !FrameSetup.IsOther(i)).Order().SequenceEqual(was.Order()));
+        // A drive's values and its name come with its picture, and only those.
+        var brought = now.Where(FrameSetup.IsOther).Except(some).ToList();
+        Check($"{name} with {string.Join(", ", some)}: what comes with a drive's", brought.Count == some.Sum(p => Drives.Has(p) ? 4 : p == GridItem.BoardPicture ? 1 : 0) && brought.All(i => some.Any(p => FrameSetup.IsOther(p) && look.Grid.BoxOf(p) == look.Grid.BoxOf(i))));
         string with = look.Grid.Key;
         foreach (var picture in some)
             look.Grid.SetPicture(picture, true);
@@ -715,6 +749,35 @@ for (int gray = 0; gray < 256; gray += 5)
     }
     var none = new Look();
     none.Grid.SetPicture(GridItem.CpuPicture, true);
+    // In Showcase a name is moved like any other, and how full a drive is has colors of its own: up to 80 % it's fine.
+    foreach (var (part, what) in new[] { (Part.Drive2, LookColor.Drive2Label), (Part.Board, LookColor.BoardLabel) })
+    {
+        Readout With(PointF move)
+        {
+            var its = new Look();
+            its.Restore(ReadyMade.Profile(ReadyMade.WithPictures, its, i => !Extras.Has(i) && PictureSet.PartOf(i) is null && !(Drives.Has(i) && Drives.Of(i) > 1)));
+            its.SetMove(part, move);
+            return new Readout(1, false, Contents.Everything with { Pictures = new PictureSet(new("", 100, 50), new("", 100, 50), new("", 100, 50), its.Pictures.Size), Names = new PartNames("GPU", "RAM", "CPU") { Drives = new("SSD C:", "SSD D:", null, null), Board = "Motherboard" } }, its);
+        }
+        using var unmoved = With(default);
+        using var there = With(new PointF(30, 0));
+        var changed = unmoved.TextAreas.Zip(there.TextAreas).Where(t => t.First != t.Second).ToList();
+        Check($"{part}: only its name is moved, by {string.Join(", ", changed.Select(c => c.Second.X - c.First.X))}", unmoved.TextAreas.Count == there.TextAreas.Count && changed is [var (old, now)] && now == old with { X = old.X + 30 });
+    }
+    Check("how full a drive is", View.Fullness(79) == Tone.Cool && View.Fullness(80) == Tone.Warm && View.Fullness(89) == Tone.Warm && View.Fullness(90) == Tone.Hot);
+    // What's chosen for them is kept.
+    var disk = new Look();
+    disk[LookColor.Drive3Free] = Color.Red;
+    disk.SetText(LookColor.BoardLabel, new TextLook { Size = 140 });
+    disk.SetName(LookColor.Drive1Label, new NameLook(true, false, "Games") { Hidden = true });
+    disk.SetFormat(LookColor.Drive4Used, 1);
+    disk.SetMove(Part.Board, new PointF(12, -3));
+    var kept = new Look();
+    foreach (var line in disk.Save())
+        kept.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("what's chosen for the drives and the motherboard is kept", kept[LookColor.Drive3Free] == Color.FromArgb(255, 0, 0) && kept[LookColor.Drive2Free] is null && kept.TextOf(LookColor.BoardLabel).Size == 140
+        && kept.NameOf(LookColor.Drive1Label) == disk.NameOf(LookColor.Drive1Label) && kept.IsHiddenName(GridItem.Drive1Name) && !kept.IsHiddenName(GridItem.Drive2Name) && kept.FormatOf(LookColor.Drive4Used) == 1 && kept.MoveOf(Part.Board) == new PointF(12, -3)
+        && kept.Snapshot() == disk.Snapshot());
     Check("without a frame setup, a picture brings one", none.Grid.On && none.Grid.BoxOf(GridItem.CpuPicture) is not null && none.Grid.BoxOf(GridItem.GpuTemp) is not null);
 
     var own = new Look { Pictures = new PictureLook(230, PictureColor.Load, Fill: false, Strength: 35, Released: true) };

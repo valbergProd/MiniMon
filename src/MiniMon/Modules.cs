@@ -99,6 +99,8 @@ internal static class Modules
         <= LookColor.GpuFree => LookColor.GpuLabel,
         <= LookColor.RamFree => LookColor.RamLabel,
         >= LookColor.GpuHotSpot and <= LookColor.GpuFan => LookColor.GpuLabel,
+        LookColor.BoardLabel => LookColor.BoardLabel,
+        _ when Drives.Has(value) => Drives.At(LookColor.Drive1Label, Drives.Of(value)),
         _ => LookColor.CpuLabel,
     };
 

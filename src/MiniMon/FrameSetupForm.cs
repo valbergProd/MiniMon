@@ -23,8 +23,18 @@ internal sealed class FrameSetupForm : Form
         GridItem.GpuPicture => "GPU picture",
         GridItem.RamPicture => "RAM picture",
         GridItem.CpuPicture => "CPU picture",
+        GridItem.BoardName => "Motherboard name",
+        GridItem.BoardPicture => "Motherboard picture",
+        _ when Drives.Has(item) => (Drives.Of(item) is int drive && drive < Drives.All.Count ? Drives.TitleOf(drive) : $"Drive {drive + 1}") + Drives.Kind(item) switch
+        {
+            GridItem.Drive1Name => " name", GridItem.Drive1Temp => " temp", GridItem.Drive1Load => " activity", GridItem.Drive1Used => " used", GridItem.Drive1Free => " free", _ => " picture",
+        },
         _ => (int)item < Names.Length ? Names[(int)item] : Array.Find(Extras.All, e => e.Box == item)!.Name,
     };
+
+    /// <summary>What's in a box. A drive is named once: "SSD C: activity, free".</summary>
+    private static string NamesOf(IReadOnlyList<GridItem> items) => string.Join(", ", items.Select((item, i) =>
+        i > 0 && Drives.Has(item) && Drives.Has(items[i - 1]) && Drives.Of(item) == Drives.Of(items[i - 1]) ? NameOf(item)[(NameOf(item).LastIndexOf(' ') + 1)..] : NameOf(item)));
 
     private sealed record Entry(GridItem Item, string Text)
     {
@@ -46,12 +56,12 @@ internal sealed class FrameSetupForm : Form
     public event Action? Changed;
 
     /// <param name="isShown">Whether something is shown at all (Settings → Readings and so on).</param>
-    /// <param name="pictures">Whether the boxes can have pictures of the hardware: the overlay's can't.</param>
+    /// <param name="pictures">Whether the boxes can have pictures of the hardware, and the drives and the motherboard: the overlay's can't.</param>
     public FrameSetupForm(FrameSetup grid, Func<GridItem, bool> isShown, bool pictures, float scale)
     {
         _grid = grid;
         _isShown = isShown;
-        _all = Enum.GetValues<GridItem>().Where(i => pictures || PictureSet.PartOf(i) is null).ToList();
+        _all = Enum.GetValues<GridItem>().Where(i => pictures ? !FrameSetup.IsOther(i) || (Drives.Has(i) ? Drives.Of(i) < Drives.All.Count : HardwareNames.Board is not null) : PictureSet.PartOf(i) is null && !FrameSetup.IsOther(i)).ToList();
         _scale = scale;
         Text = "Frame setup";
         AutoScaleMode = AutoScaleMode.None;
@@ -228,7 +238,7 @@ internal sealed class FrameSetupForm : Form
                 using (var edge = new Pen(selected ? Accent : Line, selected ? 2 : 1) { Alignment = PenAlignment.Inset })
                     g.DrawRectangle(edge, box);
                 var text = Rectangle.Inflate(box, -inset, -inset);
-                TextRenderer.DrawText(g, items.Count == 0 ? "empty" : string.Join(", ", items.Select(NameOf)), Font, text, items.Count == 0 ? Text2 : Text1,
+                TextRenderer.DrawText(g, items.Count == 0 ? "empty" : NamesOf(items), Font, text, items.Count == 0 ? Text2 : Text1,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }

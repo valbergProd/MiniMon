@@ -27,10 +27,13 @@ internal abstract class DarkForm : Form
 
     protected int S(int px) => (int)Math.Round(px * _scale);
 
+    /// <summary>What controls are put on, if that isn't the window itself.</summary>
+    protected Control? _to;
+
     protected T Put<T>(T control, int x, int y, int width, int height) where T : Control
     {
         control.Bounds = new Rectangle(S(x), S(y), S(width), S(height));
-        Controls.Add(control);
+        (_to ?? this).Controls.Add(control);
         return control;
     }
 

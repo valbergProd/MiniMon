@@ -18,7 +18,7 @@ internal static class PictureSearch
         $"{Service}?s={Uri.EscapeDataString(words)}&match_mode=1&type=product{(offset > 0 ? $"&offset={offset}" : "")}";
 
     /// <summary>The products that fit, best first, and where the next page of the answer begins (0: that was all).</summary>
-    public static (List<Hit> Hits, int Next) Read(byte[] answer, PictureKind kind, string name, string words)
+    public static (List<Hit> Hits, int Next) Read(byte[] answer, PictureKind kind, string name, string words, string family = "")
     {
         var hits = new List<Hit>();
         using var json = JsonDocument.Parse(answer);
@@ -28,7 +28,7 @@ internal static class PictureSearch
             foreach (var item in items.EnumerateArray())
             {
                 string title = PictureStore.Plain(Text(item, "title")), more = $"{Text(item, "brand")} {Text(item, "model")} {Text(item, "color")}";
-                if (Score(title, more, kind, name, words) is not int score)
+                if (Score(title, more, kind, name, words, family) is not int score)
                     continue;
                 var pictures = item.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array
                     ? images.EnumerateArray().Select(i => i.ValueKind == JsonValueKind.String ? Better(i.GetString()!) : null).OfType<string>().Distinct().OrderBy(Shop).Take(4).ToArray() : [];
@@ -50,11 +50,17 @@ internal static class PictureSearch
     private static readonly string Around = @"water\s?block|back\s?plate|bracket|holder|sag\b|riser|adapter|\bcables?\b|replacement|\bfans? for\b|sticker|\bskins?\b|\bmount|enclosure|\bdock|\bbattery|charger|sleeve|\bcase\b|protector|keyboard cover|empty box|box only|for parts|t-shirt|\bmanual\b";
     private static readonly string Computers = @"\b(gaming|desktop|mini|tower)\s(pc|desktop|computer)|desktop computer|computer desktop|prebuilt|all-in-one|windows 1\d|win 1\d|\bw11|workstation|\blaptop|notebook";
 
+    /// <summary>What has a processor and memory of its own is a PC, whatever else is in it.</summary>
+    private static readonly string Inside = @"\bRAM\b|\bcore (i\d|ultra)|\bi[3579]-\d|\bryzen \d|\bceleron|\bpentium|\bathlon|windows 1\d|\bwin\s?1\d|chromebook|\bconsole\b|expansion card|graphics card|\bdvr with|\d\s?-?ch(annel)?\b|camera system";
+
     /// <summary>How well it fits, or null if it's something else.</summary>
-    internal static int? Score(string title, string more, PictureKind kind, string name, string words)
+    /// <param name="family">What it looks like, if that's known (<see cref="HardwarePart.Family"/>).</param>
+    internal static int? Score(string title, string more, PictureKind kind, string name, string words, string family = "")
     {
         string all = $"{title} {more}";
-        if (Regex.IsMatch(title, Around, Any))
+        // What comes along with a drive isn't what it's about: "(with 9.5 mm adapter)".
+        string itself = kind == PictureKind.Drive ? Regex.Replace(title, @"\(?\b(with|w/|includes?|including)\s[^,()]*?(adapter|bracket|spacer|screw|cable|mounting|cloning)[^,()]*\)?", " ", Any) : title;
+        if (Regex.IsMatch(itself, Around, Any))
             return null;
         int score = 0;
         switch (kind)
@@ -85,6 +91,33 @@ internal static class PictureSearch
                 if (Regex.IsMatch(title, Computers + "|motherboard|cooler|graphics card|\\bssd\\b", Any) || !HasNumbers(words, all))
                     return null;
                 break;
+            case PictureKind.Drive:
+                const string small = @"(?<![\d.])2\.5\s?([""\u201D]|''|-?\s?in)", large = @"(?<![\d.])3\.5\s?([""\u201D]|''|-?\s?in)", noDisk = @"\bssd\b|solid[\s-]state(?! hybrid)|\bnvme\b";
+                bool spins = Regex.IsMatch($"{words} {family}", @"hard (drive|disk)", Any);
+                if (!Regex.IsMatch(title, spins ? @"hard\s?(drive|disk)|\bhdd\b|\bdrive\b" : noDisk + @"|\bdrive\b", Any) || !HasNumbers(words, all)
+                    || Regex.IsMatch(itself, Inside + @"|\bexternal\b|\bportable\b|\busb\b|thunderbolt|flash drive|memory card|micro\s?sd|motherboard|\bcontroller\b", Any)
+                    || Regex.IsMatch(title, family switch
+                    {
+                        DriveModels.Stick => $@"{small}|{large}|\bm\s?sata\b",
+                        DriveModels.Box => $@"\bm\.?2\b|\bnvme\b|\bm\s?sata\b|{large}",
+                        DriveModels.HardDisk => $"{noDisk}|{small}",
+                        DriveModels.SmallDisk => $"{noDisk}|{large}",
+                        _ => "(?!)",
+                    }, Any))
+                    return null;
+                // A cooler for one isn't one. One that's sold with it looks different from most.
+                bool cooled = Regex.IsMatch(all, @"heat\s?sink", Any);
+                if (cooled && !Regex.IsMatch(all, @"(with|w/)\s(\w+\s)?heat\s?sink|heat\s?sink (edition|version|model)", Any) || Regex.IsMatch(title, @"\bcooler\b|\bradiator\b", Any))
+                    return null;
+                score -= cooled && !name.Contains("heatsink", StringComparison.OrdinalIgnoreCase) ? 4 : 0;
+                break;
+            case PictureKind.Motherboard:
+                if (!Regex.IsMatch(all, @"mother\s?board|main\s?board", Any) || !HasNumbers(words, all)
+                    || Regex.IsMatch(title, Computers + @"|\bcombo\b|\bbundle\b|\bkit\b|\bcpu cooler\b|\+\s?(intel|amd|cpu|ryzen|core)|\b(i[3579][\s-]\d{4,5}\w{0,2}|ryzen \d \d{4}\w{0,3})\s?(processor|cpu)?\s?(\+|&|and|with)\s|\bwith (an? )?(intel|amd|ryzen|core|cpu)\b[^,]*\b(processor|cpu|i[3579]|ryzen)|i/?o shield for|\bssd for\b|\bram for\b", Any))
+                    return null;
+                if (family.Length > 0 && SizeIn(title) is { Length: > 0 } size && size != family)
+                    score -= 3;
+                break;
             case PictureKind.Laptop:
                 if (!Tokens(words).Where(t => t is not ("laptop" or "gaming" or "notebook")).All(t => Has(all, t)))
                     return null;
@@ -92,15 +125,19 @@ internal static class PictureSearch
                 break;
         }
 
-        // Another maker's isn't it.
+        // Another maker's isn't it. A drive's and a board's is what its name begins with; if it's the user who says what's wanted, it may stand anywhere.
+        if (kind is PictureKind.Drive or PictureKind.Motherboard && name != words && !Regex.IsMatch(all, Loose(MakerOf(name)), Any))
+            return null;
         string maker = Tokens(words).FirstOrDefault(t => Regex.IsMatch(t, @"^[a-z][a-z.]+$") && t is not ("geforce" or "radeon" or "arc" or "graphics" or "rtx" or "gtx" or "rx" or "gt" or "amd" or "intel" or "nvidia")) ?? "";
         if (kind == PictureKind.GraphicsCard && maker.Length > 0 && !Has(all, maker) || kind == PictureKind.Memory && maker.Length > 0 && !Regex.IsMatch(all, Loose(maker), Any))
             return null;
 
-        // What the name says beyond that ("TUF", "OG", "OC"): the more of it, the better.
+        // What the name says beyond that ("TUF", "OG", "OC"): the more of it, the better. Of a drive the model counts, for all sizes of it look the same.
         foreach (string t in Tokens(name).Distinct())
             if (Has(all, t))
-                score += 2;
+                score += kind != PictureKind.Drive ? 2 : t == MakerOf(name) || Regex.IsMatch(t, @"^(wd_\w+|[\d.]+[tg]b)$") ? 1 : 3;
+        if (IsMore(title, kind, name))
+            score -= 3;
         if (IsOtherColor(all, name))
             score -= 3;
         if (Regex.IsMatch(all, @"refurbish|renewed|\bused\b|open.?box|pre-?owned|\bbundle\b", Any))
@@ -111,14 +148,39 @@ internal static class PictureSearch
     private static bool IsOtherColor(string text, string name) =>
         Regex.IsMatch(text, @"\b(white|snow|pink|blue|red edition|silver|gold)\b", Any) && !Regex.IsMatch(name, @"\b(white|snow|pink|blue|red|silver|gold)\b", Any);
 
+    /// <summary>"Samsung 990 PRO" when it's a "Samsung 990" that's wanted: what comes right behind the name makes another product of it.</summary>
+    private static bool IsMore(string title, PictureKind kind, string name)
+    {
+        if (kind is not (PictureKind.Drive or PictureKind.Motherboard))
+            return false;
+        string last = Tokens(DriveModels.WithoutSize(name)).LastOrDefault(t => t is not ("wifi" or "wi-fi" or "ddr4" or "ddr5" or "ax" or "ac")) ?? "";
+        return last.Length > 0 && Regex.Match(title, $@"(?<![A-Za-z0-9]){Regex.Escape(last)}(?:[\s-]+\(?wi-?fi\)?)?[\s-]+(pro|plus|\+|evo|qvo|se|x|max|lite|elite|ultra|ii|v2)(?![A-Za-z0-9])", Any) is { Success: true } more
+            && !Has(name, more.Groups[1].Value);
+    }
+
+    /// <summary>How large a motherboard is, if a text says so.</summary>
+    private static string SizeIn(string title) => Regex.IsMatch(title, @"\bmini[\s-]?itx\b|\bitx\b", Any) ? HardwareParts.MiniItx
+        : Regex.IsMatch(title, @"\b(micro|m)[\s-]?atx\b|\buatx\b", Any) ? HardwareParts.MicroAtx : Regex.IsMatch(title, @"\batx\b", Any) ? HardwareParts.Atx : "";
+
+    /// <summary>The first word of a drive's or a board's name.</summary>
+    private static string MakerOf(string name) => name.StartsWith("WD", StringComparison.OrdinalIgnoreCase) ? "wd" : name.Split(' ')[0].ToLowerInvariant();
+
     /// <summary>Whether something that was found is the product itself, and not just one that fits as well: another line of the same maker has another cooler.</summary>
     /// <param name="isFirst">Whether the first of the part's words found it.</param>
     internal static bool IsSame(string title, HardwarePart part, bool isFirst)
     {
         string words = part.Words.FirstOrDefault("");
         // A part number or a laptop's name isn't found unless all of it is there, though not always in the title.
-        if (part.Kind is PictureKind.Laptop or PictureKind.Processor || part.Kind == PictureKind.Memory && !Regex.IsMatch(words, @"\bmemory\b", Any))
+        if (part.Kind is PictureKind.Laptop or PictureKind.Processor || part.Kind == PictureKind.Memory && !Regex.IsMatch(words, @"\bmemory\b", Any)
+            || part.Kind == PictureKind.Drive && !words.Contains(part.Model.Split(' ')[^1], StringComparison.OrdinalIgnoreCase)) // "WD10EZEX", which is a "WD Blue"
             return isFirst;
+        if (part.Kind is PictureKind.Drive or PictureKind.Motherboard)
+        {
+            // Of WD's SSDs the number says it all: shops leave out "Blue" and "_BLACK".
+            string model = Regex.Replace(part.Model, @"^WD[_ ]\w+ (?=SN\d)", "WD ", Any);
+            return Regex.IsMatch(title, Loose(MakerOf(model)), Any) && Tokens(model).Skip(1).All(t => Has(title, t)) && !IsMore(title, part.Kind, part.Name)
+                && (Regex.IsMatch(part.Name, "heatsink", Any) || !Regex.IsMatch(title, @"heat\s?sink", Any) || part.Kind == PictureKind.Motherboard);
+        }
         words = Regex.Replace(Chip.Replace(words, " "), @"\b(geforce|radeon|graphics card|(desktop|laptop) memory)\b", " ", Any);
         title = Regex.Replace(title, @"\bgaming (?=graphics|video|gpu|card)", " ", Any); // that's what it's for, and not Gigabyte's "Gaming"
         return !IsOtherColor(title, part.Name) && Tokens(words).All(t => t is "g.skill" or "corsair" or "teamgroup" ? Regex.IsMatch(title, Loose(t), Any) : Has(title, t));
@@ -145,11 +207,23 @@ internal static class PictureSearch
     private static bool Has(string text, string word) => word switch
     {
         "oc" => Regex.IsMatch(text, @"\boc\b|overclock|-O\d+G", Any),
+        "wifi" or "wi-fi" => Regex.IsMatch(text, @"wi-?fi", Any),
+        "wd_black" => Regex.IsMatch(text, @"\bwd[\s_-]*black\b", Any),
+        _ when Regex.Match(word, @"^(\d+)([tg]b)$", Any) is { Success: true } m => HasSize(text, int.Parse(m.Groups[1].Value) * (m.Groups[2].Value.ToLowerInvariant() == "tb" ? 1000 : 1)),
         _ => Regex.IsMatch(text, $@"(?<![A-Za-z0-9]){Regex.Escape(word)}(?![A-Za-z0-9])", Any),
     };
 
+    /// <summary>Whether it says that this much goes on it: "1 TB", "1000GB" and "1024GB" are the same.</summary>
+    private static bool HasSize(string text, int gigabytes) => Regex.Matches(text, @"(?<![\d.])(\d{1,5})\s?([TG])B\b", Any)
+        .Any(m => int.Parse(m.Groups[1].Value) * (m.Groups[2].Value is "T" or "t" ? 1000 : 1) is var there && Math.Abs(there - gigabytes) <= gigabytes * 0.03);
+
     /// <summary>"G.Skill" is "GSKILL" in some shops, and "Corsair" is "CRSR".</summary>
-    private static string Loose(string maker) => maker switch { "g.skill" => @"g\.?\s?skill", "corsair" => "corsair|crsr", "teamgroup" => @"team\s?group|t-?force", _ => Regex.Escape(maker) };
+    private static string Loose(string maker) => maker switch
+    {
+        "g.skill" => @"g\.?\s?skill", "corsair" => "corsair|crsr", "teamgroup" => @"team\s?group|t-?force", "wd" => @"\bwd(?![a-z])|western\s?digital", "sk" => "hynix", "silicon" => @"silicon\s?power",
+        "gigabyte" => "gigabyte|aorus", "crucial" or "micron" => "crucial|micron", "adata" => "adata|xpg", "hitachi" or "hgst" => "hitachi|hgst", "kioxia" or "toshiba" => "kioxia|toshiba", "acer" => "acer|predator",
+        _ => $@"(?<![A-Za-z0-9]){Regex.Escape(maker)}(?![A-Za-z0-9])",
+    };
 
     // ---- Which of its pictures? ----------------------------------------------------------------
 
@@ -172,12 +246,14 @@ internal static class PictureSearch
     }
 
     /// <summary>How well a cut-out's shape is that of the product seen from the front, 0 to 3. A card beside its box is about as high as wide.</summary>
-    internal static int Shape(PictureKind kind, int width, int height)
+    internal static int Shape(PictureKind kind, int width, int height, string family = "")
     {
         double wide = (double)width / height;
         (double least, double best, double most) = kind switch
         {
-            PictureKind.GraphicsCard => (1.35, 1.75, 3.4), PictureKind.Memory => (1.1, 1.5, 6.0), PictureKind.Processor => (0.65, 0.78, 1.2), _ => (1.0, 1.2, 2.2),
+            PictureKind.GraphicsCard => (1.35, 1.75, 3.4), PictureKind.Memory => (1.1, 1.5, 6.0), PictureKind.Processor => (0.65, 0.78, 1.2),
+            PictureKind.Drive when family == DriveModels.Stick => (2.0, 2.8, 5.0), PictureKind.Drive => (0.55, 0.62, 1.5), PictureKind.Motherboard => (0.65, 0.74, 1.12),
+            _ => (1.0, 1.2, 2.2),
         };
         return wide < least || wide > most * 1.3 ? 0 : wide < best || wide > most ? 1 : 3;
     }

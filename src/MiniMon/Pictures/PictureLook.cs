@@ -2,15 +2,15 @@ using System.Globalization;
 
 namespace MiniMon;
 
-/// <summary>The parts that can have a picture.</summary>
-internal enum PicturePart { Gpu, Ram, Cpu }
+/// <summary>The parts that can have a picture. Not every PC has all of them.</summary>
+internal enum PicturePart { Gpu, Ram, Cpu, Drive1, Drive2, Drive3, Drive4, Board }
 
 /// <summary>What the pictures of the hardware get their color from.</summary>
 internal enum PictureColor
 {
     /// <summary>The temperature; the load where there's none.</summary>
     Temperature,
-    /// <summary>The load; memory by how full it is.</summary>
+    /// <summary>The load; memory and drives by how full they are.</summary>
     Load,
     /// <summary>Nothing: they're as they are.</summary>
     None,
@@ -58,38 +58,62 @@ internal readonly record struct ShownPicture(string Id, int Width, int Height)
 /// <summary>What draws the pictures, for a readout: that only knows where they go.</summary>
 internal interface IPicturePainter
 {
-    /// <param name="temperature">In °C; null if it isn't known.</param>
-    /// <param name="load">In percent.</param>
-    void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, int? temperature, int? load, int warmFrom, int hotAbove, Palette palette);
+    void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, Level level, int warmFrom, int hotAbove, Palette palette);
 }
 
 /// <summary>The pictures a readout has room for, and how large they're to be.</summary>
 internal sealed record PictureSet(ShownPicture Gpu, ShownPicture Ram, ShownPicture Cpu, int Size)
 {
-    public ShownPicture this[PicturePart part] => part switch { PicturePart.Gpu => Gpu, PicturePart.Ram => Ram, _ => Cpu };
+    /// <summary>One that isn't there takes no room.</summary>
+    public PerDrive<ShownPicture> Drives { get; init; }
+    public ShownPicture Board { get; init; }
 
-    public static PicturePart? PartOf(GridItem item) => item switch
+    public ShownPicture this[PicturePart part] => part switch
+    {
+        PicturePart.Gpu => Gpu,
+        PicturePart.Ram => Ram,
+        PicturePart.Cpu => Cpu,
+        PicturePart.Board => Board,
+        _ => Drives[part - PicturePart.Drive1],
+    };
+
+    public static PicturePart? PartOf(GridItem item) => MiniMon.Drives.Kind(item) switch
     {
         GridItem.GpuPicture => PicturePart.Gpu,
         GridItem.RamPicture => PicturePart.Ram,
         GridItem.CpuPicture => PicturePart.Cpu,
+        GridItem.Drive1Picture => PicturePart.Drive1 + MiniMon.Drives.Of(item),
+        GridItem.BoardPicture => PicturePart.Board,
         _ => (PicturePart?)null,
     };
 }
 
+/// <summary>What one picture shows.</summary>
+/// <param name="Temp">In °C; null if it isn't known.</param>
+/// <param name="Load">In percent; how full it is, if it's something that gets full.</param>
+/// <param name="IsDrive">Then it's colored as drives are (see <see cref="View.Fullness"/>).</param>
+internal readonly record struct Level(int? Temp, int? Load, bool IsDrive = false);
+
 /// <summary>What the pictures show: temperatures in °C and loads in percent, whole ones, so they're only drawn again when it can be seen.</summary>
 internal readonly record struct Levels(int? GpuTemp, int? GpuLoad, int? RamTemp, int? RamLoad, int? CpuTemp, int? CpuLoad)
 {
+    public PerDrive<Level> Drives { get; init; }
+
     public static Levels Of(Readings r)
     {
         static int? Whole(float? value) => value is float v && float.IsFinite(v) ? (int)MathF.Round(v) : null;
-        return new(Whole(r.GpuTemp), Whole(r.GpuLoad), Whole(r.RamTemp), Whole(r.RamLoad), Whole(r.CpuTemp), Whole(r.CpuLoad));
+        return new(Whole(r.GpuTemp), Whole(r.GpuLoad), Whole(r.RamTemp), Whole(r.RamLoad), Whole(r.CpuTemp), Whole(r.CpuLoad))
+        {
+            Drives = PerDrive<Level>.Of(i => new(Whole(r.Drives[i].Temp), Whole(r.Drives[i].Full), IsDrive: true)),
+        };
     }
 
-    public (int? Temp, int? Load) this[PicturePart part] => part switch
+    public Level this[PicturePart part] => part switch
     {
-        PicturePart.Gpu => (GpuTemp, GpuLoad),
-        PicturePart.Ram => (RamTemp, RamLoad),
-        _ => (CpuTemp, CpuLoad),
+        PicturePart.Gpu => new(GpuTemp, GpuLoad),
+        PicturePart.Ram => new(RamTemp, RamLoad),
+        PicturePart.Cpu => new(CpuTemp, CpuLoad),
+        PicturePart.Board => default, // it doesn't say
+        _ => Drives[part - PicturePart.Drive1],
     };
 }

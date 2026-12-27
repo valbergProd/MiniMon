@@ -1,6 +1,4 @@
 using System.Net.NetworkInformation;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 
 namespace MiniMon;
 
@@ -214,54 +212,4 @@ internal sealed class NetworkSpeed
             _adapters.Clear();
         }
     }
-}
-
-/// <summary>
-/// The temperature the drives report to Windows. It only asks for what the drive tells about itself:
-/// no administrator rights, and nothing on the drive is read.
-/// </summary>
-internal static class DriveTemperature
-{
-    private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
-    private const int StorageDeviceTemperatureProperty = 52;
-    private const int MostDrives = 16;
-
-    /// <summary>The warmest drive's, °C; null if none says.</summary>
-    public static float? Warmest()
-    {
-        float? warmest = null;
-        for (int i = 0; i < MostDrives; i++)
-        {
-            if (Of(i) is float t && (warmest is null || t > warmest))
-                warmest = t;
-        }
-        return warmest;
-    }
-
-    private static float? Of(int drive)
-    {
-        using var handle = CreateFileW($@"\\.\PhysicalDrive{drive}", 0 /* no access to what's on it */, 3 /* shared */, IntPtr.Zero, 3 /* existing */, 0, IntPtr.Zero);
-        if (handle.IsInvalid)
-            return null;
-        var query = new byte[12];
-        BitConverter.TryWriteBytes(query, StorageDeviceTemperatureProperty);
-        var answer = new byte[512];
-        if (!DeviceIoControl(handle, IOCTL_STORAGE_QUERY_PROPERTY, query, query.Length, answer, answer.Length, out int size, IntPtr.Zero))
-            return null;
-
-        // STORAGE_TEMPERATURE_DATA_DESCRIPTOR: 24 bytes, with the number of sensors at 12; then 16
-        // bytes for each, with its temperature at 2. The first is the drive as a whole.
-        int sensors = BitConverter.ToUInt16(answer, 12);
-        if (sensors == 0 || size < 24 + 16)
-            return null;
-        short t = BitConverter.ToInt16(answer, 24 + 2);
-        return t is > 0 and < 120 ? t : null;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[] input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
 }

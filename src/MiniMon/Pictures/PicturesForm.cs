@@ -22,6 +22,7 @@ internal sealed class PicturesForm : DarkForm
     private readonly Button _get, _delete, _showcase;
     private readonly Label _question, _problem;
     private readonly Font _bold;
+    private readonly Panel _list;
     private readonly System.Windows.Forms.Timer _now = new() { Interval = 1000 }; // for the previews' colors
     private bool _filling;
 
@@ -29,7 +30,7 @@ internal sealed class PicturesForm : DarkForm
     /// <param name="areShown">Whether MiniMon's look has pictures in it.</param>
     /// <param name="showcase">Uses the ready-made profile that has.</param>
     public PicturesForm(HardwarePictures pictures, Action<Graphics, Rectangle, PicturePart> paint, Func<bool> areShown, Action showcase, float scale)
-        : base("MiniMon hardware pictures", Wide, FirstRow + RowHeight * pictures.Parts.DistinctBy(p => p.Key).Count() + 46, scale)
+        : base("MiniMon hardware pictures", Wide, HeightFor(pictures.Parts.DistinctBy(p => p.Key).Count(), scale), scale)
     {
         _pictures = pictures;
         _areShown = areShown;
@@ -49,26 +50,43 @@ internal sealed class PicturesForm : DarkForm
         // What it does has to be said before it does it: it's off until the user turns it on.
         Say("For that, MiniMon looks up your graphics card's model in two lists on GitHub (OpenRGB's and the PCI ID Project's), sends the search words below " +
             "to the product database upcitemdb.com, and gets pictures from the shops it finds there and from Wikimedia Commons. If there's none of your exact model, " +
-            "it takes the closest. It makes their background transparent. Like any website, those see your internet address, but nothing else about you or your PC " +
-            "is sent. The pictures stay on this PC. Without them, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
+            "it takes the closest. It makes their background transparent. Like any website, those see your internet address, and the database sees which parts are in " +
+            "the same PC, but nothing else about you or your PC is sent. The pictures stay on this PC. Without them, MiniMon draws your hardware itself.", 16, 36, Wide - 32, 88, dim: true);
 
-        int y = FirstRow;
-        foreach (var part in pictures.Parts.DistinctBy(p => p.Key))
+        // The rows, which are scrolled if there are more than the screen has room for.
+        var parts = pictures.Parts.DistinctBy(p => p.Key).ToList();
+        Put(new Label { BackColor = Line }, 16, FirstRow - 10, Wide - 32, 1);
+        int rows = (int)Math.Round(ClientSize.Height / scale) - FirstRow - Below;
+        bool scrolls = RowHeight * parts.Count > rows + 1;
+        _list = Put(new Panel(), 0, FirstRow - 9, Wide, rows - 1);
+        _list.AutoScroll = scrolls;
+        _list.TabIndex = _on.TabIndex + 1;
+        if (scrolls)
+            _list.HandleCreated += (_, _) => DarkScrollBars(_list);
+        _to = _list;
+        int right = scrolls ? Wide - 20 : Wide; // beside the scroll bar
+        int y = 9;
+        foreach (var part in parts)
         {
-            Put(new Label { BackColor = Line }, 16, y - 10, Wide - 32, 1);
+            if (y > 9)
+                Put(new Label { BackColor = Line }, 16, y - 10, right - 32, 1);
             var preview = Put(new Preview(paint, part.Part), 16, y, 168, 124);
-            bool both = pictures.Parts.Count(p => p.Key == part.Key) > 1;
-            string kind = both ? "Processor with graphics" : part.Kind switch { PictureKind.GraphicsCard => "Graphics card", PictureKind.Memory => "Memory", PictureKind.Laptop => "Laptop", _ => "Processor" };
+            string kind = part.Kind switch
+            {
+                PictureKind.GraphicsCard => "Graphics card", PictureKind.Memory => "Memory", PictureKind.Laptop => "Laptop", PictureKind.Motherboard => "Motherboard",
+                PictureKind.Drive => part.Family is DriveModels.HardDisk or DriveModels.SmallDisk ? "Hard disk" : "SSD",
+                _ => pictures.Parts.Count(p => p.Key == part.Key) > 1 ? "Processor with graphics" : "Processor",
+            };
             int wide = (int)Math.Ceiling(TextRenderer.MeasureText(kind, Font).Width / scale) + 6; // the name right behind it
             Say(kind, 198, y - 2, wide, 22, dim: true);
-            var name = Say(part.Name, 198 + wide, y - 2, Wide - 214 - wide, 22);
+            var name = Say(part.Name, 198 + wide, y - 2, right - 214 - wide, 22);
             name.Font = _bold;
 
             Say("Search words", 198, y + 24, 90, 24, dim: true);
-            var words = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 80, AccessibleName = $"Search words for the {kind.ToLowerInvariant()}" }, 288, y + 25, 372, 24);
+            var words = Put(new TextBox { BackColor = Field, ForeColor = Text1, BorderStyle = BorderStyle.FixedSingle, MaxLength = 80, AccessibleName = $"Search words for {part.Name}" }, 288, y + 25, right - 388, 24);
             words.PlaceholderText = Hint(part);
             Row row = null!;
-            var search = Press("Search", 668, y + 23, 76, () => Search(row));
+            var search = Press("Search", right - 92, y + 23, 76, () => Search(row));
             words.KeyDown += (_, e) =>
             {
                 if (e.KeyCode != Keys.Enter)
@@ -77,15 +95,17 @@ internal sealed class PicturesForm : DarkForm
                 Search(row);
             };
             words.TextChanged += (_, _) => { if (!_filling) search.Enabled = CanSearch(row); };
-            var strip = Put(new Strip(scale, pictures.Source) { AccessibleName = $"Pictures of the {kind.ToLowerInvariant()}" }, 198, y + 56, Wide - 214, 58);
+            var strip = Put(new Strip(scale, pictures.Source) { AccessibleName = $"Pictures of {part.Name}" }, 198, y + 56, right - 214, 58);
             strip.Picked += id => Picked(row, id);
-            var said = Say("", 198, y + 116, Wide - 214, 20, dim: true);
+            var said = Say("", 198, y + 116, right - 214, 20, dim: true);
             said.AutoEllipsis = true;
             _rows.Add(row = new Row(name, preview, words, search, strip, said) { Part = part });
             words.Text = pictures.WordsOf(part);
             y += RowHeight;
         }
 
+        _to = this;
+        y = FirstRow + rows;
         Put(new Label { BackColor = Line }, 16, y - 10, Wide - 32, 1);
         _delete = Press("Delete found pictures", 16, y + 4, 150, () => _pictures.Delete());
         _showcase = Press("Show them in MiniMon", 174, y + 4, 150, () =>
@@ -102,6 +122,17 @@ internal sealed class PicturesForm : DarkForm
         _pictures.Changed += Fill;
         _now.Tick += (_, _) => _rows.ForEach(r => r.Preview.Invalidate());
         _now.Start();
+    }
+
+    /// <summary>What the buttons below the rows need.</summary>
+    private const int Below = 46;
+
+    /// <summary>As high as all of them need, or as the screen has room for: then half a row shows that there are more.</summary>
+    private static int HeightFor(int parts, float scale)
+    {
+        int room = (int)((Screen.PrimaryScreen?.WorkingArea.Height ?? 1040) / scale) - 40 /* the title bar */ - FirstRow - Below;
+        int rows = RowHeight * parts <= room ? RowHeight * parts : Math.Max(RowHeight, (int)((room - RowHeight / 2f) / RowHeight) * RowHeight + RowHeight / 2);
+        return FirstRow + rows + Below;
     }
 
     /// <summary>What a search is for while no words are typed.</summary>
@@ -382,7 +413,8 @@ internal sealed class PicturesForm : DarkForm
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            Scroll(-Math.Sign(e.Delta));
+            if (Parent is not ScrollableControl { AutoScroll: true }) // else it scrolls the rows
+                Scroll(-Math.Sign(e.Delta));
         }
 
         protected override bool IsInputKey(Keys key) => key is Keys.Left or Keys.Right || base.IsInputKey(key);

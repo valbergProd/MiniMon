@@ -9,7 +9,7 @@ internal static class HardwareNames
     private static string? _cpu;
     private static (string Full, string Short)? _ram;
 
-    /// <summary>The name of the GPU, RAM or CPU (by its label), or null if it isn't known.</summary>
+    /// <summary>The name of the GPU, RAM or CPU, or of a drive or the motherboard (by its label), or null if it isn't known.</summary>
     /// <param name="gpu">The graphics card's, from the sensors.</param>
     public static string? Of(LookColor label, string? gpu, bool brief)
     {
@@ -18,6 +18,8 @@ internal static class HardwareNames
             LookColor.GpuLabel => brief ? ShortGpu(gpu ?? "") : Clean(gpu ?? ""),
             LookColor.CpuLabel => brief ? ShortCpu(Cpu) : Clean(Cpu),
             LookColor.RamLabel => brief ? Ram.Short : Ram.Full,
+            LookColor.BoardLabel => brief ? ShortBoard(Board ?? "") : Board ?? "",
+            _ when Drives.Has(label) && Drives.Of(label) < Drives.All.Count => DriveModels.Of(Drives.All[Drives.Of(label)]) is var drive && brief ? drive.Short : drive.Full,
             _ => "",
         };
         return name.Length > 0 ? name : null;
@@ -50,10 +52,54 @@ internal static class HardwareNames
         return brief.Length > 0 ? brief : name;
     }
 
+    /// <summary>"MSI MAG B660 TOMAHAWK WIFI DDR4" from what its maker wrote into its two fields ("Micro-Star International Co., Ltd.", "MAG B660 TOMAHAWK WIFI DDR4 (MS-7D41)"). "" if there's nothing in them.</summary>
+    internal static string BoardOf(string maker, string product)
+    {
+        product = Tidy(Regex.Replace(product, @"\(MS-[0-9A-Z]{4}\)|[®™]", " ", RegexOptions.IgnoreCase));
+        if (product.Length < 3 || IsFiller(product))
+            return "";
+        maker = Tidy(Regex.Replace(maker, @"\b(Computer|Inc|Corporation|Corp|Co|Ltd|Limited|International|Technology|Electronics|Group|Microsystems|COMPUTER INC)\b\.?|[,.]", " ", RegexOptions.IgnoreCase));
+        maker = maker.ToUpperInvariant() switch
+        {
+            "MICRO-STAR" or "MSI" => "MSI", "ASUSTEK" or "ASUS" => "ASUS", "GIGABYTE" => "Gigabyte", "ASROCK" => "ASRock", "BIOSTAR" => "Biostar", "EVGA" => "EVGA", "HEWLETT-PACKARD" => "HP", "DELL" => "Dell", "LENOVO" => "Lenovo", "ACER" => "Acer", "INTEL" => "Intel",
+            _ => IsFiller(maker) ? "" : maker,
+        };
+        // The PCs that are sold ready-made have a number of their maker's own there ("0K240Y", "8767"), which says nothing to anyone.
+        if (Regex.IsMatch(product, @"^(?=.*\d)[0-9A-Z-]{3,10}( .*)?$", RegexOptions.IgnoreCase) && maker is not ("MSI" or "ASUS" or "Gigabyte" or "ASRock" or "Biostar" or "EVGA") && ChipsetOf(product).Length == 0)
+            return "";
+        return product.StartsWith(maker, StringComparison.OrdinalIgnoreCase) ? product : $"{maker} {product}";
+    }
+
+    /// <summary>What a motherboard's name says about what fits it, and mostly how large it is: "B660", "B550M"; "" if it doesn't.</summary>
+    internal static string ChipsetOf(string board) => Regex.Match(board, @"((?<![A-Z0-9])|(?<=\bP\d))([ABHQWXZ]\d{3}E?|TRX\d0|WRX\d0|[XZHB]\d{2})(?=[MI]?\b|[MI]?[- _]|[MI]-)", RegexOptions.IgnoreCase).Value.ToUpperInvariant();
+
+    /// <summary>"MAG B660 TOMAHAWK".</summary>
+    private static string ShortBoard(string name)
+    {
+        string brief = Regex.Replace(name, @"^(MSI|ASUS|Gigabyte|ASRock|Biostar|EVGA|NZXT|Colorful|MAXSUN) |( |-)(WI-?FI( ?\d\w?)?|DDR\d|D\d|AC|AX)(?= |-|$)", "", RegexOptions.IgnoreCase).Trim();
+        return brief.Length > 0 ? brief : name;
+    }
+
+    /// <summary>What stands in the firmware where a maker forgot to write something.</summary>
+    internal static bool IsFiller(string text) => Regex.IsMatch(text, @"System (Product Name|Manufacturer|Version)|Base ?Board|To Be Filled|Default string|O\.E\.M|^Not |^None$|INVALID|Undefined|^Unknown$|^N/A$", RegexOptions.IgnoreCase);
+
     // ---- where they come from --------------------------------------------------------------
 
     internal static string Cpu =>
         _cpu ??= Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null) as string ?? "";
+
+    private static readonly Lazy<string?> MainBoard = new(() =>
+    {
+        try
+        {
+            var firmware = Firmware.Read();
+            return HardwareParts.IsLaptop(firmware) || firmware.FirstOrDefault(f => f.Kind == 2) is not { } board ? null : BoardOf(board.Text(4), board.Text(5)); // 7 is its serial number
+        }
+        catch (Exception e) when (e is ArgumentException or IndexOutOfRangeException) { return null; }
+    });
+
+    /// <summary>The motherboard's; "" if it only has a number, and null in a laptop: that one has nothing to show.</summary>
+    internal static string? Board => MainBoard.Value;
 
     private static (string Full, string Short) Ram
     {

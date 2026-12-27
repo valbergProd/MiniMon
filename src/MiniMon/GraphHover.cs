@@ -55,7 +55,8 @@ internal sealed class GraphHover : IDisposable
             _timer.Stop();
 
         int seconds = _look.Graphs.Seconds;
-        long marked = 0, markedTime = 0;
+        var marked = Reading.None;
+        long markedTime = 0;
         var lines = new List<string>();
         foreach (var (what, area) in graphs)
         {
@@ -73,13 +74,13 @@ internal sealed class GraphHover : IDisposable
             lines.Add($"{Modules.NameOf(what)}: {text}{when}");
             if (timeline)
             {
-                marked |= 1L << (int)what;
+                marked |= GraphLook.ReadingOf(what);
                 markedTime = at;
             }
         }
         lines.AddRange(graphs.Where(g => g.What is < LookColor.TopTemp or (>= LookColor.GpuHotSpot and <= LookColor.CpuClock)).Select(g => _hardware(Modules.ComponentOf(g.What))).OfType<string>().Distinct());
 
-        GraphMark? mark = marked != 0 ? new GraphMark(marked, markedTime) : null;
+        GraphMark? mark = marked != Reading.None ? new GraphMark(marked, markedTime) : null;
         if (mark != Mark)
         {
             Mark = mark;

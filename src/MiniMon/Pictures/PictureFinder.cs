@@ -162,12 +162,12 @@ internal sealed class PictureFinder : IDisposable
             {
                 words = search;
                 _store.Say(part.Key, $"Searching for “{search}”");
-                (var hits, next) = PictureSearch.Read(Ask(part, PictureSearch.Address(search, more ? before.Next : 0)), part.Kind, part.Name, search);
+                (var hits, next) = PictureSearch.Read(Ask(part, PictureSearch.Address(search, more ? before.Next : 0)), part.Kind, part.Name, search, part.Family);
                 hits = hits.Take(MostProducts).ToList();
                 for (int i = 0; i < hits.Count; i++)
                 {
                     _store.Say(part.Key, $"Cutting out {i + 1} of {hits.Count}: {hits[i].Title}");
-                    if (Best(hits[i], part.Kind) is not { } best || IsThere(best.Picture))
+                    if (Best(hits[i], part) is not { } best || IsThere(best.Picture))
                         continue;
                     fresh.Add(best);
                     Keep();
@@ -195,7 +195,7 @@ internal sealed class PictureFinder : IDisposable
                 if (_noPhotos)
                     break;
                 _store.Say(part.Key, $"Getting a free photo: {photo.Title}");
-                if (Get(photo.Address, photo.Title, part.Kind, photo) is not { } one)
+                if (Get(photo.Address, photo.Title, part, photo) is not { } one)
                     continue;
                 fresh.Add((one.Picture, 0));
                 Keep();
@@ -236,12 +236,12 @@ internal sealed class PictureFinder : IDisposable
     // ---- Getting the pictures --------------------------------------------------------------------
 
     /// <summary>The best of a product's pictures: from the front, and nothing else in it. The first that's fine is taken.</summary>
-    private (FoundPicture Picture, int Score)? Best(PictureSearch.Hit hit, PictureKind kind)
+    private (FoundPicture Picture, int Score)? Best(PictureSearch.Hit hit, HardwarePart part)
     {
         (FoundPicture Picture, int Good)? best = null;
         foreach (string address in hit.Pictures)
         {
-            if (Get(address, hit.Title, kind) is not { } one)
+            if (Get(address, hit.Title, part) is not { } one)
                 continue;
             if (best is null || one.Good > best.Value.Good)
                 best = one;
@@ -252,7 +252,7 @@ internal sealed class PictureFinder : IDisposable
     }
 
     /// <summary>One picture, cut out and stored, and how good it is (0 to 6); null if it can't be had or has a background that can't be taken away.</summary>
-    private (FoundPicture Picture, int Good)? Get(string address, string title, PictureKind kind, KnownPhoto? photo = null)
+    private (FoundPicture Picture, int Good)? Get(string address, string title, HardwarePart part, KnownPhoto? photo = null)
     {
         byte[] file;
         try { file = _fetch.Get(address, "image/jpeg, image/png", MostFile); }
@@ -266,11 +266,36 @@ internal sealed class PictureFinder : IDisposable
             return null;
         if (photo is not null)
             picture = photo.Within(picture);
+        else if (part.Family == DriveModels.Stick)
+            picture = Lying(picture);
         string id = PictureStore.IdOf(address), host = new Uri(address).Host;
         _store.Save(id, picture);
-        int good = PictureSearch.Shape(kind, picture.Width, picture.Height) + (cut.Sure ? 2 : 0) + (Math.Max(picture.Width, picture.Height) >= 380 ? 1 : 0);
+        int good = PictureSearch.Shape(part.Kind, picture.Width, picture.Height, part.Family) + (cut.Sure ? 2 : 0) + (Math.Max(picture.Width, picture.Height) >= 380 ? 1 : 0);
         string from = string.Join('.', host.Split('.').TakeLast(2)).Replace("neweggimages", "newegg").Replace("bbystatic", "bestbuy").Replace("walmartimages", "walmart");
         return (new FoundPicture(id, title, from, photo?.Credit ?? "", picture.Width, picture.Height, cut.Sure), good);
+    }
+
+    /// <summary>
+    /// An M.2 SSD that stands upright in its photo, laid down. What's written on them can mostly be read with the contacts on the right,
+    /// so the end with more gold goes there; if neither has any, that's the lower one, as they're mostly held.
+    /// </summary>
+    internal static Pixels Lying(Pixels stick)
+    {
+        if (stick.Height < stick.Width * 1.8)
+            return stick;
+        int Gold(int from, int to)
+        {
+            int found = 0;
+            for (int i = from * stick.Width; i < to * stick.Width; i++)
+            {
+                int v = stick.Data[i], r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
+                if (v >>> 24 > 200 && r > 130 && r > b + 60 && g > b + 25 && r >= g)
+                    found++;
+            }
+            return found;
+        }
+        int end = stick.Height / 8;
+        return stick.Turned(Gold(0, end) > Gold(stick.Height - end, stick.Height) ? 1 : 3);
     }
 
     private void DeleteFound()

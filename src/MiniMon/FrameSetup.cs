@@ -12,6 +12,12 @@ internal enum GridItem
     GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
     // pictures of the hardware (see PictureLook): shown where they've been placed
     GpuPicture, RamPicture, CpuPicture,
+    // the drives (see Drives) and the motherboard: they have no other place than a box, so they're shown where they've been placed, too
+    Drive1Name, Drive1Temp, Drive1Load, Drive1Used, Drive1Free, Drive1Picture,
+    Drive2Name, Drive2Temp, Drive2Load, Drive2Used, Drive2Free, Drive2Picture,
+    Drive3Name, Drive3Temp, Drive3Load, Drive3Used, Drive3Free, Drive3Picture,
+    Drive4Name, Drive4Temp, Drive4Load, Drive4Used, Drive4Free, Drive4Picture,
+    BoardName, BoardPicture, // the 59th: there's a bit for each in a long (see Modules.Mask)
 }
 
 internal enum GridAlign { Left, Center, Right }
@@ -25,7 +31,7 @@ internal enum GridRules { None, Columns, Rows }
 /// </summary>
 internal sealed class FrameSetup
 {
-    public const int MaxRows = 10, MaxColumns = 8, MaxLine = 5, MaxPadding = 30, MaxGap = 30, MaxCorner = 20;
+    public const int MaxRows = 20, MaxColumns = 8, MaxLine = 5, MaxPadding = 30, MaxGap = 30, MaxCorner = 20;
 
     private readonly record struct Box(int Span, GridItem[] Items);
 
@@ -196,18 +202,26 @@ internal sealed class FrameSetup
         (GridItem.GpuPicture, GridItem.GpuName, GridItem.GpuFree), (GridItem.RamPicture, GridItem.RamName, GridItem.RamFree), (GridItem.CpuPicture, GridItem.CpuName, GridItem.CpuLoad),
     };
 
+    /// <summary>Whether something belongs to a drive or the motherboard. Those have no setting that shows them: they're where they have a place, and nowhere else.</summary>
+    public static bool IsOther(GridItem item) => Drives.Has(item) || item is GridItem.BoardName or GridItem.BoardPicture;
+
     /// <summary>
     /// Gives a picture of the hardware a place, or takes it away. It goes above its values where those of
     /// another component are beside them, else before them. Without a setup, one is used where they are.
+    /// A drive's or the motherboard's name and values come and go with it.
     /// </summary>
     public void SetPicture(GridItem picture, bool on)
     {
         var at = On ? BoxOf(picture) : null;
         if (!on)
         {
-            Remove(picture);
-            if (at is (int row, _) && Rows > 1 && Boxes(row).All(b => b.Items.Count == 0))
-                RemoveRow(row); // it was made for it
+            foreach (var item in Enum.GetValues<GridItem>().Where(i => i == picture || IsOther(picture) && IsOther(i) && Drives.Has(i) == Drives.Has(picture) && (!Drives.Has(i) || Drives.Of(i) == Drives.Of(picture))))
+            {
+                int? row = On ? BoxOf(item)?.Row : null;
+                Remove(item);
+                if (row is int its && Rows > 1 && Boxes(its).All(b => b.Items.Count == 0))
+                    RemoveRow(its); // it was made for it
+            }
             return;
         }
         if (at is not null)
@@ -215,6 +229,11 @@ internal sealed class FrameSetup
         if (!On || IsEmpty)
             Use(Presets.First(p => p.Name == "Columns").Boxes);
         On = true;
+        if (IsOther(picture))
+        {
+            PlaceOther(picture);
+            return;
+        }
         var (_, first, last) = Array.Find(WithPicture, w => w.Picture == picture);
         bool Its(GridItem i) => i >= first && i <= last;
         for (int r = 0; r < Rows; r++)
@@ -236,6 +255,35 @@ internal sealed class FrameSetup
             return;
         }
         MakeRoomFor(new[] { picture }); // its values are nowhere
+    }
+
+    /// <summary>A drive or the motherboard, in a row of its own: the last, but above the message and the FPS.</summary>
+    private void PlaceOther(GridItem picture)
+    {
+        int row = Rows;
+        while (row > 1 && Boxes(row - 1).All(b => b.Items.All(i => i is GridItem.Status or GridItem.Fps || Extras.Has(i))) && Boxes(row - 1).Any(b => b.Items.Count > 0))
+            row--;
+        if (Rows < MaxRows)
+        {
+            if (row < Rows)
+            {
+                InsertRow(row);
+            }
+            else
+            {
+                SetSize(Rows + 1, Columns);
+                for (int c = 0; c < MaxColumns; c++)
+                    _boxes[row, c] = new Box(1, Array.Empty<GridItem>());
+            }
+            SetSpan(row, 0, Columns);
+        }
+        else
+        {
+            row = Rows - 1;
+        }
+        int drive = Drives.Has(picture) ? Drives.Of(picture) : -1;
+        foreach (var item in drive < 0 ? new[] { picture, GridItem.BoardName } : new[] { GridItem.Drive1Picture, GridItem.Drive1Name, GridItem.Drive1Temp, GridItem.Drive1Load, GridItem.Drive1Free }.Select(i => Drives.At(i, drive)))
+            Place(item, row, 0);
     }
 
     /// <summary>An empty row before another, with boxes as wide as that one's.</summary>

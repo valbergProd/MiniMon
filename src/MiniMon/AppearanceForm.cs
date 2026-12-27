@@ -93,12 +93,22 @@ internal sealed class AppearanceForm : Form
         ("Status message", new (LookColor?, string)[] { (LookColor.StatusOptimal, "Optimal"), (LookColor.StatusMedium, "Medium load"), (LookColor.StatusHeavy, "Heavy load"), (LookColor.StatusWarning, "Warning"), (LookColor.StatusWord, "Label") }),
     };
 
+    /// <summary>The drives in this PC, and its motherboard. Only the window has them.</summary>
+    private static IEnumerable<(string Heading, (LookColor? What, string Name)[] Items)> OtherGroups => Enumerable.Range(0, Drives.All.Count).Select(i =>
+    {
+        (LookColor?, string) Its(LookColor first, string name) => (Drives.At(first, i), name);
+        return (Drives.TitleOf(i), new[] { Its(LookColor.Drive1Label, "Name"), Its(LookColor.Drive1Temp, "Temperature"), Its(LookColor.Drive1Load, "Activity"), Its(LookColor.Drive1Used, "Used"), Its(LookColor.Drive1Free, "Free") });
+    }).Concat(HardwareNames.Board is null ? [] : new[] { (BoardHeading, new (LookColor?, string)[] { (LookColor.BoardLabel, "Name") }) });
+
+    private const string BoardHeading = "Motherboard";
+
     private static readonly (string Heading, (LookColor? What, string Name)[] Items) OverlayGroup = ("Overlay", new (LookColor?, string)[] { (null, ShowsRow), (null, PlaceRow) });
     private const string ShowsRow = "What it shows", PlaceRow = "Where it is", PicturesRow = "Hardware pictures";
 
     /// <param name="Name">Empty for a heading.</param>
     /// <param name="What">Null for something without a color (the font).</param>
-    private sealed record Row(string Heading, string Name, LookColor? What)
+    /// <param name="Of">Whose heading it is, if that isn't in its text.</param>
+    private sealed record Row(string Heading, string Name, LookColor? What, Part? Of = null)
     {
         public bool IsHeading => Name.Length == 0;
 
@@ -107,7 +117,7 @@ internal sealed class AppearanceForm : Form
         public bool CanSelect => !IsHeading || IsExtras || Part is not null;
 
         /// <summary>The part of the PC a heading stands for: then it can be selected, to change everything about that.</summary>
-        public Part? Part => !IsHeading ? null : Heading switch
+        public Part? Part => !IsHeading ? null : Of ?? Heading switch
         {
             "GPU" => MiniMon.Part.Gpu,
             "RAM" => MiniMon.Part.Ram,
@@ -243,9 +253,11 @@ internal sealed class AppearanceForm : Form
             IntegralHeight = false,
             Bounds = new Rectangle(S(12), S(12), S(220), S(676)),
         };
-        foreach (var (heading, items) in host.Overlay is null ? Groups : Groups.Prepend(OverlayGroup))
+        // The drives and the motherboard after the CPU.
+        int others = Array.FindIndex(Groups, g => g.Heading == "CPU") + 1;
+        foreach (var (heading, items) in host.Overlay is null ? Groups.Take(others).Concat(OtherGroups).Concat(Groups.Skip(others)) : Groups.Prepend(OverlayGroup))
         {
-            _list.Items.Add(new Row(heading, "", null));
+            _list.Items.Add(new Row(heading, "", null, items[0].What is LookColor first && Drives.Has(first) ? Look.PartOf(first) : null));
             foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear) && i.Name != PicturesRow))
                 _list.Items.Add(new Row(heading, name, what));
         }
@@ -548,11 +560,18 @@ internal sealed class AppearanceForm : Form
         _making = Page.Pictures;
         y = S(40);
         void ChangePictures(Func<PictureLook, PictureLook> change) => Change(() => _look.Pictures = change(_look.Pictures));
-        Put(new Label { Text = "Pictures of your hardware. Their color shows the temperature, and how far up it goes shows the load.", ForeColor = Text2 }, x, y, w, S(34));
-        Caption("Shown", y += S(42));
-        foreach (var (i, text, picture) in new[] { (0, "GPU", GridItem.GpuPicture), (1, "RAM", GridItem.RamPicture), (2, "CPU", GridItem.CpuPicture) })
+        Put(new Label { Text = "Pictures of your hardware. Their color shows the temperature, and how far up it goes shows the load, or how full a drive is.", ForeColor = Text2 }, x, y, w, S(50));
+        Caption("Shown", y += S(56));
+        // The drives' and the motherboard's below the others', as many side by side as there's room for.
+        int next = x + S(100);
+        foreach (var (text, picture) in new[] { ("GPU", GridItem.GpuPicture), ("RAM", GridItem.RamPicture), ("CPU", GridItem.CpuPicture) }
+            .Concat(Enumerable.Range(0, Drives.All.Count).Select(i => (Drives.TitleOf(i), Drives.At(GridItem.Drive1Picture, i)))).Concat(HardwareNames.Board is null ? [] : new[] { (BoardHeading, GridItem.BoardPicture) }))
         {
-            var box = Put(Check(text), x + S(100) + i * S(66), y + S(1), S(62), S(22));
+            int wide = Math.Max(S(62), S(24) + TextRenderer.MeasureText(text, _font).Width);
+            if (next + wide > x + w || picture == GridItem.Drive1Picture)
+                (next, y) = (x + S(100), y + S(25));
+            var box = Put(Check(text), next, y + S(1), wide, S(22));
+            next += wide + S(4);
             box.CheckedChanged += (_, _) => Change(() =>
             {
                 _look.Grid.SetPicture(picture, box.Checked);
@@ -967,19 +986,19 @@ internal sealed class AppearanceForm : Form
         _pickText.BackColor = _pickingOutline ? Field : Accent;
         _pickOutline.BackColor = _pickingOutline ? Accent : Field;
         _showName.Visible = _hardware.Visible = _shortName.Visible = _ownName.Visible = name;
-        _release.Visible = text && window;
+        _release.Visible = text && window && Modules.Of(what) is not null; // a drive's and the motherboard's stay in the window
         bool messages = part == Part.Status, framed = text && (part is null || messages);
         _frameButton.Visible = framed;
         _apart.Visible = part == Part.Network;
         _release.Top = _apart.Visible ? _apart.Bottom : _releaseGraph.Top;
         _releaseInfo.Top = _release.Top + S(4);
-        bool named = name || part is Part.Gpu or Part.Ram or Part.Cpu; // then it's the name that's moved
-        _moveX.Visible = _moveY.Visible = named ? !_look.NameOf(what).Hidden : part is not null && !(window && _look.IsReleased(Modules.Of(what)!.Value)); // in a window of its own it's dragged
+        bool named = name || part is Part.Gpu or Part.Ram or Part.Cpu || IsOther(part); // then it's the name that's moved
+        _moveX.Visible = _moveY.Visible = named ? !_look.NameOf(what).Hidden : part is not null && !(window && Modules.Of(what) is ModuleId its && _look.IsReleased(its)); // in a window of its own it's dragged
         (_moveX.Caption, _moveY.Caption) = named && !name ? ("Name ↔", "Name ↕") : ("Left / right", "Up / down");
-        if (MovedPart is Part its)
+        if (MovedPart is Part moved)
         {
-            var move = _look.MoveOf(its);
-            float scale = _host.ScaleOf(its);
+            var move = _look.MoveOf(moved);
+            float scale = _host.ScaleOf(moved);
             // Text that's drawn larger can be moved as much further.
             _moveX.Show((int)Math.Round(move.X * scale), (int)Math.Round(ReachX * Math.Max(1, scale)));
             _moveY.Show((int)Math.Round(move.Y * scale), (int)Math.Round(ReachY * Math.Max(1, scale)));
@@ -1014,7 +1033,7 @@ internal sealed class AppearanceForm : Form
         _statusLabelText.Enabled = _statusLabelX.Enabled = _statusLabelY.Enabled = label.On;
         if (_statusLabelText.Text.Trim() != label.Text || !_statusLabelText.Focused)
             _statusLabelText.Text = label.Text;
-        _title.Text = row.IsExtras ? Extras.Title : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" && what != LookColor.Divider ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
+        _title.Text = row.IsExtras ? Extras.Title : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" || IsOther(Look.PartOf(what)) ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" && what != LookColor.Divider ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
         _picker.Color = shown ?? _look.PaletteFor(_host.Minimal).Cool;
         _hex.Text = shown is Color color ? Look.ToHex(color) : "";
         if (text)
@@ -1032,7 +1051,7 @@ internal sealed class AppearanceForm : Form
             if (formats.Length > 0)
                 _format.SelectedIndex = Math.Min(_look.FormatOf(what), formats.Length - 1);
             _release.Text = Modules.Of(what) == ModuleId.Extra ? "Release all extra values" : messages ? "Release the message" : name || part is not null ? $"Release all of {row.Heading}" : reading ? "Release the number" : Look.IsStatus(what) ? "Release the message" : word ? "Release the label" : "Release";
-            _release.Checked = _look.IsReleased(Modules.Of(what)!.Value);
+            _release.Checked = Modules.Of(what) is ModuleId module && _look.IsReleased(module);
             // The explanation right after its text.
             _release.Width = S(20) + TextRenderer.MeasureText(_release.Text, _release.Font).Width;
             _releaseInfo.Left = _release.Right + S(2);
@@ -1071,7 +1090,8 @@ internal sealed class AppearanceForm : Form
             ShowAuto(what);
         _default.Text = ownOutline ? (word ? "Same as the message" : "Same as all text") : word ? "Same as the message" : "Use default color";
         _default.Visible = colored && (ownOutline ? own.OutlineColor : part is Part whole ? Look.TextsOf(whole).Select(t => _look[t]).FirstOrDefault(c => c is not null) : _look[picked]) is not null && !_auto.Visible;
-        _hint.Text = messages ? "For all four messages. What one of them has of its own comes first." : part is not null ? $"For everything about {(part == Part.Network ? "the network" : $"the {row.Heading}")}, also its extra values. What a text has of its own comes first."
+        _hint.Text = messages ? "For all four messages. What one of them has of its own comes first." : IsOther(Look.PartOf(what)) && !IsAnywhere(what) ? $"{(Drives.Has(what) ? "This drive" : "The motherboard")} isn't shown now. To show it, check it under Hardware pictures."
+            : part is not null ? $"For everything about {(part == Part.Network ? "the network" : IsOther(part) ? "this drive" : $"the {row.Heading}")}{(IsOther(part) ? "" : ", also its extra values")}. What a text has of its own comes first."
             : ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
             : what is LookColor.Low or LookColor.Medium or LookColor.High ? "Used by every value that's set to automatic."
             : what == LookColor.Outline ? "Picking a color turns the outline on."
@@ -1206,6 +1226,11 @@ internal sealed class AppearanceForm : Form
     };
 
     /// <summary>What the sliders move: what goes with the whole part that's selected, or the name that is.</summary>
+    private static bool IsOther(Part? part) => part is >= Part.Drive1 and <= Part.Board;
+
+    /// <summary>Whether anything of that drive's, or the motherboard's, has a box. Else it isn't shown.</summary>
+    private bool IsAnywhere(LookColor what) => _look.Grid.On && Enum.GetValues<GridItem>().Any(i => FrameSetup.IsOther(i) && Drives.Has(i) == Drives.Has(what) && (!Drives.Has(i) || Drives.Of(i) == Drives.Of(what)) && _look.Grid.BoxOf(i) is not null);
+
     private Part? MovedPart => SelectedPart ?? (Look.IsName(Selected) ? Look.MovedWith(Selected) : null);
 
     private const int ReachX = 300, ReachY = 100; // of the sliders, px

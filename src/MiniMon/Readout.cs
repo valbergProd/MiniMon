@@ -21,7 +21,7 @@ internal readonly record struct View(
 
     private static readonly Display M = new(Missing, Tone.Missing);
     private static readonly Display B = Display.Blank;
-    public static readonly View Empty = new(M, B, M, M, M, M, B, M, M, B, M, M, B);
+    public static readonly View Empty = new(M, B, M, M, M, M, B, M, M, B, M, M, B) { Drives = PerDrive<DriveDisplay>.Of(_ => DriveDisplay.Unknown) };
 
     /// <summary>100 GB of memory or more, on the graphics card or in the PC: its numbers need wider columns.</summary>
     public bool LargeMemory { get; init; }
@@ -34,6 +34,9 @@ internal readonly record struct View(
 
     /// <summary>The values of "Extra nerdy monitoring".</summary>
     public ExtraDisplays Extra { get; init; }
+
+    /// <summary>The drives' values.</summary>
+    public PerDrive<DriveDisplay> Drives { get; init; }
 
     /// <summary>What the pictures of the hardware show.</summary>
     public Levels Levels { get; init; }
@@ -55,6 +58,7 @@ internal readonly record struct View(
     {
         LargeMemory = Math.Max(r.VramTotalMB ?? 0, r.RamTotalMB ?? 0) >= 99.95 * 1024, // shown as "100.0"
         Extra = ExtraDisplays.From(r.Extra, Formats),
+        Drives = PerDrive<DriveDisplay>.Of(i => DriveOf(r.Drives[i], i)),
         Levels = Levels.Of(r),
     };
 
@@ -129,6 +133,26 @@ internal readonly record struct View(
         return new Display(ValueFormat.Free(Math.Max(0, total - used) / 1024, Math.Max(0, 100 - p), FormatOf(what)), Threshold((int)MathF.Round(p)));
     }
 
+    private static DriveDisplay DriveOf(DriveReading r, int drive)
+    {
+        LookColor Of(LookColor first) => MiniMon.Drives.At(first, drive);
+        var (used, free) = (M, M);
+        if (r is { UsedMB: double u, TotalMB: double t, Full: float full })
+        {
+            var tone = Fullness((int)MathF.Round(full));
+            used = new Display(ValueFormat.DriveSpace(u / 1024, t / 1024, full, FormatOf(Of(LookColor.Drive1Used))), tone);
+            free = new Display(ValueFormat.DriveFree(Math.Max(0, t - u) / 1024, Math.Max(0, 100 - full), FormatOf(Of(LookColor.Drive1Free))), tone);
+        }
+        return new DriveDisplay(Temp(r.Temp, Of(LookColor.Drive1Temp)), Load(r.Load, Of(LookColor.Drive1Load)), used, free);
+    }
+
+    /// <summary>
+    /// How a drive's fullness is colored: other than memory, one that's four fifths full is fine. It's yellow from
+    /// where the rest is red, and red halfway from there to full: by default at 90%, as in Windows' own windows.
+    /// </summary>
+    public static Tone Fullness(int percent) => percent < HotAbove ? Tone.Cool : percent < FullFrom(HotAbove) ? Tone.Warm : Tone.Hot;
+    public static int FullFrom(int hotAbove) => (hotAbove + 100) / 2;
+
     public static Tone Threshold(int value) => value < WarmFrom ? Tone.Cool : value <= HotAbove ? Tone.Warm : Tone.Hot;
 
     /// <summary>The limits between the automatic colors (Settings → Appearance).</summary>
@@ -147,9 +171,16 @@ internal readonly record struct View(
     private static int _windowWarmFrom = Look.DefaultWarmFrom, _windowHotAbove = Look.DefaultHotAbove;
 }
 
-/// <summary>Colors for one design: the window background, the three row labels, and each <see cref="Tone"/>.</summary>
+/// <summary>A drive's values: its temperature, how busy it is, and what's on it.</summary>
+internal readonly record struct DriveDisplay(Display Temp, Display Load, Display Used, Display Free)
+{
+    private static readonly Display M = new(View.Missing, Tone.Missing);
+    public static readonly DriveDisplay Unknown = new(M, M, M, M);
+}
+
+/// <summary>Colors for one design: the window background, the parts' names, and each <see cref="Tone"/>.</summary>
 internal sealed record Palette(
-    Color Background, Color Gpu, Color Cpu, Color Ram,
+    Color Background, Color Gpu, Color Cpu, Color Ram, Color Drive, Color Board,
     Color Normal, Color Cool, Color Warm, Color Hot, Color Missing, Color Peak)
 {
     /// <summary>Classic gray: the label colors come from the 16-color palette; values keep the thresholds.</summary>
@@ -158,6 +189,8 @@ internal sealed record Palette(
         Gpu: Color.FromArgb(0x00, 0x00, 0x80),   // navy
         Cpu: Color.FromArgb(0x80, 0x00, 0x80),   // purple
         Ram: Color.FromArgb(0x00, 0x6A, 0x6A),   // teal
+        Drive: Color.FromArgb(0x70, 0x38, 0x00), // brown
+        Board: Color.FromArgb(0x3A, 0x44, 0x50), // slate
         Normal: Color.Black,
         Cool: Color.FromArgb(0x00, 0x80, 0x00),
         Warm: Color.FromArgb(0xA8, 0x84, 0x00),  // dark gold: pure yellow is unreadable on #C0C0C0
@@ -171,6 +204,8 @@ internal sealed record Palette(
         Gpu: Color.FromArgb(0x7A, 0xA8, 0xFF),
         Cpu: Color.FromArgb(0xD0, 0x8C, 0xE0),
         Ram: Color.FromArgb(0x4F, 0xC8, 0xB8),
+        Drive: Color.FromArgb(0xDC, 0xB4, 0x90),
+        Board: Color.FromArgb(0xB2, 0xBC, 0xCC),
         Normal: Color.FromArgb(0xE6, 0xE6, 0xE6),
         Cool: Color.FromArgb(0x6B, 0xD3, 0x6B),
         Warm: Color.FromArgb(0xE8, 0xC1, 0x5A),
@@ -213,14 +248,25 @@ internal enum Reading
 }
 
 /// <summary>
+/// What the parts are called: null is just "GPU", "RAM" or "CPU". A drive or a motherboard that's null
+/// isn't there. Those are only in boxes (see <see cref="GridItem.Drive1Name"/>), so nothing else has room for them.
+/// </summary>
+internal readonly record struct PartNames(string? Gpu, string? Ram, string? Cpu)
+{
+    public PerDrive<string?> Drives { get; init; }
+    public string? Board { get; init; }
+
+    public static implicit operator PartNames((string? Gpu, string? Ram, string? Cpu) names) => new(names.Gpu, names.Ram, names.Cpu);
+}
+
+/// <summary>
 /// What a readout has room for: the readings, peak ("top") temperatures beside the temperatures,
 /// FPS, whether memory sizes can reach 100 GB (which only the one-line layout saves room on), and
 /// the status message, if it's shown, and which it is.
 /// </summary>
 internal readonly record struct Contents(Reading Readings, bool Peaks, bool Fps, bool LargeMemory, string? StatusMessage, Status Status)
 {
-    /// <summary>What the GPU, RAM and CPU are called, if not just that.</summary>
-    public (string? Gpu, string? Ram, string? Cpu) Names { get; init; }
+    public PartNames Names { get; init; }
 
     public GraphLayout Graphs { get; init; }
 
@@ -298,6 +344,7 @@ internal sealed class Readout : IDisposable
     private readonly string? _message;
     private readonly Dictionary<(string Font, bool Bold, bool Italic, int Size), Face> _faces = new();
     private readonly Component[] _components;
+    private readonly Component[] _others; // the drives and the motherboard that are there: only boxes have them
     private readonly Cell[] _extras; // the values of "Extra nerdy monitoring" that are shown
     private readonly List<(string Text, LookColor What, Func<Palette, Color> Color, int X, int Y)> _labels = new();
     private readonly List<(Cell Cell, int Left, int Right, int Y)> _cells = new();
@@ -401,6 +448,15 @@ internal sealed class Readout : IDisposable
                 If(GridItem.CpuTemp, Reading.CpuTemp, LookColor.CpuTemp, v => v.CpuTemp), Peak(GridItem.CpuTop, Reading.CpuTemp, v => v.CpuPeak),
                 If(GridItem.CpuLoad, Reading.CpuLoad, LookColor.CpuLoad, v => v.CpuLoad), null, null),
         }.Where(c => !c.IsEmpty).ToArray();
+        _others = Enumerable.Range(0, Drives.Most).Select(i =>
+        {
+            Cell? Value(GridItem item, LookColor what, Func<DriveDisplay, Display> value) => contents.Has(Drives.At(item, i)) ? new Cell(Drives.At(what, i), v => value(v.Drives[i])) : null;
+            GridItem name = Drives.At(GridItem.Drive1Name, i);
+            return new Component(contents.Names.Drives[i] ?? "", Drives.At(LookColor.Drive1Label, i), p => p.Drive, contents.Has(name) && !_look.IsHiddenName(name),
+                Value(GridItem.Drive1Temp, LookColor.Drive1Temp, d => d.Temp), null, Value(GridItem.Drive1Load, LookColor.Drive1Load, d => d.Load),
+                Value(GridItem.Drive1Used, LookColor.Drive1Used, d => d.Used), Value(GridItem.Drive1Free, LookColor.Drive1Free, d => d.Free));
+        }).Append(new(contents.Names.Board ?? "", LookColor.BoardLabel, p => p.Board, contents.Has(GridItem.BoardName) && !_look.IsHiddenName(GridItem.BoardName), null, null, null, null, null))
+            .Where(c => c.Label.Length > 0).ToArray();
         _extras = Extras.All.Select((extra, i) => If(extra.Box, extra.Flag, extra.What, v => v.Extra[i])).OfType<Cell>().ToArray();
 
         Extent = Size = LayOut();
@@ -496,7 +552,7 @@ internal sealed class Readout : IDisposable
     private Size MoveParts(Size size)
     {
         // On its own there's nothing to move it from: in a window of its own it's dragged. The extra values' window is one, too.
-        bool onlyMessage = _cells.Count == 0 && _labels.Count == 0, onlyExtras = _components.Length == 0 && _message is null && !_fps;
+        bool onlyMessage = _cells.Count == 0 && _labels.Count == 0, onlyExtras = _components.Length == 0 && _message is null && !_fps && !_labels.Any(l => Look.IsName(l.What));
         if (MovesKey.Length == 0 || onlyMessage || onlyExtras)
             return size;
 
@@ -1065,22 +1121,24 @@ internal sealed class Readout : IDisposable
             {
                 <= GridItem.GpuFree or GridItem.GpuPicture => LookColor.GpuLabel,
                 <= GridItem.RamFree or GridItem.RamPicture => LookColor.RamLabel,
+                GridItem.BoardName or GridItem.BoardPicture => LookColor.BoardLabel,
+                _ when Drives.Has(item) => Drives.At(LookColor.Drive1Label, Drives.Of(item)),
                 _ => LookColor.CpuLabel,
             };
-            var component = Array.Find(_components, c => c.What == label);
+            var component = Array.Find(_components, c => c.What == label) ?? Array.Find(_others, c => c.What == label);
             if (PictureSet.PartOf(item) is PicturePart part)
             {
                 // It goes with its values: without any, it would show nothing.
                 var its = component is null || !Contents.Has(item) || Contents.Pictures is not { } pictures ? Size.Empty : pictures[part].At(_scale * _look.TextSize / 100 * pictures.Size / 100);
                 return its.IsEmpty ? null : new Placed(default, null, null, its.Width) { Picture = (part, its) };
             }
-            var cell = item switch
+            var cell = Drives.Kind(item) switch
             {
-                GridItem.GpuTemp or GridItem.RamTemp or GridItem.CpuTemp => component?.Temp,
+                GridItem.GpuTemp or GridItem.RamTemp or GridItem.CpuTemp or GridItem.Drive1Temp => component?.Temp,
                 GridItem.GpuTop or GridItem.RamTop or GridItem.CpuTop => component?.Peak,
-                GridItem.GpuLoad or GridItem.CpuLoad => component?.Load,
-                GridItem.GpuMemory or GridItem.RamMemory => component?.Memory,
-                GridItem.GpuFree or GridItem.RamFree => component?.Free,
+                GridItem.GpuLoad or GridItem.CpuLoad or GridItem.Drive1Load => component?.Load,
+                GridItem.GpuMemory or GridItem.RamMemory or GridItem.Drive1Used => component?.Memory,
+                GridItem.GpuFree or GridItem.RamFree or GridItem.Drive1Free => component?.Free,
                 GridItem.Fps when _fps => FpsCell,
                 _ when Extras.Has(item) => Array.Find(_extras, c => Extras.Of(c.What)!.Box == item),
                 _ => null,
@@ -1088,7 +1146,7 @@ internal sealed class Readout : IDisposable
             int Framed(LookColor what, int width) => FrameRoom(what) is var room ? room.Left + width + room.Right : width;
             if (cell is not null)
                 return new Placed(cell.What, cell, null, Framed(cell.What, SlotFor(cell.What, Contents.LargeMemory)) + GraphRoom(cell.What));
-            if (item is GridItem.GpuName or GridItem.RamName or GridItem.CpuName && component is { Named: true })
+            if (Look.NameIn(item) is not null && component is { Named: true })
                 return new Placed(component.What, null, component, Framed(component.What, WidthOf(component.What, component.Label)));
             if (item == GridItem.Status && _message is not null)
                 return new Placed(StatusText, null, null, Framed(StatusText, WidthOf(StatusText, _message)));
@@ -1113,6 +1171,10 @@ internal sealed class Readout : IDisposable
             if (!Enumerable.Range(b.Column, b.Span).Any(needed.Contains))
                 needed.Add(b.Column);
         }
+        // With pictures the rows may be divided differently, three parts above two: then each of the columns counts.
+        bool pictured = filled.Any(b => b.Items.Any(i => i.Picture is not null));
+        if (pictured && grid.Even)
+            needed.UnionWith(filled.Where(b => b.Items.Any(i => i.Picture is not null || i.Name is not null)).SelectMany(b => Enumerable.Range(b.Column, b.Span)));
         var columns = needed.Order().ToList();
         List<int> ColumnsOf(int column, int span) => columns.Where(c => c >= column && c < column + span).ToList();
 
@@ -1211,12 +1273,14 @@ internal sealed class Readout : IDisposable
             int high = BandOf(0, texts).Height, tall = Math.Max(high, inRow.Max(i => i.Picture?.Size.Height ?? 0));
             int height = tall + lead + tail + more;
             var row = BandOf(y + lead + more / 2 + (tall - high) / 2, texts);
-            bool under = done > 1 && filled.Count(b => b.Row == r) == 1 && open.Any(o => o is not null); // a box below all the columns
+            // A box below all the columns. With pictures a part may be alone in its row: that's no such box.
+            bool under = done > 1 && filled.Count(b => b.Row == r) == 1 && open.Any(o => o is not null)
+                && (!pictured || filled.Any(b => b.Row == r && b.Column <= columns[0] && b.Column + b.Span > columns[^1]));
             if (done > 1 && (grid.Rules == GridRules.Rows || grid.Rules == GridRules.Columns && under))
                 _rules.Add(new Rectangle(edgeX, (above + y - hair + 1) / 2, wide - 2 * edgeX, hair));
             for (int c = 0; c < open.Length; c++)
             {
-                bool parted = grid.Rules == GridRules.Columns && !filled.Any(b => b.Row == r && b.Column <= columns[c] && b.Column + b.Span > columns[c + 1]) && !under;
+                bool parted = grid.Rules == GridRules.Columns && !(pictured ? boxes : filled).Any(b => b.Row == r && b.Column <= columns[c] && b.Column + b.Span > columns[c + 1]) && !under;
                 if (parted && open[c] is int rule)
                     _rules[rule] = Rectangle.FromLTRB(_rules[rule].Left, _rules[rule].Top, _rules[rule].Right, y + height - tail);
                 else if (parted)
@@ -1305,10 +1369,7 @@ internal sealed class Readout : IDisposable
     public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter)
     {
         foreach (var (part, area) in _pictures)
-        {
-            var (temperature, load) = v.Levels[part];
-            painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, temperature, load, _look.WarmFrom, _look.HotAbove, palette);
-        }
+            painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>

@@ -15,6 +15,9 @@ internal readonly record struct Readings(
     /// <summary>The values of "Extra nerdy monitoring" that are shown somewhere.</summary>
     public ExtraReadings Extra { get; init; }
 
+    /// <summary>What the drives say that are shown somewhere.</summary>
+    public PerDrive<DriveReading> Drives { get; init; }
+
     private static float? Percent(double? used, double? total) =>
         used is double u && total is double t && t > 0 ? (float)(u * 100.0 / t) : null;
 }
@@ -61,13 +64,21 @@ internal sealed class SensorReader : IDisposable
     private long _nextGpuLibrary, _nextDrives;
     private float? _hotSpot, _gpuMemTemp, _driveTemp;
     private readonly NetworkSpeed _network = new();
-    private volatile int _wantedExtras;
+    private readonly DriveSensors _drives = new();
+    private volatile int _wantedExtras, _wantedDrives;
 
     /// <summary>Which of the extra values to read; only those shown somewhere are worth the time. Set from any thread.</summary>
     public Reading WantedExtras
     {
         get => (Reading)_wantedExtras;
         set => _wantedExtras = (int)value;
+    }
+
+    /// <summary>Which of the drives to read (see <see cref="Drives.All"/>), a bit for each; as with those, only what's shown. Set from any thread.</summary>
+    public int WantedDrives
+    {
+        get => _wantedDrives;
+        set => _wantedDrives = value;
     }
 
     /// <summary>The graphics card's name, once it's known.</summary>
@@ -228,6 +239,7 @@ internal sealed class SensorReader : IDisposable
                             ramUsed, ramTotal, _ramTemp)
         {
             Extra = ReadExtras(),
+            Drives = _drives.Read(_wantedDrives),
         };
     }
 
@@ -285,7 +297,7 @@ internal sealed class SensorReader : IDisposable
             if (now >= _nextDrives)
             {
                 _nextDrives = now + DriveIntervalMs;
-                _driveTemp = DriveTemperature.Warmest();
+                _driveTemp = Drives.Warmest();
             }
             r = r with { SsdTemp = _driveTemp };
         }

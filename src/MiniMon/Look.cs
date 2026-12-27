@@ -14,6 +14,12 @@ internal enum LookColor
     StatusOptimal, StatusMedium, StatusHeavy, StatusWarning,
     GridLine, GridFill, GraphCool, GraphHot, Divider,
     StatusWord,
+    // the drives, with the same texts for each (see Drives), and the motherboard
+    Drive1Label, Drive1Temp, Drive1Load, Drive1Used, Drive1Free,
+    Drive2Label, Drive2Temp, Drive2Load, Drive2Used, Drive2Free,
+    Drive3Label, Drive3Temp, Drive3Load, Drive3Used, Drive3Free,
+    Drive4Label, Drive4Temp, Drive4Load, Drive4Used, Drive4Free,
+    BoardLabel,
     GpuHotSpot, GpuMemTemp, GpuPower, GpuClock, GpuMemClock, GpuFan, CpuPower, CpuClock, SsdTemp, NetDown, NetUp, LowFps, FrameTime,
 }
 
@@ -31,7 +37,7 @@ internal readonly record struct StatusLabel(bool On, string Text, int X, int Y)
 }
 
 /// <summary>The parts of the PC that are watched, whose texts can be changed together.</summary>
-internal enum Part { Gpu, Ram, Cpu, Ssd, Network, Status }
+internal enum Part { Gpu, Ram, Cpu, Ssd, Network, Status, Drive1, Drive2, Drive3, Drive4, Board }
 
 /// <summary>
 /// How one text differs from the rest; null (or size 100) is like the rest. Size is in percent of
@@ -44,7 +50,7 @@ internal readonly record struct TextLook(string? Font, bool? Bold, int Size, int
 }
 
 /// <summary>
-/// What's shown as the GPU's, RAM's or CPU's name: just that, the name of the hardware itself (in
+/// What's shown as the GPU's, RAM's or CPU's name, or another part's: just that, the name of the hardware itself (in
 /// full or short), or the user's own words for it.
 /// </summary>
 internal readonly record struct NameLook(bool Hardware, bool Short, string Own)
@@ -245,7 +251,7 @@ internal sealed class Look
     private readonly Dictionary<Part, PointF> _moves = new();
     public const int MaxMoveX = 1000, MaxMoveY = 400;
 
-    /// <summary>What a text is moved with: the name of the GPU, RAM or CPU on its own, without its values; the SSD's and the network's values, which have no name; and the status message.</summary>
+    /// <summary>What a text is moved with: the name of the GPU, RAM or CPU or another part on its own, without its values; the SSD's and the network's values, which have no name; and the status message.</summary>
     public static Part? MovedWith(LookColor what) => PartOf(what) is Part part && (IsName(what) || part is Part.Ssd or Part.Network or Part.Status) ? part : null;
 
     /// <summary>How far that is moved right and down from its place, in pixels at the standard size: not whole ones, so that it can be moved by one pixel on the screen at any size. Everything else stays where it is.</summary>
@@ -323,13 +329,12 @@ internal sealed class Look
 
     public static bool IsReading(LookColor what) => what is LookColor.GpuTemp or LookColor.GpuLoad or LookColor.GpuMemory or LookColor.GpuFree
         or LookColor.RamTemp or LookColor.RamMemory or LookColor.RamFree or LookColor.CpuTemp or LookColor.CpuLoad
-        || Extras.Of(what) is { ByValue: true };
+        || Drives.Has(what) && !IsName(what) || Extras.Of(what) is { ByValue: true };
 
     public static bool IsStatus(LookColor what) => what is >= LookColor.StatusOptimal and <= LookColor.StatusWarning;
 
-    public static bool IsText(LookColor what) => IsReading(what) || IsStatus(what)
-        || what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.TopTemp or LookColor.Fps or LookColor.StatusWord
-        || what >= LookColor.GpuHotSpot;
+    public static bool IsText(LookColor what) => IsReading(what) || IsStatus(what) || IsName(what)
+        || what is LookColor.TopTemp or LookColor.Fps or LookColor.StatusWord || what >= LookColor.GpuHotSpot;
 
     public TextLook TextOf(LookColor what) => _texts.TryGetValue(what, out var text) ? text : TextLook.Default;
 
@@ -352,6 +357,8 @@ internal sealed class Look
         LookColor.SsdTemp => Part.Ssd,
         LookColor.NetDown or LookColor.NetUp => Part.Network,
         >= LookColor.StatusOptimal and <= LookColor.StatusWarning => Part.Status, // the label goes by the message anyway
+        LookColor.BoardLabel => Part.Board,
+        _ when Drives.Has(what) => Part.Drive1 + Drives.Of(what),
         _ => null,
     };
 
@@ -390,8 +397,8 @@ internal sealed class Look
             Math.Max(10, own.Size * part.Size / 100 * TextSize / 100));
     }
 
-    /// <summary>Whether a text is in italics if the user hasn't said: how busy the GPU and CPU are.</summary>
-    public static bool IsItalic(LookColor what) => what is LookColor.GpuLoad or LookColor.CpuLoad;
+    /// <summary>Whether a text is in italics if the user hasn't said: how busy the GPU, the CPU and the drives are.</summary>
+    public static bool IsItalic(LookColor what) => Drives.Kind(what) is LookColor.GpuLoad or LookColor.CpuLoad or LookColor.Drive1Load;
 
     /// <summary>A text's outline: its thickness, 0 for none, and color.</summary>
     public (int Width, Color Color) OutlineOf(LookColor what, bool minimal)
@@ -418,7 +425,18 @@ internal sealed class Look
         .Concat(_parts.OrderBy(p => p.Key).Select(p => $"{p.Key}:{SaveText(p.Value)}")).Concat(_frames.OrderBy(f => f.Key).Select(f => $"{f.Key}:{f.Value.Save()}"))
         .Concat(_names.Where(n => n.Value.Hidden).Select(n => n.Key).Order().Select(n => $"no {n}")));
 
-    public static bool IsName(LookColor what) => what is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel;
+    public static bool IsName(LookColor what) => Drives.Kind(what) is LookColor.GpuLabel or LookColor.RamLabel or LookColor.CpuLabel or LookColor.Drive1Label or LookColor.BoardLabel;
+
+    /// <summary>The name that something in a frame setup's box is, if it's one.</summary>
+    public static LookColor? NameIn(GridItem item) => Drives.Kind(item) switch
+    {
+        GridItem.GpuName => LookColor.GpuLabel,
+        GridItem.RamName => LookColor.RamLabel,
+        GridItem.CpuName => LookColor.CpuLabel,
+        GridItem.Drive1Name => Drives.At(LookColor.Drive1Label, Drives.Of(item)),
+        GridItem.BoardName => LookColor.BoardLabel,
+        _ => null,
+    };
 
     public NameLook NameOf(LookColor label) => _names.TryGetValue(label, out var name) ? name : StandardName;
 
@@ -429,13 +447,7 @@ internal sealed class Look
     private NameLook StandardName => HardwareNamed ? new NameLook(true, Short: false, "") : NameLook.Default;
 
     /// <summary>Whether something is a name that isn't to be shown.</summary>
-    public bool IsHiddenName(GridItem item) => item switch
-    {
-        GridItem.GpuName => NameOf(LookColor.GpuLabel).Hidden,
-        GridItem.RamName => NameOf(LookColor.RamLabel).Hidden,
-        GridItem.CpuName => NameOf(LookColor.CpuLabel).Hidden,
-        _ => false,
-    };
+    public bool IsHiddenName(GridItem item) => NameIn(item) is LookColor label && NameOf(label).Hidden;
 
     public void SetName(LookColor label, NameLook name)
     {
@@ -660,8 +672,12 @@ internal sealed class Look
     {
         var background = (BackgroundHidden && minimal ? null : this[LookColor.Background]) ?? (minimal ? Palette.Dark : Palette.Classic).Background;
         var design = IsLight(background) ? Palette.Classic : Palette.Dark;
+        // Where those three are all in one color, the other names are in that, too.
+        var names = this[LookColor.GpuLabel] is Color one && this[LookColor.RamLabel] == one && this[LookColor.CpuLabel] == one ? one : (Color?)null;
         return design with
         {
+            Drive = names ?? design.Drive,
+            Board = names ?? design.Board,
             Background = background,
             Gpu = this[LookColor.GpuLabel] ?? design.Gpu,
             Ram = this[LookColor.RamLabel] ?? design.Ram,
@@ -683,6 +699,8 @@ internal sealed class Look
             LookColor.GpuLabel => palette.Gpu,
             LookColor.RamLabel => palette.Ram,
             LookColor.CpuLabel => palette.Cpu,
+            LookColor.BoardLabel => palette.Board,
+            _ when Drives.Has(what) && IsName(what) => palette.Drive,
             LookColor.TopTemp => palette.Peak,
             LookColor.Divider => DividerLook.About(Divider.Style).Color ?? palette.Peak,
             LookColor.Fps => palette.Normal,

@@ -9,10 +9,23 @@ internal sealed partial class MainForm
     /// <summary>What draws them.</summary>
     internal IPicturePainter Pictures => _pictures;
 
-    /// <summary>Whether a picture has a place in the frame setup.</summary>
-    private bool HasPicture(GridItem picture) => _settings.Look.Grid is { On: true } grid && grid.BoxOf(picture) is not null;
+    /// <summary>Whether something has a place in the frame setup.</summary>
+    private bool HasBox(GridItem item) => _settings.Look.Grid is { On: true } grid && grid.BoxOf(item) is not null;
 
-    private bool HasPictures => HasPicture(GridItem.GpuPicture) || HasPicture(GridItem.RamPicture) || HasPicture(GridItem.CpuPicture);
+    private bool HasPictures => Enum.GetValues<GridItem>().Any(i => PictureSet.PartOf(i) is not null && HasBox(i));
+
+    /// <summary>The drives that have something in the frame setup, a bit each.</summary>
+    private int DrivesShown => Enum.GetValues<GridItem>().Where(i => Drives.Has(i) && HasBox(i)).Aggregate(0, (all, i) => all | 1 << Drives.Of(i));
+
+    private volatile int _wantedDrives; // the same for the sensor thread, which reads only these
+
+    private void UpdateWantedDrives()
+    {
+        int before = _wantedDrives;
+        _wantedDrives = DrivesShown;
+        if ((_wantedDrives & ~before) != 0)
+            _wake.Set(); // they haven't been read until now
+    }
 
     /// <summary>Another picture, maybe of another shape, or the card's name: then the window has to fit it.</summary>
     private void PicturesChanged()
@@ -79,8 +92,7 @@ internal sealed partial class MainForm
         g.Clear(Palette.Background);
         double zoom = Math.Min((area.Width - S(16)) / (double)shown.Width, (area.Height - S(16)) / (double)shown.Height);
         var size = new Size((int)(shown.Width * zoom), (int)(shown.Height * zoom));
-        var (temperature, load) = _view.Levels[part];
         _pictures.Paint(g, new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height),
-            shown, look.Pictures, temperature, load, look.WarmFrom, look.HotAbove, Palette);
+            shown, look.Pictures, _view.Levels[part], look.WarmFrom, look.HotAbove, Palette);
     }
 }

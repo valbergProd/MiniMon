@@ -18,9 +18,14 @@
   <ItemGroup>
     <Compile Include="..\..\src\MiniMon\Readout.cs" Link="Readout.cs" />
     <Compile Include="..\..\src\MiniMon\Extras.cs" Link="Extras.cs" />
+    <Compile Include="..\..\src\MiniMon\Drives.cs" Link="Drives.cs" />
     <Compile Include="..\..\src\MiniMon\Look.cs" Link="Look.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\PictureLook.cs" Link="PictureLook.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\HardwarePart.cs" Link="HardwarePart.cs" />
+    <Compile Include="..\..\src\MiniMon\HardwareNames.cs" Link="HardwareNames.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\DriveModels.cs" Link="DriveModels.cs" />
+    <Compile Include="..\..\src\MiniMon\Firmware.cs" Link="Firmware.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\HardwareParts.cs" Link="HardwareParts.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Drawings.cs" Link="Drawings.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Tint.cs" Link="Tint.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Pixels.cs" Link="Pixels.cs" />

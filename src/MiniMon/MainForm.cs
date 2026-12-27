@@ -1070,13 +1070,20 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     private void MeasureReadouts()
     {
-        // One of the profiles MiniMon comes with arranges what's shown now; not while the user changes it.
-        if (_settings.ReadyProfile is string ready && !_applyingProfile && _appearance is null)
-            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow, _noRamTemp);
+        if (_started)
+            Rearrange();
+        UpdateWantedDrives();
         _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, IsInWindow);
     }
 
     private bool _rearranged, _applyingProfile;
+
+    /// <summary>One of the profiles MiniMon comes with arranges what's shown now; not while the user changes it.</summary>
+    private void Rearrange()
+    {
+        if (_settings.ReadyProfile is string ready && !_applyingProfile && _appearance is null)
+            _rearranged |= ReadyMade.Arrange(ready, _settings.Look, IsInWindow, _noRamTemp);
+    }
 
     /// <summary>Whether something is shown, and not released from the window.</summary>
     private bool IsInWindow(GridItem item) => IsShown(item) && (ReleasedItems >> (int)item & 1) == 0;
@@ -1095,22 +1102,27 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         Without = ReleasedItems,
         WordAway = _settings.Look.IsReleased(ModuleId.StatusWord),
         Formats = _settings.Look.FormatsKey,
-        Names = (NameOf(LookColor.GpuLabel), NameOf(LookColor.RamLabel), NameOf(LookColor.CpuLabel)),
+        Names = new(NameOf(LookColor.GpuLabel), NameOf(LookColor.RamLabel), NameOf(LookColor.CpuLabel))
+        {
+            Drives = DrivesShown == 0 ? default : PerDrive<string?>.Of(i => i < Drives.All.Count ? NameOf(Drives.At(LookColor.Drive1Label, i)) : null),
+            Board = HasBox(GridItem.BoardName) || HasBox(GridItem.BoardPicture) ? NameOf(LookColor.BoardLabel) : null,
+        },
         // Only then is it found out what's in the PC, which takes a moment.
         Pictures = HasPictures ? _pictures.Shown(_settings.Look.Pictures.Size) : null,
     };
 
-    /// <summary>What to call the GPU, RAM or CPU, if not just that.</summary>
+    /// <summary>What to call the GPU, RAM or CPU, if not just that; or a drive ("SSD C:") or the motherboard, if there is one.</summary>
     private string? NameOf(LookColor label)
     {
         var name = _settings.Look.NameOf(label);
-        return !name.Hardware ? null : name.Own.Length > 0 ? name.Own : HardwareName(label, name.Short);
+        string? usual = label == LookColor.BoardLabel ? HardwareNames.Board is null ? null : "Motherboard" : Drives.Has(label) ? Drives.TitleOf(Drives.Of(label)) : null;
+        return !name.Hardware ? usual : name.Own.Length > 0 ? name.Own : HardwareName(label, name.Short) ?? usual;
     }
 
     /// <summary>What the hardware is called. In a look that's about the hardware itself, as Showcase is, the graphics card has its maker's name.</summary>
     private string? HardwareName(LookColor label, bool brief) =>
         HardwareNames.Of(label, _settings.GpuName, brief) is not string name ? null
-        : label == LookColor.GpuLabel && !brief && _settings.Look.HardwareNamed ? HardwareParts.CardName(_pictures[PicturePart.Gpu], name) : name;
+        : label == LookColor.GpuLabel && !brief && _settings.Look.HardwareNamed ? HardwareParts.CardName(_pictures[PicturePart.Gpu]!, name) : name;
 
     /// <summary>Whether something that can be in a frame setup's box is shown.</summary>
     internal bool IsShown(GridItem item)
@@ -1132,7 +1144,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             GridItem.CpuLoad => Has(Reading.CpuLoad),
             GridItem.Fps => _settings.ShowFps,
             GridItem.Status => _settings.ShowStatus,
-            GridItem.GpuPicture or GridItem.RamPicture or GridItem.CpuPicture => HasPicture(item),
+            _ when PictureSet.PartOf(item) is not null => HasBox(item),
+            _ when Drives.Has(item) => Drives.Of(item) is int drive && drive < Drives.All.Count && Drives.Kind(item) switch // that's all: those are shown where they've been placed
+            {
+                GridItem.Drive1Temp => Drives.All[drive].HasTemperature,
+                GridItem.Drive1Used or GridItem.Drive1Free => Drives.All[drive].Letters.Length > 0,
+                _ => !_settings.Look.IsHiddenName(item),
+            },
+            GridItem.BoardName => HardwareNames.Board is not null && !_settings.Look.IsHiddenName(item),
             _ when Extras.Has(item) => (_settings.Nerdy & Array.Find(Extras.All, e => e.Box == item)!.Flag) != 0,
             _ => !_settings.Look.IsHiddenName(item),
         };
@@ -2248,7 +2267,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             return;
         _started = true;
         _settings.Profile = _settings.Profile is string used && Profiles.OfWindow.Exists(used) ? used : _settings.ReadyProfile is null ? ProfileLikeThis() : null;
-        if (_rearranged) // saved by an older MiniMon
+        // The window was made for the arrangement that was saved. If that's another now (there's a new drive in the PC, or a newer MiniMon), it gets
+        // the size that one needs, and the text stays as large as it was.
+        Rearrange();
+        if (_rearranged)
             FitToReadout();
         _modulesOpen = true;
         _followed = VisibleBounds;
@@ -2416,6 +2438,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void ReadAndPublish(SensorReader reader, PeakTracker peaks, OverheatTracker overheat, List<ProcessRow>? rows)
     {
         reader.WantedExtras = (Reading)_wantedExtras;
+        reader.WantedDrives = _wantedDrives;
         Readings r;
         try { r = reader.Read(); }
         catch { r = default; }

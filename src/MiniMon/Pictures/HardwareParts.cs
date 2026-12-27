@@ -8,7 +8,14 @@ internal sealed record MemoryModule(string Brand, string Number, string Type, in
 
 /// <summary>What Windows and the firmware say about the PC, before MiniMon makes sense of it.</summary>
 /// <param name="Board">Who built the graphics card (the lower half) and which of their cards it is (the upper half).</param>
-internal sealed record RawHardware(string Gpu, uint Vendor, uint Device, uint Board, bool? BuiltIn, string Cpu, IReadOnlyList<MemoryModule> Memory, bool Laptop, string Maker = "", string Product = "", string Version = "");
+internal sealed record RawHardware(string Gpu, uint Vendor, uint Device, uint Board, bool? BuiltIn, string Cpu, IReadOnlyList<MemoryModule> Memory, bool Laptop, string Maker = "", string Product = "", string Version = "")
+{
+    /// <summary>What's built in, in the order MiniMon has them.</summary>
+    public IReadOnlyList<Drive> Drives { get; init; } = [];
+
+    /// <summary>The motherboard, as <see cref="HardwareNames.Board"/>.</summary>
+    public string? MainBoard { get; init; }
+}
 
 /// <summary>Finds out what's in the PC, as exactly as a picture needs. It reads product names only: no serial numbers, and nothing leaves the PC here.</summary>
 internal static class HardwareParts
@@ -20,7 +27,7 @@ internal static class HardwareParts
     public static List<HardwarePart> Of(RawHardware raw)
     {
         var cpu = Processor(raw);
-        return [Graphics(raw, cpu), Memory(raw), cpu];
+        return [Graphics(raw, cpu), Memory(raw), cpu, .. raw.Drives.Take(Drives.Most).Select(DriveOf), .. raw.MainBoard is { } board ? new[] { BoardOf(board) } : []];
     }
 
     // ---- Graphics ----------------------------------------------------------------------------
@@ -107,7 +114,6 @@ internal static class HardwareParts
     /// <summary>"Lenovo ThinkPad L13 Yoga Gen 2" from what the makers write into three fields, each in their own way.</summary>
     internal static string LaptopName(string maker, string product, string version)
     {
-        const string junk = @"System (Product Name|Manufacturer|Version)|To Be Filled|Default string|O\.E\.M|^Not |^None$|INVALID|Undefined";
         maker = HardwareNames.Tidy(Regex.Replace(maker, @"\b(Computer|Inc|Corporation|Corp|Co|Ltd|International|Technology|Electronics|COMPUTER INC|Micro-Star)\b\.?|,", " ", RegexOptions.IgnoreCase));
         maker = maker.ToUpperInvariant() switch
         {
@@ -115,8 +121,8 @@ internal static class HardwareParts
             _ => maker,
         };
         // Lenovo has a number in the product's place, and the name in the version's.
-        string name = maker == "Lenovo" && Regex.IsMatch(version, "[a-z]{3}", RegexOptions.IgnoreCase) && !Regex.IsMatch(version, junk, RegexOptions.IgnoreCase) ? version : product;
-        if (Regex.IsMatch(name, junk, RegexOptions.IgnoreCase))
+        string name = maker == "Lenovo" && Regex.IsMatch(version, "[a-z]{3}", RegexOptions.IgnoreCase) && !HardwareNames.IsFiller(version) ? version : product;
+        if (HardwareNames.IsFiller(name))
             return "";
         name = Regex.Replace(name, @"_.*$", ""); // "ROG Flow X13 GV301QE_GV301QE"
         name = Regex.Replace(name, @"\b(Notebook PC|Laptop PC|Notebook|Laptop)\b", " ", RegexOptions.IgnoreCase);
@@ -251,12 +257,46 @@ internal static class HardwareParts
         return HardwareNames.Brand(maker);
     }
 
+    // ---- Drives ------------------------------------------------------------------------------
+
+    private static HardwarePart DriveOf(Drive drive, int place)
+    {
+        var its = DriveModels.Of(drive);
+        string name = Safe(its.Name), brand = Safe(its.Brand), what = its.IsHardDisk ? "hard drive" : "SSD";
+        var words = new List<string>();
+        // Shops write "WD_BLACK", "WD Black" and "Western Digital": the model alone finds all of them.
+        string known = brand == "WD" && Regex.Match(name, @"\bSN\d.*").Value is { Length: > 0 } model ? model : name;
+        if (its.Number.Length > 0)
+            words.Add(brand == "WD" ? $"{its.Number} {what}" : $"{brand} {its.Number}");
+        if (its.Model.Length > 0)
+            words.Add(!its.IsKnown || known.Contains(what, StringComparison.OrdinalIgnoreCase) ? known : $"{known} {what}");
+        // Of the same brand and the same kind: that's alike at least.
+        if (brand.Length > 0)
+            words.Add($"{brand} {its.Family switch { DriveModels.Stick => "M.2 NVMe SSD", DriveModels.Box => "2.5 inch SATA SSD", DriveModels.SmallDisk => "2.5 inch hard drive", _ => "3.5 inch hard drive" }}");
+        // The key is the product's in every size, so two of a kind have one picture.
+        return new(PicturePart.Drive1 + place, PictureKind.Drive, "drive " + (its.Number.Length > 0 ? $"{brand} {its.Number}" : name), Safe(its.Full), [.. words.Distinct()], its.Family, IsExact: its.Model.Length > 0);
+    }
+
+    // ---- The motherboard ---------------------------------------------------------------------
+
+    /// <summary>How large it is, which is what it looks like: there are three sizes that nearly all have.</summary>
+    internal const string Atx = "ATX", MicroAtx = "Micro-ATX", MiniItx = "Mini-ITX";
+
+    private static HardwarePart BoardOf(string board)
+    {
+        string name = Safe(board), chipset = HardwareNames.ChipsetOf(name), maker = name.Split(' ')[0];
+        string family = Regex.IsMatch(name, @"\bITX\b|-I\b" + (chipset.Length > 0 ? $@"|{chipset}I\b" : ""), RegexOptions.IgnoreCase) ? MiniItx
+            : Regex.IsMatch(name, @"\bM-?ATX\b|-M\b" + (chipset.Length > 0 ? $"|{chipset}M" : ""), RegexOptions.IgnoreCase) ? MicroAtx : Atx;
+        return new(PicturePart.Board, PictureKind.Motherboard, "board " + name, name.Length > 0 ? name : "Motherboard",
+            name.Length == 0 ? [] : chipset.Length == 0 ? [$"{name} motherboard"] : [.. new[] { $"{name} motherboard", $"{maker} {chipset} motherboard" }.Distinct()], family, IsExact: name.Length > 0);
+    }
+
     // ---- What Windows says -------------------------------------------------------------------
 
     /// <summary>Only letters, digits and what product names have: these texts go into a search and into the arguments of a program.</summary>
     internal static string Safe(string text)
     {
-        text = HardwareNames.Tidy(Regex.Replace(text, @"[^A-Za-z0-9 .+\-/()&,]", " "));
+        text = HardwareNames.Tidy(Regex.Replace(text, @"[^A-Za-z0-9 .+\-/()&,_]", " "));
         return text.Length <= 80 ? text : text[..80].TrimEnd();
     }
 
@@ -280,7 +320,11 @@ internal static class HardwareParts
             .Select(f => (Number: HardwareNames.Tidy(f.Text(0x1A)), Maker: f.Text(0x17), Type: HardwareNames.TypeOf(f), Size: SizeOf(f)))
             .Select(m => (m.Number, Brand: BrandOf(m.Maker, m.Number), m.Type, m.Size))
             .GroupBy(m => m).Select(g => new MemoryModule(g.Key.Brand, Regex.IsMatch(g.Key.Number, "unknown|undefined|part ?num", RegexOptions.IgnoreCase) ? "" : g.Key.Number, g.Key.Type, g.Count(), g.Key.Size)).ToList();
-        return new RawHardware(name, vendor, device, board, builtIn, HardwareNames.Cpu, modules, IsLaptop(firmware), system?.Text(4) ?? "", system?.Text(5) ?? "", system?.Text(6) ?? "");
+        return new RawHardware(name, vendor, device, board, builtIn, HardwareNames.Cpu, modules, IsLaptop(firmware), system?.Text(4) ?? "", system?.Text(5) ?? "", system?.Text(6) ?? "")
+        {
+            Drives = Drives.All,
+            MainBoard = HardwareNames.Board,
+        };
     }
 
     /// <summary>In MB. What's 32 GB or larger stands in a field of its own.</summary>
@@ -290,7 +334,7 @@ internal static class HardwareParts
         return size == 0x7FFF && module.Data.Length >= 0x20 ? BitConverter.ToInt32(module.Data, 0x1C) & 0x7FFFFFFF : size == 0xFFFF ? 0 : size & 0x7FFF;
     }
 
-    private static bool IsLaptop(List<Firmware.Entry> firmware)
+    internal static bool IsLaptop(List<Firmware.Entry> firmware)
     {
         // What the case is, and if that isn't said, what Windows takes the PC for (2: something to carry around).
         int box = firmware.Where(f => f.Kind == 3 && f.Data.Length > 5).Select(f => f.Data[5] & 0x7F).FirstOrDefault();

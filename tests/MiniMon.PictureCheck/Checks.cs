@@ -101,7 +101,7 @@ internal static class Checks
         Is("desktop", exact[1], PictureKind.Memory, "Corsair Vengeance RGB Pro SL DDR4", "DDR4", "Corsair Vengeance RGB Pro SL DDR4 desktop memory", "Corsair DDR4 desktop memory");
         Is("desktop", exact[2], PictureKind.Processor, "Intel Core i7-12700", "LGA1700");
         Check("desktop: four modules", exact[1].Count == 4, exact[1].Count);
-        Check("desktop: the parts are in their order", exact.Select(p => p.Part).SequenceEqual(Enum.GetValues<PicturePart>()));
+        Check("desktop: the parts are in their order", exact.Select(p => p.Part).SequenceEqual([PicturePart.Gpu, PicturePart.Ram, PicturePart.Cpu]));
 
         var other = HardwareParts.Of(Pc("AMD Radeon RX 7800 XT", 0x1002, 0x475D1DA2, "AMD Ryzen 7 7800X3D 8-Core Processor", [new("G.Skill", "F5-6000J3038F16G", "DDR5", 2, 16384)]));
         Is("desktop with AMD", other[0], PictureKind.GraphicsCard, "Sapphire Radeon RX 7800 XT", "3 fans", "Sapphire Radeon RX 7800 XT graphics card", "Sapphire Radeon RX 7800 XT", "Radeon RX 7800 XT graphics card");
@@ -168,7 +168,8 @@ internal static class Checks
         var parts = HardwareParts.Read(null);
         foreach (var p in parts)
             Console.WriteLine($"  {p.Part}: {p.Name} ({p.Kind}, {p.Family}, {p.Count})");
-        Check("three parts", parts.Count == 3 && parts.Select(p => p.Part).SequenceEqual(Enum.GetValues<PicturePart>()));
+        Check("the three, then the drives and the motherboard", parts.Select(p => p.Part).SequenceEqual(Enum.GetValues<PicturePart>().Where(p => p <= PicturePart.Cpu || (p == PicturePart.Board ? HardwareNames.Board is not null : p - PicturePart.Drive1 < Drives.All.Count))));
+        Check("each drive has a name, and not a long one", Drives.All.All(d => d.Product.Length is > 0 and <= 40), string.Join(" | ", Drives.All.Select(d => d.Product)));
         Check("they're all called something", parts.All(p => p.Name.Length > 0 && p.Key.Length > 0 && p.Family.Length > 0));
         Check("nothing odd in the words", parts.SelectMany(p => p.Words).All(w => w == HardwareParts.Safe(w)));
     }
@@ -290,6 +291,8 @@ internal static class Checks
             (Module("G.Skill Trident Z RGB DDR4 desktop memory"), true, "GSKILL Trident Z RGB Series 16GB DDR4 3600"),
         })
             Check($"{part.Words[0]}: \"{title}\" is {(isSame ? "that" : "only like it")}", PictureSearch.IsSame(title, part, isFirst: false) == isSame);
+        DriveNames();
+        DrivesAndBoards();
         Check("a part number is found whole or not at all", PictureSearch.IsSame("Corsair memory", Module("Corsair CMK32GX4M2B3200C16"), isFirst: true) && !PictureSearch.IsSame("Corsair memory", Module("Corsair CMK32GX4M2B3200C16"), isFirst: false));
 
         var read = PictureSearch.Read(Server.Answer([(tuf, ["http://c1.neweggimages.com/1.jpg", "https://i5.walmartimages.com/2.jpg?odnHeight=180", "ftp://a.com/3.jpg", "https://a.com/4.jpg"])], 5, 12), PictureKind.GraphicsCard, "ASUS RTX 4090", "ASUS RTX 4090");
@@ -303,6 +306,158 @@ internal static class Checks
             catch (Exception e) when (e is JsonException or InvalidOperationException) { same = true; } // the search says that it made no sense
             Check($"an odd answer: {odd}", same);
         }
+    }
+
+    private static HardwarePart DrivePart(string product, bool spins = false, int bus = Drives.Nvme, long gigabytes = 1000) =>
+        HardwareParts.Of(new RawHardware("", 0, 0, 0, false, "", [], false) { Drives = [new Drive(0, "", product, bus, spins, gigabytes * 1_000_000_000, "C")] })[3];
+
+    private static HardwarePart BoardPart(string maker, string product) =>
+        HardwareParts.Of(new RawHardware("", 0, 0, 0, false, "", [], false) { MainBoard = HardwareNames.BoardOf(maker, product) })[3];
+
+    /// <summary>What drives and motherboards call themselves, and what MiniMon makes of it. The sizes are what's printed on them, in GB.</summary>
+    private static void DriveNames()
+    {
+        foreach (var (product, how, gigabytes, name, brief, family, words) in new[]
+        {
+            ("WD_BLACK SN750 SE 1TB", 'n', 1000, "WD_BLACK SN750 SE 1TB", "SN750 SE 1TB", DriveModels.Stick, "SN750 SE SSD"),
+            ("KINGSTON SKC3000D2048G", 'n', 2048, "Kingston KC3000 2TB", "KC3000 2TB", DriveModels.Stick, "Kingston KC3000 SSD"),
+            ("Samsung SSD 990 PRO with Heatsink 2TB", 'n', 2000, "Samsung 990 PRO 2TB", "990 PRO 2TB", DriveModels.Stick, "Samsung 990 PRO SSD"),
+            ("Samsung SSD 970 EVO Plus 500GB", 'n', 500, "Samsung 970 EVO Plus 500GB", "970 EVO Plus 500GB", DriveModels.Stick, "Samsung 970 EVO Plus SSD"),
+            ("SAMSUNG MZVL21T0HCLR-00BL7", 'n', 1024, "Samsung PM9A1 1TB", "PM9A1 1TB", DriveModels.Stick, "Samsung PM9A1 SSD"),
+            ("SAMSUNG MZVL4512HBLU-00BTW", 'n', 512, "Samsung MZVL4512HBLU 512GB", "MZVL4512HBLU 512GB", DriveModels.Stick, "Samsung MZVL4512HBLU"),
+            ("Samsung SSD 850 EVO M.2 500GB", 's', 500, "Samsung 850 EVO 500GB", "850 EVO 500GB", DriveModels.Stick, "Samsung 850 EVO SSD"),
+            ("SAMSUNG SSD 830 Series", 's', 256, "Samsung 830 256GB", "830 256GB", DriveModels.Box, "Samsung 830 SSD"),
+            ("SAMSUNG HD103SJ", 'h', 1000, "Samsung Spinpoint 1TB", "Spinpoint 1TB", DriveModels.HardDisk, "Samsung HD103SJ"),
+            ("WDS100T1X0E-00AFY0", 'n', 1000, "WD_BLACK SN850 1TB", "SN850 1TB", DriveModels.Stick, "SN850 SSD"),
+            ("WD_BLACK SN850X 2000GB", 'n', 2000, "WD_BLACK SN850X 2TB", "SN850X 2TB", DriveModels.Stick, "SN850X SSD"),
+            ("WD Red SN700 1000GB", 'n', 1000, "WD Red SN700 1TB", "SN700 1TB", DriveModels.Stick, "SN700 SSD"),
+            ("WDC  WDS240G2G0A-00JH30", 's', 240, "WD Green 240GB", "WD Green 240GB", DriveModels.Box, "WDS240G2G0A SSD"),
+            ("WDC PC SN530 SDBPNPZ-512G-1002", 'n', 512, "WD SN530 512GB", "SN530 512GB", DriveModels.Stick, "SN530 SSD"),
+            ("WDC WD10EZEX-08WN4A0", 'h', 1000, "WD Blue 1TB", "WD Blue 1TB", DriveModels.HardDisk, "WD10EZEX hard drive"),
+            ("WDC WD10SPZX-21Z10T0", 'h', 1000, "WD Blue 1TB", "WD Blue 1TB", DriveModels.SmallDisk, "WD10SPZX hard drive"),
+            ("WDC WD20EZRX-00D8PB0", 'h', 2000, "WD Green 2TB", "WD Green 2TB", DriveModels.HardDisk, "WD20EZRX hard drive"),
+            ("KINGSTON SNV2S1000G", 'n', 1000, "Kingston NV2 1TB", "NV2 1TB", DriveModels.Stick, "Kingston NV2 SSD"),
+            ("KINGSTON SFYRD2000G", 'n', 2000, "Kingston FURY Renegade 2TB", "FURY Renegade 2TB", DriveModels.Stick, "Kingston FURY Renegade SSD"),
+            ("KINGSTON SA400S37240G", 's', 240, "Kingston A400 240GB", "A400 240GB", DriveModels.Box, "Kingston A400 SSD"),
+            ("KINGSTON SV300S37A120G", 's', 120, "Kingston SSDNow V300 120GB", "SSDNow V300 120GB", DriveModels.Box, "Kingston SSDNow V300"),
+            ("CT1000P3PSSD8", 'n', 1000, "Crucial P3 Plus 1TB", "P3 Plus 1TB", DriveModels.Stick, "Crucial P3 Plus SSD"),
+            ("CT500P2SSD8", 'n', 500, "Crucial P2 500GB", "P2 500GB", DriveModels.Stick, "Crucial P2 SSD"),
+            ("CT1000MX500SSD1", 's', 1000, "Crucial MX500 1TB", "MX500 1TB", DriveModels.Box, "Crucial MX500 SSD"),
+            ("CT500MX500SSD4", 's', 500, "Crucial MX500 500GB", "MX500 500GB", DriveModels.Stick, "Crucial MX500 SSD"),
+            ("Crucial_CT525MX300SSD1", 's', 525, "Crucial MX300 525GB", "MX300 525GB", DriveModels.Box, "Crucial MX300 SSD"),
+            ("ST2000DM008-2FR102", 'h', 2000, "Seagate BarraCuda 2TB", "BarraCuda 2TB", DriveModels.HardDisk, "Seagate ST2000DM008"),
+            ("ST1000LM035-1RK172", 'h', 1000, "Seagate BarraCuda 1TB", "BarraCuda 1TB", DriveModels.SmallDisk, "Seagate ST1000LM035"),
+            ("ST8000VN004-2M2101", 'h', 8000, "Seagate IronWolf 8TB", "IronWolf 8TB", DriveModels.HardDisk, "Seagate ST8000VN004"),
+            ("ST31000524AS", 'h', 1000, "Seagate Barracuda 1TB", "Barracuda 1TB", DriveModels.HardDisk, "Seagate ST31000524AS"),
+            ("Seagate FireCuda 520 SSD ZP1000GM30002", 'n', 1000, "Seagate FireCuda 520 1TB", "FireCuda 520 1TB", DriveModels.Stick, "Seagate FireCuda 520 SSD"),
+            ("ZP1000GM30013", 'n', 1000, "Seagate ZP1000GM30013 1TB", "ZP1000GM30013 1TB", DriveModels.Stick, "Seagate ZP1000GM30013"),
+            ("TOSHIBA HDWD110", 'h', 1000, "Toshiba P300 1TB", "P300 1TB", DriveModels.HardDisk, "Toshiba HDWD110"),
+            ("TOSHIBA MQ04ABF100", 'h', 1000, "Toshiba MQ04ABF100 1TB", "MQ04ABF100 1TB", DriveModels.SmallDisk, "Toshiba MQ04ABF100"),
+            ("KXG60ZNV512G KIOXIA", 'n', 512, "KIOXIA KXG60ZNV512G 512GB", "KXG60ZNV512G 512GB", DriveModels.Stick, "KIOXIA KXG60ZNV512G"),
+            ("KIOXIA-EXCERIA PLUS G3 SSD", 'n', 1000, "KIOXIA EXCERIA PLUS G3 1TB", "EXCERIA PLUS G3 1TB", DriveModels.Stick, "KIOXIA EXCERIA PLUS G3 SSD"),
+            ("Hitachi HDS721010CLA332", 'h', 1000, "Hitachi Deskstar 1TB", "Deskstar 1TB", DriveModels.HardDisk, "Hitachi HDS721010CLA332"),
+            ("INTEL SSDPEKNW010T8", 'n', 1024, "Intel 660p 1TB", "660p 1TB", DriveModels.Stick, "Intel 660p SSD"),
+            ("SHPP41-2000GM", 'n', 2000, "SK hynix Platinum P41 2TB", "Platinum P41 2TB", DriveModels.Stick, "SK hynix Platinum P41 SSD"),
+            ("PC711 NVMe SK hynix 512GB", 'n', 512, "SK hynix PC711 512GB", "PC711 512GB", DriveModels.Stick, "SK hynix PC711 SSD"),
+            ("Micron_2300_NVMe_512GB", 'n', 512, "Micron 2300 512GB", "2300 512GB", DriveModels.Stick, "Micron 2300 SSD"),
+            ("ADATA SX8200PNP", 'n', 1024, "ADATA XPG SX8200 Pro 1TB", "XPG SX8200 Pro 1TB", DriveModels.Stick, "ADATA XPG SX8200 Pro SSD"),
+            ("XPG GAMMIX S70 BLADE", 'n', 1024, "ADATA XPG GAMMIX S70 BLADE 1TB", "XPG GAMMIX S70 BLADE 1TB", DriveModels.Stick, "ADATA XPG GAMMIX S70 BLADE SSD"),
+            ("TEAM TM8FP6001T", 'n', 1000, "TEAMGROUP MP33 1TB", "MP33 1TB", DriveModels.Stick, "TEAMGROUP MP33 SSD"),
+            ("Sabrent SB-RKT4P-1TB", 'n', 1000, "Sabrent Rocket 4 Plus 1TB", "Rocket 4 Plus 1TB", DriveModels.Stick, "Sabrent Rocket 4 Plus SSD"),
+            ("Sabrent", 'n', 1000, "Sabrent SSD 1TB", "Sabrent SSD 1TB", DriveModels.Stick, "Sabrent M.2 NVMe SSD"),
+            ("Lexar 512GB SSD", 'n', 512, "Lexar SSD 512GB", "Lexar SSD 512GB", DriveModels.Stick, "Lexar M.2 NVMe SSD"),
+            ("SanDisk SDSSDA240G", 's', 240, "SanDisk SSD PLUS 240GB", "SSD PLUS 240GB", DriveModels.Box, "SanDisk SSD PLUS"),
+            ("SPCC Solid State Disk", 's', 256, "Silicon Power SSD 256GB", "Silicon Power SSD 256GB", DriveModels.Box, "Silicon Power 2.5 inch SATA SSD"),
+            ("Viper VP4300", 'n', 1000, "Patriot Viper VP4300 1TB", "Viper VP4300 1TB", DriveModels.Stick, "Patriot Viper VP4300 SSD"),
+            ("Fanxiang S500Pro 1TB", 'n', 1000, "Fanxiang S500Pro 1TB", "S500Pro 1TB", DriveModels.Stick, "Fanxiang S500Pro SSD"),
+            ("Predator SSD GM7000 2TB", 'n', 2000, "Acer Predator GM7000 2TB", "Predator GM7000 2TB", DriveModels.Stick, "Acer Predator GM7000 SSD"),
+            ("SSD 128GB", 's', 128, "SSD 128GB", "SSD 128GB", DriveModels.Box, ""),
+            ("NVMe SSD 512GB", 'n', 512, "SSD 512GB", "SSD 512GB", DriveModels.Stick, ""),
+            ("NVMe CT1000P1SSD8", 'n', 1000, "Crucial P1 1TB", "P1 1TB", DriveModels.Stick, "Crucial P1 SSD"),
+        })
+        {
+            var drive = new Drive(0, "", product, how == 'n' ? Drives.Nvme : Drives.Sata, how == 'h', gigabytes * 1_000_000_000L, "C");
+            var model = DriveModels.Of(drive);
+            Check($"“{product}” is a {name}", (model.Full, model.Short, model.Family) == (name, brief, family), (model.Full, model.Short, model.Family));
+            var part = DrivePart(product, how == 'h', how == 'n' ? Drives.Nvme : Drives.Sata, gigabytes);
+            Check($"{name}: what's searched for first", part.Words.FirstOrDefault("") == words && part.Words.Count() <= 3 && part.Words.All(w => w == HardwareParts.Safe(w)), string.Join(" | ", part.Words));
+            Check($"{name}: its picture doesn't depend on its size", !part.Key.EndsWith(model.Size) || part.Model.EndsWith(model.Size), part.Key);
+        }
+        foreach (var (maker, product, name, family) in new[]
+        {
+            ("Micro-Star International Co., Ltd.", "MAG B660 TOMAHAWK WIFI DDR4 (MS-7D41)", "MSI MAG B660 TOMAHAWK WIFI DDR4", HardwareParts.Atx), ("ASUSTeK COMPUTER INC.", "PRIME Z690M-PLUS D4", "ASUS PRIME Z690M-PLUS D4", HardwareParts.MicroAtx),
+            ("ASUSTeK COMPUTER INC.", "ROG STRIX B650E-I GAMING WIFI", "ASUS ROG STRIX B650E-I GAMING WIFI", HardwareParts.MiniItx), ("ASUSTeK COMPUTER INC.", "P8Z77-V LX", "ASUS P8Z77-V LX", HardwareParts.Atx),
+            ("ASUSTeK COMPUTER INC.", "M5A78L-M/USB3", "ASUS M5A78L-M/USB3", HardwareParts.MicroAtx), ("Gigabyte Technology Co., Ltd.", "B550M DS3H", "Gigabyte B550M DS3H", HardwareParts.MicroAtx), ("Gigabyte Technology Co., Ltd.", "B550I AORUS PRO AX", "Gigabyte B550I AORUS PRO AX", HardwareParts.MiniItx),
+            ("ASRock", "X670E Taichi", "ASRock X670E Taichi", HardwareParts.Atx), ("ASRock", "B450M Pro4", "ASRock B450M Pro4", HardwareParts.MicroAtx), ("NZXT", "N7 B550", "NZXT N7 B550", HardwareParts.Atx), ("INTEL", "X99", "Intel X99", HardwareParts.Atx),
+            // those in finished PCs only have a number, or nothing
+            ("Dell Inc.", "0K240Y", "", ""), ("HP", "8767", "", ""), ("LENOVO", "3717", "", ""), ("Acer", "Predator PO3-620", "", ""), ("Intel Corporation", "NUC11PABi5", "", ""), ("To Be Filled By O.E.M.", "To Be Filled By O.E.M.", "", ""), ("", "", "", ""),
+        })
+        {
+            var (board, part) = (HardwareNames.BoardOf(maker, product), BoardPart(maker, product));
+            Check($"“{product}” is {(name == "" ? "no motherboard anybody could look up" : $"a {name}")}", board == name && part.Name == (name == "" ? "Motherboard" : name) && (name == "" ? !part.Words.Any() : part.Family == family), (board, part));
+        }
+
+        // Which drives are shown, and in which order: the one with Windows, then the fast ones, the others and hard disks; no sticks, and nothing that's no real drive.
+        Drive Of(int number, string product, int bus, string letters, long gigabytes = 1000, bool spins = false) => new(number, "", product, bus, spins, gigabytes * 1_000_000_000, letters);
+        var all = new[] { Of(0, "ST4000DM004-2CV104", Drives.Sata, "E", 4000, true), Of(1, "SanDisk Ultra", 7 /* USB */, "F"), Of(2, "CT1000MX500SSD1", Drives.Sata, "C"), Of(3, "Samsung SSD 990 PRO 2TB", Drives.Nvme, "D", 2000), Of(4, "Msft Virtual Disk", 15, "G"),
+            Of(5, "VMware Virtual NVMe Disk", Drives.Nvme, "H"), Of(6, "KINGSTON SKC3000D2048G", Drives.Nvme, "", 2048), Of(7, "WDC WD10EZEX-08WN4A0", Drives.Sata, "I", 1000, true), Of(8, "Card reader", Drives.Sata, "", 0) };
+        Check("the drives that are shown", Drives.Choose(all, "C").Select(d => d.Number).SequenceEqual([2, 6, 3, 0]), string.Join(", ", Drives.Choose(all, "C").Select(d => d.Number)));
+        Check("none at all", Drives.Choose([], "C").Count == 0);
+        Drives.Instead = [Of(0, "a", Drives.Nvme, "C"), Of(1, "b", Drives.Nvme, "DE"), Of(2, "ST4000DM004-2CV104", Drives.Sata, "", 4000, true), Of(3, "ST4000DM004-2CV104", Drives.Sata, "", 4000, true)];
+        Check("what they're called by what's on them", Enumerable.Range(0, 4).Select(Drives.TitleOf).SequenceEqual(["SSD C:", "SSD D: E:", "HDD 1", "HDD 2"]), string.Join(", ", Enumerable.Range(0, 4).Select(Drives.TitleOf)));
+        Drives.Instead = null;
+
+        // Two that are the same have one picture between them.
+        var twins = HardwareParts.Of(new RawHardware("", 0, 0, 0, false, "", [], false) { Drives = [Of(0, "Samsung SSD 990 PRO 2TB", Drives.Nvme, "C", 2000), Of(1, "Samsung SSD 990 PRO 4TB", Drives.Nvme, "D", 4000)] });
+        Check("the same model in two sizes is searched for once", twins.Count == 5 && twins[3].Key == twins[4].Key && twins[3].Name != twins[4].Name, string.Join(" | ", twins.Select(t => t.Key)));
+    }
+
+    private static void DrivesAndBoards()
+    {
+        // The titles are as shops write them. With each part's first words, unless others are said; what's taken, best first, and which of them is the product itself (*).
+        void Are(HardwarePart part, int words, string[] titles, params string[] wanted)
+        {
+            var (hits, _) = PictureSearch.Read(Server.Answer(titles.Select(t => (t, new[] { "https://example.com/a.jpg" })), 0, 0), part.Kind, part.Name, part.Words[words], part.Family);
+            var taken = hits.Select(h => (PictureSearch.IsSame(h.Title, part, isFirst: words == 0) ? "*" : "") + h.Title).ToList();
+            Check($"{part.Words[words]}: {wanted.Length} of {titles.Length}", taken.SequenceEqual(wanted), string.Join(" | ", taken));
+        }
+        var wd = DrivePart("WD_BLACK SN750 SE 1TB");
+        Are(wd, 0, ["WD_BLACK SN750 NVMe M.2 2280 1TB PCI-Express 3.0 x4 Internal Solid State Drive (SSD)", "HP Pavilion Gaming Desktop Intel Core i5-12400F 16GB RAM 1TB SN750 SE SSD Windows 11", "Western Digital 500GB WD_BLACK SN750 SE NVMe Internal Gaming SSD Solid State Drive - Gen4 PCIe, M.2 2280",
+            "WD - BLACK SN750 SE 1TB Internal SSD PCIe Gen 4 x4 NVMe - Black", "M.2 NVMe SSD Enclosure for SN750 SE", "SSD Heatsink for WD SN750 SE M.2 2280", "Samsung 980 PRO SSD, like SN750 SE", "WD_BLACK SN750 SE 1TB with Heatsink, M.2 NVMe SSD"],
+            "*WD - BLACK SN750 SE 1TB Internal SSD PCIe Gen 4 x4 NVMe - Black", "*Western Digital 500GB WD_BLACK SN750 SE NVMe Internal Gaming SSD Solid State Drive - Gen4 PCIe, M.2 2280", "WD_BLACK SN750 NVMe M.2 2280 1TB PCI-Express 3.0 x4 Internal Solid State Drive (SSD)", "WD_BLACK SN750 SE 1TB with Heatsink, M.2 NVMe SSD");
+        Are(wd, 1, ["WD Blue SN570 1TB M.2 NVMe SSD", "WD Blue 1TB 2.5\" SATA SSD (not M.2)", "WD My Passport 1TB portable M.2 SSD", "Kingston NV2 1TB M.2 SSD"], "WD Blue SN570 1TB M.2 NVMe SSD");
+        Are(DrivePart("KINGSTON SKC3000D2048G", gigabytes: 2048), 0, ["Kingston KC3000 PCIe 4.0 NVMe M.2 SSD 512GB", "Kingston KC3000 2048GB M.2 2280 NVMe Internal SSD SKC3000D/2048G", "Kingston 2TB FURY Renegade M.2 SSD"],
+            "*Kingston KC3000 2048GB M.2 2280 NVMe Internal SSD SKC3000D/2048G", "*Kingston KC3000 PCIe 4.0 NVMe M.2 SSD 512GB");
+        Are(DrivePart("Samsung SSD 980 1TB"), 0, ["Samsung 980 PRO 1TB PCIe 4.0 NVMe SSD", "SAMSUNG 980 SSD 1TB PCIe 3.0x4, NVMe M.2 2280"], "*SAMSUNG 980 SSD 1TB PCIe 3.0x4, NVMe M.2 2280", "Samsung 980 PRO 1TB PCIe 4.0 NVMe SSD");
+        Are(DrivePart("Samsung SSD 970 EVO Plus 500GB", gigabytes: 500), 0, ["Samsung 970 EVO 500GB - NVMe PCIe M.2 2280 SSD", "Samsung 970 EVO Plus 500 GB M.2 NVMe SSD"], "*Samsung 970 EVO Plus 500 GB M.2 NVMe SSD", "Samsung 970 EVO 500GB - NVMe PCIe M.2 2280 SSD");
+        Are(DrivePart("CT1000MX500SSD1", bus: Drives.Sata), 0, ["Crucial MX500 1TB M.2 Type 2280 SATA III SSD", "Crucial MX500 1TB 3D NAND SATA 2.5-inch 7mm (with 9.5mm adapter) Internal SSD", "Micron Crucial MX500 250GB 2.5\" Internal Solid State Drive"],
+            "*Crucial MX500 1TB 3D NAND SATA 2.5-inch 7mm (with 9.5mm adapter) Internal SSD", "*Micron Crucial MX500 250GB 2.5\" Internal Solid State Drive");
+        Are(DrivePart("WDC WD10EZEX-08WN4A0", true, Drives.Sata), 0, ["WD Blue 1TB Desktop Hard Disk Drive - 7200 RPM SATA 6Gb/s 64MB Cache 3.5 Inch - WD10EZEX", "WD Elements 1TB External USB Hard Drive WD10EZEX inside", "Dell OptiPlex, 8GB RAM, 1TB hard drive WD10EZEX"],
+            "*WD Blue 1TB Desktop Hard Disk Drive - 7200 RPM SATA 6Gb/s 64MB Cache 3.5 Inch - WD10EZEX");
+        Are(DrivePart("ST1000LM035-1RK172", true, Drives.Sata), 1, ["Seagate BarraCuda 2TB 3.5-Inch Internal Hard Drive", "Seagate BarraCuda 1TB Internal Hard Drive 2.5 Inch Mobile", "Seagate BarraCuda 120 SSD 1TB hard drive"], "Seagate BarraCuda 1TB Internal Hard Drive 2.5 Inch Mobile");
+
+        var board = BoardPart("Micro-Star International Co., Ltd.", "MAG B660 TOMAHAWK WIFI DDR4 (MS-7D41)");
+        Are(board, 0, ["MSI MAG B660 TOMAHAWK WIFI DDR5 Motherboard", "Intel Core i7-12700K + MSI MAG B660 Tomahawk WiFi DDR4 motherboard", "MSI MAG B660 Tomahawk WiFi DDR4 Motherboard combo with CPU", "MSI PRO B660-A DDR4 Motherboard ATX LGA 1700",
+            "MSI MAG B660 TOMAHAWK WIFI DDR4 Gaming Motherboard (ATX, 12th Gen Intel Core, LGA 1700 Socket, DDR4, PCIe 4, M.2, Wi-Fi 6)"],
+            "*MSI MAG B660 TOMAHAWK WIFI DDR4 Gaming Motherboard (ATX, 12th Gen Intel Core, LGA 1700 Socket, DDR4, PCIe 4, M.2, Wi-Fi 6)", "MSI PRO B660-A DDR4 Motherboard ATX LGA 1700");
+        Are(board, 1, ["MSI MAG B660M MORTAR WIFI DDR4 Micro-ATX Motherboard", "ASUS TUF GAMING B660-PLUS WIFI D4 motherboard", "MSI PRO B660-A DDR4 Motherboard ATX LGA 1700", "MSI MAG B650 TOMAHAWK WIFI Motherboard"],
+            "MSI PRO B660-A DDR4 Motherboard ATX LGA 1700", "MSI MAG B660M MORTAR WIFI DDR4 Micro-ATX Motherboard");
+        Are(BoardPart("ASUSTeK COMPUTER INC.", "ROG STRIX B550-F GAMING (WI-FI)"), 0, ["ASUS ROG Strix B550-F Gaming WiFi II AMD AM4 ATX Motherboard", "ASUS ROG Strix B550-F Gaming (WiFi 6) AMD AM4 Zen 3 Ryzen 5000 ATX Gaming Motherboard"],
+            "*ASUS ROG Strix B550-F Gaming (WiFi 6) AMD AM4 Zen 3 Ryzen 5000 ATX Gaming Motherboard", "ASUS ROG Strix B550-F Gaming WiFi II AMD AM4 ATX Motherboard");
+
+        // Their shapes: a stick is long, and laid down if it stands; a board alone is better than one beside its box.
+        Check("a stick's shape", PictureSearch.Shape(PictureKind.Drive, 1000, 279, DriveModels.Stick) == 3 && PictureSearch.Shape(PictureKind.Drive, 500, 500, DriveModels.Stick) == 0);
+        Check("a flat drive's", PictureSearch.Shape(PictureKind.Drive, 700, 1000, DriveModels.Box) == 3 && PictureSearch.Shape(PictureKind.Drive, 1000, 690, DriveModels.HardDisk) == 3 && PictureSearch.Shape(PictureKind.Drive, 1000, 279, DriveModels.Box) == 0);
+        Check("a board's", PictureSearch.Shape(PictureKind.Motherboard, 814, 1000, HardwareParts.Atx) == 3 && PictureSearch.Shape(PictureKind.Motherboard, 1000, 675, HardwareParts.Atx) == 0);
+        const int black = unchecked((int)0xFF202020), gold = unchecked((int)0xFFD2A84C);
+        foreach (bool above in new[] { false, true })
+        {
+            var stick = new Pixels(20, 80, Enumerable.Range(0, 1600).Select(i => above ? i < 60 ? gold : black : i >= 1540 ? gold : black).ToArray());
+            var lying = PictureFinder.Lying(stick);
+            Check($"a stick with its contacts {(above ? "above" : "below")} is laid with them on the right", lying is { Width: 80, Height: 20 } && lying.Data[79] == gold && lying.Data[0] == black, $"{lying.Width} x {lying.Height}");
+        }
+        var flat = new Pixels(80, 20, new int[1600]);
+        Check("one that lies stays as it is", ReferenceEquals(PictureFinder.Lying(flat), flat));
     }
 
     private static void Addresses()
@@ -619,18 +774,36 @@ internal static class Checks
         foreach (float scale in new[] { 1, 1.25f, 1.5f, 1.75f, 2, 2.25f, 2.5f, 3 })
         {
             using var window = new PicturesForm(pictures, (_, _, _) => { }, () => false, () => { }, scale);
-            var cut = window.Controls.OfType<Label>().Where(l => l.Text.Length > 0 &&
+            var cut = AllOf<Label>(window).Where(l => l.Text.Length > 0 &&
                 TextRenderer.MeasureText(l.Text, l.Font, new Size(l.Width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix).Height > l.Height).Select(l => l.Text);
             Check($"at {scale * 100} %, there's room for the window's text", !cut.Any(), string.Join(" | ", cut));
             if (scale == 1.5f) // many laptops: less the taskbar and the window's title
                 Check("it fits a screen with 1080 lines", window.ClientSize.Height <= 1080 - 72 - 47, window.ClientSize.Height);
+        }
+        // With as many parts as there can be, its rows are scrolled where the screen isn't high enough for them.
+        HardwarePart[] others = [.. Enumerable.Range(0, Drives.Most).Select(i => new HardwarePart(PicturePart.Drive1 + i, PictureKind.Drive, "drive " + i, "WD_BLACK SN750 SE 1TB", ["SN750 SE SSD"], DriveModels.Stick)),
+            new HardwarePart(PicturePart.Board, PictureKind.Motherboard, "board", "MSI MAG B660 TOMAHAWK WIFI DDR4", ["MSI MAG B660 TOMAHAWK WIFI DDR4 motherboard"], HardwareParts.Atx)];
+        using (var many = new HardwarePictures(new AppSettings(), [card, memory, processor, .. others]))
+        {
+            foreach (float scale in new[] { 1, 1.5f, 2, 3 })
+            {
+                using var window = new PicturesForm(many, (_, _, _) => { }, () => false, () => { }, scale) { StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) };
+                ShowWindow(window.Handle, 8 /* SW_SHOWNA */);
+                var list = AllOf<Panel>(window).Single();
+                var boxes = AllOf<TextBox>(window).ToList();
+                Check($"eight parts at {scale * 100} %: the window fits the screen", window.Height <= Math.Max(Screen.PrimaryScreen!.WorkingArea.Height, 336 * scale + 45), $"{window.Height} of {Screen.PrimaryScreen.WorkingArea.Height}");
+                Check($"eight parts at {scale * 100} %: each has its row", boxes.Count == 8 && boxes.Count(b => b.Text == "SN750 SE SSD") == 4);
+                Check($"eight parts at {scale * 100} %: all can be scrolled to, none is cut off beside the scroll bar", list.DisplayRectangle.Height >= boxes.Max(b => b.Bottom) - boxes.Min(b => b.Top) && !list.HorizontalScroll.Visible
+                    && list.Controls.Cast<Control>().All(c => c.Right <= list.ClientSize.Width), $"{list.ClientSize}, {list.DisplayRectangle}, {list.Controls.Cast<Control>().Max(c => c.Right)}");
+                Check($"eight parts at {scale * 100} %: what's below the rows is below them", AllOf<Button>(window).Where(b => b.Text is "Close" or "Delete found pictures").All(b => b.Top >= list.Bottom && b.Bottom <= window.ClientSize.Height));
+            }
         }
         Forget();
         // Shown where there's no screen, and without getting the keyboard: this may run while somebody works.
         using (var window = new PicturesForm(pictures, (_, _, _) => { }, () => false, () => { }, 1) { StartPosition = FormStartPosition.Manual, Location = new(-20000, -20000) })
         {
             ShowWindow(window.Handle, 8 /* SW_SHOWNA */);
-            var (get, box) = (window.Controls.OfType<Button>().First(b => b.Text == "Get real photos"), window.Controls.OfType<CheckBox>().First());
+            var (get, box) = (AllOf<Button>(window).First(b => b.Text == "Get real photos"), AllOf<CheckBox>(window).First());
             Check("while it's off, the window has a button for it, and no box", get.Visible && !box.Visible, $"{get.Visible}, {box.Visible}");
             get.PerformClick();
             Check("the button turns it on, and then there's a box to turn it off", pictures.On && !get.Visible && box is { Visible: true, Checked: true }, $"{pictures.On}, {get.Visible}, {box.Visible}");
@@ -660,7 +833,7 @@ internal static class Checks
         using (var bitmap = new Bitmap(at.Width + 10, at.Height + 10))
         {
             using (var g = Graphics.FromImage(bitmap))
-                pictures.Paint(g, at, shown, PictureLook.Default with { Strength = 100 }, 30, 30, 60, 80, Palette.Dark with { Cool = Color.Lime });
+                pictures.Paint(g, at, shown, PictureLook.Default with { Strength = 100 }, new Level(30, 30), 60, 80, Palette.Dark with { Cool = Color.Lime });
             var painted = Pixels.From(bitmap);
             double Green(int from, int to) => Enumerable.Range(from, to - from).SelectMany(y => Enumerable.Range(0, painted.Width).Select(x => painted.Data[y * painted.Width + x])).Where(v => v >>> 24 > 200).Average(v => (v >> 8 & 255) - (v >> 16 & 255));
             int edge = at.Bottom - at.Height * 30 / 100;
@@ -746,6 +919,8 @@ internal static class Checks
     /// <summary>Waits until it's so. MiniMon follows its search with a timer, so messages go on meanwhile.</summary>
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int how);
+
+    private static IEnumerable<T> AllOf<T>(Control of) where T : Control => of.Controls.Cast<Control>().SelectMany(c => AllOf<T>(c).Prepend((c as T)!)).Where(c => c is not null);
 
     private static bool Within(double seconds, Func<bool> isSo)
     {

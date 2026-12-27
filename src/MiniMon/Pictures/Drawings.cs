@@ -5,7 +5,8 @@ namespace MiniMon;
 
 /// <summary>
 /// MiniMon's own pictures of hardware: what's shown until there's a photo of it, or if the user wants none. Drawn by
-/// what's known of it: how many fans a card has, what a processor of its socket looks like, how many memory modules there are.
+/// what's known of it: how many fans a card has, what a processor of its socket looks like, how many memory modules there are,
+/// what kind of drive it is, how large a motherboard. None has a maker's look or sign.
 /// </summary>
 internal static class Drawings
 {
@@ -19,6 +20,8 @@ internal static class Drawings
         PictureKind.GraphicsCard => part.Family == "1 fan" ? new(620, 400) : new(900, 400),
         PictureKind.Laptop => new(900, 580),
         PictureKind.Memory => new((part.Family == HardwarePart.Short ? 540 : 860) + 30 * (Modules(part) - 1), 236 + 58 * (Modules(part) - 1)),
+        PictureKind.Drive => part.Family switch { DriveModels.Stick => new(900, 250), DriveModels.Box => new(900, 630), DriveModels.SmallDisk => new(640, 900), _ => new(640, 926) },
+        PictureKind.Motherboard => part.Family switch { HardwareParts.MiniItx => new(720, 720), HardwareParts.MicroAtx => new(800, 800), _ => new(800, 990) },
         _ => part.Family switch { "LGA1700" or "LGA1851" => new(620, 744), "chip" => new(860, 560), _ => new(680, 680) },
     };
 
@@ -38,6 +41,10 @@ internal static class Drawings
                 case PictureKind.GraphicsCard: Card(g, size, part.Family switch { "1 fan" => 1, "2 fans" => 2, _ => 3 }); break;
                 case PictureKind.Memory: Memory(g, size, Modules(part), part.Family); break;
                 case PictureKind.Laptop: Laptop(g); break;
+                case PictureKind.Drive when part.Family == DriveModels.Stick: Stick(g, size, part.Name); break;
+                case PictureKind.Drive when part.Family == DriveModels.Box: FlatDrive(g, size, part.Name); break;
+                case PictureKind.Drive: HardDisk(g, size); break;
+                case PictureKind.Motherboard: Motherboard(g, size, part.Family); break;
                 default: Processor(g, size, part.Family, part.Name); break;
             }
         }
@@ -395,6 +402,325 @@ internal static class Drawings
             Outline(g, pad, Gray(0x50), 2);
         using var front = Polygon(16, 546, 884, 546, 880, 566, 862, 576, 38, 576, 20, 566);
         Fill(g, front, Gray(0x7E), Gray(0x36));
+    }
+
+    // ---- drives ----------------------------------------------------------------------------
+
+    /// <summary>An SSD that's plugged straight into the motherboard: its chips under a label, contacts on the left, a gap for the screw on the right.</summary>
+    private static void Stick(Graphics g, Size size, string name)
+    {
+        float w = size.Width, h = size.Height;
+        // The contacts, with the gap that only lets it in the right way. They're on the right when its label can be read.
+        Box(g, Board, w - 48, 14, 44, h - 28);
+        for (float y = 20; y < h - 26; y += 11)
+            if (y < h - 73 || y > h - 47)
+                Box(g, Gold, w - 42, y, 38, 7);
+        using (var board = Rounded(4, 3, w - 44, h - 7, 7))
+        {
+            Fill(g, board, Board, Look.Mix(Board, Color.Black, 0.35));
+            Outline(g, board, Look.Mix(Board, Color.White, 0.3), 2.5f);
+        }
+        // Small parts beside the chips.
+        for (int i = 0; i < 7; i++)
+        {
+            Box(g, Gray(0xA6), w - 73, 28 + i * 29, 11, 17);
+            Box(g, Gray(0x7C), w - 88, 32 + i * 29, 8, 12);
+        }
+        // What controls it, and what it stores in.
+        foreach (var (x, wide, light) in new[] { (w - 258, 158f, 0x58), (w - 526, 226f, 0x4A), (w - 782, 226f, 0x4A) })
+        {
+            using var chip = Rounded(x, 30, wide, h - 60, 6);
+            Fill(g, chip, Gray(light), Gray(light - 0x26), 60);
+            Outline(g, chip, Gray(light + 0x26), 2.5f);
+        }
+        using (var die = Rounded(w - 234, 62, 110, h - 124, 4))
+        {
+            Fill(g, die, Gray(0xBE), Gray(0x74), 45);
+            Outline(g, die, Gray(0xD8), 2);
+        }
+        using (var label = Rounded(w - 800, 48, 516, h - 96, 5))
+        {
+            Fill(g, label, Gray(0xDE), Gray(0xA2), 70);
+            Outline(g, label, Gray(0xF2), 2);
+        }
+        Box(g, Gray(0x3A), w - 786, 60, 13, h - 120);
+        Engrave(g, name.Length > 0 && name != "SSD" ? name : "M.2 SSD", new RectangleF(w - 764, 54, 470, h - 108), Gray(0x26), 58);
+
+        g.CompositingMode = CompositingMode.SourceCopy;
+        using (var gone = new SolidBrush(Color.Transparent))
+        {
+            g.FillEllipse(gone, -20, h / 2 - 22, 44, 44);
+            g.FillRectangle(gone, w - 46, h - 64, 46, 21);
+        }
+        g.CompositingMode = CompositingMode.SourceOver;
+        using var ring = new Pen(Gold, 9);
+        g.DrawArc(ring, -30, h / 2 - 32, 64, 64, -84, 168);
+    }
+
+    /// <summary>An SSD in a case of its own, as large as a laptop's hard disk.</summary>
+    private static void FlatDrive(Graphics g, Size size, string name)
+    {
+        float w = size.Width, h = size.Height;
+        // Where the cables go in.
+        Box(g, Gray(0x20), w - 26, 96, 24, 292);
+        Box(g, Gold, w - 14, 108, 8, 150);
+        Box(g, Gold, w - 14, 282, 8, 94);
+        using (var body = Rounded(3, 3, w - 24, h - 7, 26))
+        {
+            Fill(g, body, Gray(0x70), Gray(0x2E), 60);
+            Outline(g, body, Gray(0x98), 4);
+        }
+        using (var top = Rounded(34, 34, w - 86, h - 69, 16))
+        {
+            Fill(g, top, Gray(0x46), Gray(0x70), 60);
+            Outline(g, top, Gray(0x8A), 2.5f);
+        }
+        // Light that falls across it.
+        using (var light = Polygon(470, 35, 640, 35, 330, h - 35, 160, h - 35))
+            Fill(g, light, Gray(0xFF, 34), Gray(0xFF, 14));
+        using (var stripe = Polygon(34, 424, w - 52, 424, w - 52, 496, 34, 496))
+            Fill(g, stripe, Gray(0xCC), Gray(0x92), 0);
+        foreach (var (x, y) in new[] { (22f, 22f), (w - 40, 22f), (22f, h - 23), (w - 40, h - 23) })
+        {
+            using var screw = Circle(x, y, 9);
+            Fill(g, screw, Gray(0xB4), Gray(0x5E), 60);
+        }
+        Engrave(g, name.Length > 0 && name != "SSD" ? name.Replace(' ', '\n') is { } lines && name.Count(c => c == ' ') == 1 ? lines : name : "SSD", new RectangleF(70, 90, w - 160, 300), Gray(0xE6), 118);
+        Engrave(g, "SOLID STATE DRIVE", new RectangleF(70, 428, w - 160, 66), Gray(0x26), 46);
+    }
+
+    /// <summary>A hard disk without its lid: the disk that spins, and the arm that reads from it.</summary>
+    private static void HardDisk(Graphics g, Size size)
+    {
+        float w = size.Width, h = size.Height, cx = w / 2, cy = 330, radius = w / 2 - 34;
+        using (var body = Rounded(3, 3, w - 7, h - 7, 24))
+        {
+            Fill(g, body, Gray(0xA4), Gray(0x52), 60);
+            Outline(g, body, Gray(0xC4), 4);
+        }
+        using (var inside = Rounded(22, 22, w - 45, h - 45, 40))
+        {
+            Fill(g, inside, Gray(0x26), Gray(0x3E));
+            Outline(g, inside, Gray(0x1A), 4);
+        }
+        foreach (var (x, y) in new[] { (24f, 24f), (w - 25, 24f), (24f, h - 25), (w - 25, h - 25), (24f, h * 0.55f), (w - 25, h * 0.55f) })
+        {
+            using var hole = Circle(x, y, 13);
+            Fill(g, hole, Gray(0xDC), Gray(0x7E), 60);
+            using var slot = Circle(x, y, 6);
+            Fill(g, slot, Gray(0x34), Gray(0x4C));
+        }
+
+        using (var disk = Circle(cx, cy, radius))
+        {
+            Fill(g, disk, Gray(0xC6), Gray(0x8C), 60);
+            // It's a mirror: light and dark run from its middle outwards.
+            var before = g.Save();
+            g.SetClip(disk);
+            foreach (var (from, sweep, light) in new[] { (196f, 34f, 0xFF), (230f, 26f, 0x70), (16f, 34f, 0xFF), (50f, 26f, 0x70), (120f, 40f, 0x5C), (300f, 40f, 0x5C) })
+                for (int i = 0; i < 12; i++) // softly
+                {
+                    using var beam = new SolidBrush(Gray(light, 11));
+                    g.FillPie(beam, cx - radius, cy - radius, 2 * radius, 2 * radius, from + i * sweep / 26, sweep - i * sweep / 13);
+                }
+            g.Restore(before);
+            Outline(g, disk, Gray(0xEE), 3);
+        }
+        foreach (var (r, top, bottom) in new[] { (92f, 0x7C, 0xB4), (80f, 0xE0, 0x8E), (34f, 0x5A, 0x92) })
+        {
+            using var hub = Circle(cx, cy, r);
+            Fill(g, hub, Gray(top), Gray(bottom), 60);
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            double at = i * Math.PI / 3 + 0.3;
+            using var screw = Circle((float)(cx + 57 * Math.Cos(at)), (float)(cy + 57 * Math.Sin(at)), 9);
+            Fill(g, screw, Gray(0x3C), Gray(0x6A));
+        }
+
+        // The arm turns about a point below, between two magnets.
+        float px = w - 168, py = h - 208;
+        using (var magnet = Polygon(px - 40, py + 26, px + 116, py - 24, w - 44, h - 118, w - 70, h - 52, px - 96, h - 52, px - 128, h - 96))
+        {
+            Fill(g, magnet, Gray(0xB8), Gray(0x62), 60);
+            Outline(g, magnet, Gray(0xD0), 3);
+        }
+        PointF tip = new(cx + 62, cy + 118);
+        using (var arm = Polygon(px - 46, py + 20, px + 40, py - 44, tip.X + 28, tip.Y - 14, tip.X - 4, tip.Y + 2))
+        {
+            Fill(g, arm, Gray(0xEC), Gray(0x92), 20);
+            Outline(g, arm, Gray(0x4A), 3);
+        }
+        using (var gap = Polygon(px - 26, py - 26, px + 10, py - 52, tip.X + 40, tip.Y + 52, tip.X + 28, tip.Y + 58))
+            Fill(g, gap, Gray(0x46), Gray(0x5E));
+        using (var head = Polygon(tip.X - 10, tip.Y - 14, tip.X + 26, tip.Y - 30, tip.X + 34, tip.Y - 8, tip.X - 2, tip.Y + 10))
+            Fill(g, head, Gray(0x30), Gray(0x50));
+        foreach (var (r, top, bottom) in new[] { (52f, 0xD8, 0x7C), (34f, 0x5E, 0xA6), (16f, 0x30, 0x4C) })
+        {
+            using var pivot = Circle(px, py, r);
+            Fill(g, pivot, Gray(top), Gray(bottom), 60);
+        }
+        // The board's cable.
+        using var cable = Polygon(46, h - 196, 126, h - 196, px - 70, py + 28, px - 80, py + 50, 126, h - 150, 126, h - 60, 46, h - 60);
+        Fill(g, cable, Color.FromArgb(0xB4, 0x86, 0x3A), Color.FromArgb(0x7C, 0x58, 0x22));
+        for (int i = 0; i < 5; i++)
+            Box(g, Gold, 58, h - 142 + i * 16, 56, 8);
+    }
+
+    // ---- a motherboard ---------------------------------------------------------------------
+
+    private static void Motherboard(Graphics g, Size size, string family)
+    {
+        float w = size.Width, h = size.Height;
+        bool small = family == HardwareParts.MiniItx;
+        using (var board = Rounded(2, 2, w - 5, h - 5, 10))
+        {
+            Fill(g, board, Gray(0x3C), Gray(0x22), 60);
+            Outline(g, board, Gray(0x66), 3);
+            // Lines that run across it.
+            var before = g.Save();
+            g.SetClip(board);
+            using var trace = new Pen(Gray(0x56), 2.5f);
+            for (int i = 0; i < 9; i++)
+                g.DrawLines(trace, new PointF[] { new(w * 0.56f + i * 9, h * 0.30f), new(w * 0.56f + i * 9, h * 0.44f + i * 4), new(w * 0.30f + i * 9, h * 0.62f + i * 4), new(w * 0.30f + i * 9, h) });
+            g.Restore(before);
+        }
+
+        float sx = small ? 236 : 262, sy = small ? 172 : 176, socket = small ? 212 : 216; // the processor's place
+        // What the sockets at the back are under, and the coolers around the processor.
+        Block(g, 14, 20, small ? 118 : 138, small ? 398 : 420, 0x7E, 0x34, cut: 34);
+        Block(g, small ? 148 : 170, sy - 40, 62, socket + 84, 0xA0, 0x4A, cut: 12, ribs: 6);
+        Block(g, sx - 26, 26, socket + 58, 92, 0xA0, 0x4A, cut: 14, ribs: 0, across: 7);
+
+        // The socket: its frame, and the contacts in it.
+        using (var frame = Rounded(sx - 12, sy - 12, socket + 24, socket + 24, 10))
+        {
+            Fill(g, frame, Gray(0xDA), Gray(0x86), 55);
+            Outline(g, frame, Gray(0x5E), 3);
+        }
+        Box(g, Gray(0x2E), sx + 22, sy + 22, socket - 44, socket - 44);
+        for (int row = 0; row < 11; row++)
+            for (int column = 0; column < 11; column++)
+                if (row is < 4 or > 6 || column is < 4 or > 6)
+                    Box(g, Gold, sx + 31 + column * (socket - 62) / 11, sy + 31 + row * (socket - 62) / 11, 7.5f, 7.5f);
+        using (var lever = new Pen(Gray(0xE8), 7) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawLine(lever, sx + socket + 24, sy + 6, sx + socket + 24, sy + socket + 2);
+
+        // Memory slots, and where the power goes in.
+        int slots = small ? 2 : 4;
+        float mx = sx + socket + (small ? 52 : 50), tall = small ? 414 : 420;
+        for (int i = 0; i < slots; i++)
+            Slot(g, mx + i * (small ? 40 : 33), 34, small ? 26 : 22, tall, light: i % 2 == 0 ? 0xB4 : 0x74, isUpright: true);
+        Box(g, Gray(0x1A), w - 58, small ? 60 : 210, 42, 206);
+        for (int i = 0; i < 12; i++)
+            foreach (float x in new[] { w - 53, w - 34 })
+                Box(g, Gray(0x74), x, (small ? 66 : 216) + i * 16.4f, 13, 11);
+
+        // Slots for cards. Between them lie the SSDs, under covers.
+        float y = small ? 470 : 492;
+        if (!small)
+        {
+            Block(g, 176, y, 330, 56, 0x8E, 0x4C, cut: 10);
+            y += 78;
+        }
+        else
+        {
+            Block(g, 170, y, 344, 108, 0x9C, 0x4C, cut: 16);
+            y += 134;
+        }
+        Slot(g, small ? 100 : 118, y, small ? 430 : 414, 34, light: 0xD6, isUpright: false);
+        if (!small)
+        {
+            int more = family == HardwareParts.MicroAtx ? 1 : 3;
+            for (int i = 0; i < more; i++)
+            {
+                float at = y + 56 + i * 104;
+                if (more == 3)
+                    Block(g, 176, at - 6, 330, 50, 0x86, 0x46, cut: 10);
+                Slot(g, 118, at + (more == 3 ? 58 : 66), i == 1 ? 140 : 414, 27, light: 0x74, isUpright: false);
+            }
+        }
+
+        // What keeps the chipset cool, the drives' sockets, and the rows of pins along the lower edge.
+        float cx = w - (small ? 176 : 238), cy = small ? h - 220 : family == HardwareParts.MicroAtx ? h - 246 : h - 372, side = small ? 118 : 166;
+        Block(g, cx, cy, side, side, 0xAC, 0x4C, cut: 28);
+        using (var field = Polygon(cx + side * 0.2f, cy + side * 0.74f, cx + side * 0.74f, cy + side * 0.2f, cx + side * 0.84f, cy + side * 0.3f, cx + side * 0.3f, cy + side * 0.84f))
+            Fill(g, field, Gray(0xE0), Gray(0xA0));
+        for (int i = 0; i < (small ? 2 : 3); i++)
+        {
+            float at = cy + 4 + i * 58;
+            Box(g, Gray(0x18), w - 50, at, 44, 46);
+            Box(g, Gray(0x8A), w - 42, at + 8, 36, 8);
+            Box(g, Gray(0x8A), w - 42, at + 29, 36, 8);
+        }
+        for (int i = 0; i < (small ? 5 : 7); i++)
+        {
+            float x = 60 + i * (small ? 92 : 98);
+            Box(g, Gray(0x16), x, h - 38, 66, 24);
+            for (int pin = 0; pin < 5; pin++)
+            {
+                Box(g, Gold, x + 6 + pin * 12, h - 34, 6, 6);
+                Box(g, Gold, x + 6 + pin * 12, h - 24, 6, 6);
+            }
+        }
+        // Capacitors for the sound, and the battery.
+        for (int i = 0; i < (small ? 3 : 5); i++)
+        {
+            using var can = Circle(52, h - (small ? 96 : 104) - i * 38, 14);
+            Fill(g, can, Gray(0xE4), Gray(0x92), 60);
+            Outline(g, can, Gray(0x44), 2.5f);
+        }
+        if (!small)
+        {
+            using var battery = Circle(w - 190, 492 + 16, 38);
+            Fill(g, battery, Gray(0xF0), Gray(0xA2), 60);
+            Outline(g, battery, Gray(0x70), 3);
+        }
+        foreach (var (x, at) in new[] { (22f, h - 24), (w - 24, h - 24), (w - 24, 24f), (small ? 150f : 172f, 24f) }.Concat(family == HardwareParts.Atx ? [(22f, 470f), (w - 24, 470f)] : []))
+        {
+            using var hole = Circle(x, at, 12);
+            Fill(g, hole, Gray(0xDA), Gray(0xAA));
+            g.CompositingMode = CompositingMode.SourceCopy;
+            using (var gone = new SolidBrush(Color.Transparent))
+                g.FillEllipse(gone, x - 6, at - 6, 12, 12);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+    }
+
+    /// <summary>A piece of metal with slanted corners, and with grooves if it's there to cool.</summary>
+    private static void Block(Graphics g, float x, float y, float width, float height, int top, int bottom, float cut, int ribs = 0, int across = 0)
+    {
+        using (var block = Polygon(x + cut, y, x + width, y, x + width, y + height - cut, x + width - cut, y + height, x, y + height, x, y + cut))
+        {
+            Fill(g, block, Gray(top), Gray(bottom), 60);
+            Outline(g, block, Gray(Math.Min(0xFF, top + 0x22)), 2.5f);
+        }
+        for (int i = 1; i <= ribs; i++)
+            Box(g, Gray(0x20, 150), x + 7, y + height * i / (ribs + 1) - 3, width - 14, 7);
+        for (int i = 1; i <= across; i++)
+            Box(g, Gray(0x20, 150), x + width * i / (across + 1) - 3, y + 9, 7, height - 18);
+    }
+
+    /// <summary>A long slot with a groove in it, and a clip at its end.</summary>
+    private static void Slot(Graphics g, float x, float y, float width, float height, int light, bool isUpright)
+    {
+        using (var slot = Rounded(x, y, width, height, 4))
+        {
+            Fill(g, slot, Gray(light), Gray(light - 0x34), isUpright ? 0 : 90);
+            Outline(g, slot, Gray(Math.Min(0xFF, light + 0x20)), 2);
+        }
+        if (isUpright)
+        {
+            Box(g, Gray(0x14), x + width / 2 - 3.5f, y + 14, 7, height * 0.5f - 18);
+            Box(g, Gray(0x14), x + width / 2 - 3.5f, y + height * 0.5f + 4, 7, height * 0.5f - 18);
+            Box(g, Gray(0x9C), x + 3, y - 9, width - 6, 12);
+        }
+        else
+        {
+            Box(g, Gray(0x14), x + 12, y + height / 2 - 4, width * 0.16f, 8);
+            Box(g, Gray(0x14), x + 20 + width * 0.16f, y + height / 2 - 4, width * 0.84f - 34, 8);
+            Box(g, Gray(0x9C), x + width - 3, y + 3, 14, height - 6);
+        }
     }
 
     // ---- lettering -------------------------------------------------------------------------

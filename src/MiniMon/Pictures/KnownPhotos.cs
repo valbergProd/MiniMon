@@ -47,6 +47,8 @@ internal static class KnownPhotos
         new("Samsung DDR4 module", "Samsung DDR4-RAM 20210612 001.png", Leo, By4),
     ];
 
+    private static readonly KnownPhoto[] Boards = [new("ASUS ROG STRIX Z690-A GAMING WIFI", "2023 Płyta główna Asus ROG STRIX Z690-A GAMING WIFI.jpg", Halicki, BySa4)];
+
     /// <summary>By what they look like (<see cref="HardwarePart.Family"/>), the most typical first.</summary>
     private static readonly Dictionary<string, KnownPhoto[]> All = new()
     {
@@ -105,6 +107,8 @@ internal static class KnownPhotos
         ["2 fans"] = [new("ASUS Cerberus GeForce GTX 1070 Ti", "ASUS GTX 1070 Ti.jpg", "Tiia Monto", BySa4)],
         ["1 fan"] = [new("GeForce GTX 1080 Ti Founders Edition", "GeForce GTX 1080ti Front.jpg", "Kaptainvet", BySa4)],
         ["laptop"] = [new("Lenovo G500s", "Lenovo G500s laptop-2903.jpg", Spekking, BySa4)],
+        [DriveModels.Stick] = [new("Samsung 990 PRO", "Samsung MZ-V9P4T0 (Samsung 990 PRO 4TB) 20250226 002.png", Leo, By4)],
+        [HardwareParts.Atx] = Boards, [HardwareParts.MicroAtx] = Boards, [HardwareParts.MiniItx] = Boards,
     };
 
     public static IEnumerable<KnownPhoto> Everything => All.Values.SelectMany(p => p).Distinct();
@@ -119,7 +123,7 @@ internal static class KnownPhotos
         var (family, number) = part.Family == "LGA1851" ? ("LGA1700", int.MaxValue) : (part.Family, NumberOf(part.Name));
         if (!All.TryGetValue(family, out var photos))
             return [];
-        if (photos.Where(p => p.Title == part.Name).ToList() is { Count: > 0 } exact)
+        if (photos.Where(p => p.Title == part.Model).ToList() is { Count: > 0 } exact)
             return exact;
         string maker = part.Name.Split(' ')[0] + " ";
         var same = photos.Where(p => p.Title.StartsWith(maker, StringComparison.OrdinalIgnoreCase)).ToList();

@@ -83,12 +83,12 @@ internal static class ReadyMade
             Crisp(l, accent: "#FF8000");
             l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
         }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
-        new(WithPictures, "Pictures of your hardware, in the color of its temperature and up to its load.", 20, s => Columns(s, wideStatus: true, pictures: true), l =>
+        new(WithPictures, "Pictures of your hardware, in the color of its temperature and up to its load.", 20, Showcase, l =>
         {
             Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
             Crisp(l, accent: "#39414D");
             foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
-                l.SetText(name, TextLook.Default with { Size = 105 }); // a whole name would be too wide in the heavy font
+                l.SetText(name, WholeName);
             // Only what goes by temperature and load is in their colors, as the pictures are.
             foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
                 l[other] = Look.ParseColor("#DDE3EA");
@@ -120,12 +120,15 @@ internal static class ReadyMade
         design?.Make(look);
         look.TakeNames(current);
         if (design is not null)
-            Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item)), noRamTemp);
+            Arrange(design.Name, look, isShown ?? (item => !Extras.Has(item) && !FrameSetup.IsOther(item)), noRamTemp);
         return FormattableString.Invariant($"Design=Minimal\nTransparency={design?.Transparency ?? 0}\nTextTransparency=0\n{look.Snapshot()}");
     }
 
     /// <summary>The one that shows what the pictures of the hardware can do.</summary>
     public const string WithPictures = "Showcase";
+
+    /// <summary>For what the hardware is called: a whole name would be too wide in the heavy font.</summary>
+    private static readonly TextLook WholeName = TextLook.Default with { Size = 105 };
 
     /// <summary>Whether one of them has pictures of the hardware.</summary>
     public static bool HasPictures(string? name) => Array.Exists(All, d => d.Name == name && d.Pictures);
@@ -152,8 +155,20 @@ internal static class ReadyMade
             foreach (var temperature in new[] { LookColor.GpuTemp, LookColor.RamTemp, LookColor.CpuTemp })
                 look.SetText(temperature, look.TextOf(temperature) with { Size = design.Hero });
             // Without a temperature it's the memory that's free: a longer text, so not as large.
-            bool large = !isShown(GridItem.RamTemp);
-            look.SetText(LookColor.RamFree, look.TextOf(LookColor.RamFree) with { Size = large ? 100 + (design.Hero - 100) / 3 : 100 });
+            void Free(LookColor what, bool large) => look.SetText(what, look.TextOf(what) with { Size = large ? 100 + (design.Hero - 100) / 3 : 100 });
+            Free(LookColor.RamFree, !isShown(GridItem.RamTemp));
+            // The drives and the motherboard look like the rest, also those the PC didn't have when this one was chosen.
+            for (int i = 0; i < Drives.Most && design.Pictures; i++)
+            {
+                if (!isShown(Drives.At(GridItem.Drive1Name, i)))
+                    continue; // there's no such drive
+                look.SetText(Drives.At(LookColor.Drive1Label, i), WholeName);
+                look.SetText(Drives.At(LookColor.Drive1Load, i), TextLook.Default with { Italic = false });
+                look.SetText(Drives.At(LookColor.Drive1Temp, i), TextLook.Default with { Size = design.Hero });
+                Free(Drives.At(LookColor.Drive1Free, i), !isShown(Drives.At(GridItem.Drive1Temp, i)));
+            }
+            if (design.Pictures && isShown(GridItem.BoardName))
+                look.SetText(LookColor.BoardLabel, WholeName);
         }
         return look.Grid.Key + look.FontsKey != before;
     }
@@ -206,7 +221,7 @@ internal static class ReadyMade
     }
 
     /// <summary>A component and its values.</summary>
-    private sealed record Part(GridItem Picture, GridItem Name, GridItem Temp, GridItem Top, GridItem? Load, GridItem? Memory, GridItem? Free)
+    private sealed record Part(GridItem Picture, GridItem Name, GridItem? Temp, GridItem? Top, GridItem? Load, GridItem? Memory, GridItem? Free)
     {
         public IEnumerable<GridItem> Values => new[] { Temp, Top, Load, Memory, Free }.OfType<GridItem>();
     }
@@ -215,6 +230,11 @@ internal static class ReadyMade
         Gpu = new(GridItem.GpuPicture, GridItem.GpuName, GridItem.GpuTemp, GridItem.GpuTop, GridItem.GpuLoad, GridItem.GpuMemory, GridItem.GpuFree),
         Ram = new(GridItem.RamPicture, GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, null, GridItem.RamMemory, GridItem.RamFree),
         Cpu = new(GridItem.CpuPicture, GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad, null, null);
+
+    /// <summary>What only the one with pictures has: the drives, and the motherboard, which has no values.</summary>
+    private static readonly Part[] Others = Enumerable.Range(0, Drives.Most)
+        .Select(i => new Part(Drives.At(GridItem.Drive1Picture, i), Drives.At(GridItem.Drive1Name, i), Drives.At(GridItem.Drive1Temp, i), null, Drives.At(GridItem.Drive1Load, i), null, Drives.At(GridItem.Drive1Free, i)))
+        .Append(new Part(GridItem.BoardPicture, GridItem.BoardName, null, null, null, null, null)).ToArray();
 
     private const int RoomForMessage = 14; // letters, in a box among the values
 
@@ -248,8 +268,7 @@ internal static class ReadyMade
     /// <param name="oneEach">Each value on a line of its own.</param>
     /// <param name="namesLast">The names are below the large values.</param>
     /// <param name="gauges">The loads are never the large value: their graphs are above them.</param>
-    /// <param name="pictures">Above it all, there's a picture of each.</param>
-    private static string Columns(Shown shown, bool wideStatus = false, bool oneEach = false, bool namesLast = false, bool gauges = false, bool pictures = false)
+    private static string Columns(Shown shown, bool wideStatus = false, bool oneEach = false, bool namesLast = false, bool gauges = false)
     {
         var parts = Parts(shown);
         if (parts.Count == 0)
@@ -272,11 +291,6 @@ internal static class ReadyMade
             Row(p => new[] { p.Load, p.Free });
             Row(p => new[] { p.Memory });
         }
-        if (pictures) // each column without gaps
-        {
-            var below = parts.Select((_, i) => rows.Select(r => r[i]).Where(b => b.Length > 0).ToList()).ToList();
-            rows = Enumerable.Range(0, below.Max(b => b.Count)).Select(r => below.Select(b => r < b.Count ? b[r] : "").ToArray()).ToList();
-        }
         rows.RemoveAll(r => r.All(b => b.Length == 0));
         // The gap in the middle, if there is one and the messages aren't too long for it.
         bool fits = !wideStatus && parts.Count == 3 && shown.Has(GridItem.Status) && !shown.Has(GridItem.Fps) && shown.LongestMessage <= RoomForMessage;
@@ -285,9 +299,36 @@ internal static class ReadyMade
             rows[gap][1] = nameof(GridItem.Status);
         string names = string.Join('|', parts.Select(p => p.Name)), first = string.Join('|', heroes);
         return Rows((namesLast ? new[] { first, names } : new[] { names, first })
-            .Prepend(pictures ? string.Join('|', parts.Select(p => p.Picture)) : "")
             .Concat(rows.Select(r => string.Join('|', r)))
             .Append($"{parts.Count}:{(gap >= 0 ? "" : shown.Box(GridItem.Status, GridItem.Fps))}"));
+    }
+
+    /// <summary>
+    /// A column for each part: its picture, its name, its first value large, and the others below that. Up to four are side by side;
+    /// if there are more, they're in two groups, one below the other. The status message has a row of its own.
+    /// </summary>
+    private static string Showcase(Shown shown)
+    {
+        var parts = Parts(shown).Concat(Others.Where(p => shown.Has(p.Name) || shown.Has(p.Picture) || p.Values.Any(shown.Has))).ToList();
+        if (parts.Count == 0)
+            return Rows(new[] { shown.Box(GridItem.Status, GridItem.Fps) });
+        int most = parts.Count <= 4 ? parts.Count : (parts.Count + 1) / 2; // in the first group
+        int columns = parts.Count % most == 0 ? most : 2 * most; // so one fewer can stand below them, in the middle
+        var rows = new List<string>();
+        foreach (var group in parts.Chunk(most))
+        {
+            int[] spans = group.Length == most ? Enumerable.Repeat(columns / most, most).ToArray() : most == 3 ? new[] { 3, 3 } : new[] { 3, 2, 3 };
+            var boxes = group.Select(p =>
+            {
+                // The first value: the temperature, or the one that says the most. Then the rest, without gaps.
+                var hero = new[] { p.Temp, p.Top is null ? p.Free : p.Load, p.Free, p.Memory, p.Load }.FirstOrDefault(i => i is GridItem item && shown.Has(item));
+                string Box(params GridItem?[] items) => string.Join(',', items.OfType<GridItem>().Where(i => shown.Has(i) && i != hero));
+                return new[] { Box(p.Top), Box(p.Load, p.Free), Box(p.Memory) }.Where(b => b.Length > 0).Prepend(hero?.ToString() ?? "").Prepend(p.Name.ToString()).Prepend(p.Picture.ToString()).ToArray();
+            }).ToList();
+            for (int r = 0; r < boxes.Max(b => b.Length); r++)
+                rows.Add(string.Join('|', boxes.Select((b, i) => $"{spans[i]}:{(r < b.Length ? b[r] : "")}")));
+        }
+        return Rows(rows.Append($"{columns}:{shown.Box(GridItem.Status, GridItem.Fps)}"));
     }
 
     /// <summary>A row for each component, with the same values below each other. RAM has no load, so without a temperature its values come right after its name.</summary>
@@ -318,7 +359,7 @@ internal static class ReadyMade
                 rest.Remove(item);
             }
             var boxes = new List<string> { p.Name.ToString() };
-            if (fill || !shown.Has(p.Temp))
+            if (fill || !shown.Has(p.Temp!.Value))
             {
                 // Each value reaches to the next one, and the first one from the name.
                 var at = Enumerable.Range(0, cells.Count).Where(c => cells[c].Length > 0).ToList();

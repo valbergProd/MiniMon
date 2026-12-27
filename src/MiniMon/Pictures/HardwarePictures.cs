@@ -55,11 +55,12 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
 
     // ---- What there is -----------------------------------------------------------------------
 
-    /// <summary>This PC's graphics card, memory and processor. The card's model may have been looked up meanwhile.</summary>
+    /// <summary>What this PC has of <see cref="PicturePart"/>, in that order. The card's model may have been looked up meanwhile.</summary>
     public IReadOnlyList<HardwarePart> Parts => _named ??= (_parts ??= HardwareParts.Read(_settings.GpuName))
         .Select(p => p.Chip.Length > 0 && FoundOf(p)?.Model is { Length: > 0 } model ? HardwareParts.Known(p, model) : p).ToList();
 
-    public HardwarePart this[PicturePart part] => Parts.First(p => p.Part == part);
+    /// <summary>Null if this PC doesn't have it.</summary>
+    public HardwarePart? this[PicturePart part] => Parts.FirstOrDefault(p => p.Part == part);
 
     /// <summary>The sensors have found another graphics card than the one from last time.</summary>
     public void CardChanged()
@@ -80,7 +81,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         FoundOf(part)?.Pictures.Where(p => _settings.PicturesOn || p.From == PictureFinder.Own).ToList() ?? [];
 
     /// <summary>Whether a picture only looks like the product, as far as MiniMon can tell: it's a photo of another, or the shop's title doesn't have all of its name.</summary>
-    public bool IsAlike(HardwarePart part, FoundPicture picture) => picture.From != PictureFinder.Own && (picture.Credit.Length > 0 ? picture.Title != part.Name :
+    public bool IsAlike(HardwarePart part, FoundPicture picture) => picture.From != PictureFinder.Own && (picture.Credit.Length > 0 ? picture.Title != part.Model :
         ChoiceOf(part).Words.Length == 0 && !(part.IsExact && PictureSearch.IsSame(picture.Title, part, isFirst: FoundOf(part)?.Words == part.Words.FirstOrDefault())));
 
     public PictureChoice ChoiceOf(HardwarePart part) => _settings.PictureChoices.GetValueOrDefault(part.Key, new PictureChoice("", ""));
@@ -88,10 +89,10 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     /// <summary>What is searched for: the user's words, or those that MiniMon thinks fit.</summary>
     public string WordsOf(HardwarePart part) => ChoiceOf(part).Words is { Length: > 0 } own ? own : part.Words.FirstOrDefault("");
 
-    /// <summary>The picture of a part: the chosen one, or the best that was found, or a drawing.</summary>
+    /// <summary>The picture of a part: the chosen one, or the best that was found, or a drawing. For one that isn't there it's empty, and takes no room.</summary>
     public ShownPicture ShownOf(PicturePart part)
     {
-        _shown ??= Enum.GetValues<PicturePart>().Select(p => Pick(this[p])).ToArray();
+        _shown ??= Enum.GetValues<PicturePart>().Select(p => this[p] is { } there ? Pick(there) : new ShownPicture("", 0, 0)).ToArray();
         return _shown[(int)part];
     }
 
@@ -109,7 +110,11 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
 
     /// <summary>For a readout.</summary>
     /// <param name="size">In percent.</param>
-    public PictureSet Shown(int size) => new(ShownOf(PicturePart.Gpu), ShownOf(PicturePart.Ram), ShownOf(PicturePart.Cpu), size);
+    public PictureSet Shown(int size) => new(ShownOf(PicturePart.Gpu), ShownOf(PicturePart.Ram), ShownOf(PicturePart.Cpu), size)
+    {
+        Drives = PerDrive<ShownPicture>.Of(i => ShownOf(PicturePart.Drive1 + i)),
+        Board = ShownOf(PicturePart.Board),
+    };
 
     private void Forget() => (_shown, _found, _named) = (null, null, null);
 
@@ -295,7 +300,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         public void Dispose() => Picture.Dispose();
     }
 
-    private const int MostReady = 9; // three in the window, and in modules
+    private const int MostReady = 20; // one for each part in the window, and in the window where they're chosen, and those in modules
 
     private readonly List<Ready> _ready = [];
     private readonly Dictionary<string, WeakReference<Pixels>> _sources = [];
@@ -313,7 +318,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     }
 
     /// <summary>Draws a part's picture. The colored ones are kept, so this is only work when a value has changed.</summary>
-    public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, int? temperature, int? load, int warmFrom, int hotAbove, Palette palette)
+    public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, Level now, int warmFrom, int hotAbove, Palette palette)
     {
         if (area.Width < 1 || area.Height < 1)
             return;
@@ -333,10 +338,12 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         }
         ready.Used = Environment.TickCount64;
 
-        int? by = look.Color switch { PictureColor.None => null, PictureColor.Load => load ?? temperature, _ => temperature ?? load };
+        int? by = look.Color switch { PictureColor.None => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
+        if (now.IsDrive && (look.Color == PictureColor.Load ? now.Load is not null : now.Temp is null))
+            (warmFrom, hotAbove) = (hotAbove, View.FullFrom(hotAbove)); // it's by how full it is
         Color? color = by is int value ? Tint.ColorOf(value, warmFrom, hotAbove, palette) : null;
         const int steps = 4; // to a row of pixels
-        int level = look.Fill && load is int full ? (int)Math.Round(Math.Clamp(full, 0, 100) / 100.0 * area.Height * steps) : area.Height * steps;
+        int level = look.Fill && now.Load is int full ? (int)Math.Round(Math.Clamp(full, 0, 100) / 100.0 * area.Height * steps) : area.Height * steps;
         var wanted = (color?.ToArgb(), look.Strength, level);
         if (ready.Drawn != wanted)
         {

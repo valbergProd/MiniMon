@@ -87,10 +87,10 @@ internal readonly record struct GraphLayout(GraphPlace Place, Reading Readings, 
 }
 
 /// <summary>The value the mouse is at, in some graphs.</summary>
-/// <param name="Values">Whose, a bit each.</param>
-internal readonly record struct GraphMark(long Values, long Time)
+/// <param name="Values">Whose.</param>
+internal readonly record struct GraphMark(Reading Values, long Time)
 {
-    public long? TimeOf(LookColor value) => (Values >> (int)value & 1) != 0 ? Time : null;
+    public long? TimeOf(LookColor value) => (Values & GraphLook.ReadingOf(value)) != 0 ? Time : null;
 }
 
 /// <summary>
