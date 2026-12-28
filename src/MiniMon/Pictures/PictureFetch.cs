@@ -45,9 +45,9 @@ internal sealed class PictureFetch : IDisposable
         {
             return GetAsync(address, accept, most).GetAwaiter().GetResult();
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or SocketException or UriFormatException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or SocketException or UriFormatException or InvalidOperationException or InvalidDataException)
         {
-            throw new Failed(e is OperationCanceledException ? "no answer in time" : e.InnerException is Failed inner ? inner.Message : "no connection");
+            throw new Failed(e is OperationCanceledException ? "no answer in time" : e is InvalidDataException ? "an answer that can't be read" : e.InnerException is Failed inner ? inner.Message : "no connection");
         }
     }
 

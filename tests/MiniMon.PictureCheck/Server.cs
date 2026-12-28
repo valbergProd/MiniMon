@@ -82,6 +82,8 @@ internal sealed class Server : IDisposable
                 {
                     var (code, body) = Reply(Uri.UnescapeDataString(context.Request.Url!.Query.TrimStart('?')));
                     context.Response.StatusCode = code;
+                    if (context.Request.RawUrl!.Contains("badly"))
+                        context.Response.AddHeader("Content-Encoding", "gzip"); // which it isn't
                     if (code == 302)
                         context.Response.RedirectLocation = Encoding.ASCII.GetString(body);
                     else
@@ -138,6 +140,7 @@ internal sealed class Server : IDisposable
             case "used up": return (429, """{"code": "EXCEED_LIMIT"}"""u8.ToArray());
             case "out of order": return (500, "Sorry"u8.ToArray());
             case "nonsense": return (200, "<html>"u8.ToArray());
+            case "badly packed": return (200, "This isn't packed at all."u8.ToArray());
             case "nothing of the kind": return (404, []);
             case "a slow answer": return Slowly();
             case "ASUS GeForce RTX 4090 with a slow one": return (200, Answer([("ASUS GeForce RTX 4090", [shop + "white.jpg"]), ("ASUS GeForce RTX 4090 OC", [shop + "slow.jpg"])], 0, 2));

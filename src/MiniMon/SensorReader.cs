@@ -21,6 +21,9 @@ internal readonly record struct Readings(
     /// <summary>What the motherboard's own sensors say, if the live one is shown; null if they aren't open (yet), or can't be.</summary>
     public BoardReading? Board { get; init; }
 
+    /// <summary>They can't be: without a driver or an administrator's rights, or because MiniMon doesn't know their chip.</summary>
+    public bool LacksBoard { get; init; }
+
     private static float? Percent(double? used, double? total) =>
         used is double u && total is double t && t > 0 ? (float)(u * 100.0 / t) : null;
 }
@@ -93,9 +96,6 @@ internal sealed class SensorReader : IDisposable
         get => _wantsBoard;
         set => _wantsBoard = value;
     }
-
-    /// <summary>What there is to know about them is known: they've been opened, or can't be.</summary>
-    public bool KnowsBoard => _boardTried;
 
     /// <summary>The graphics card's name, once it's known.</summary>
     public string? GpuName => _gpuName;
@@ -260,6 +260,7 @@ internal sealed class SensorReader : IDisposable
             Extra = ReadExtras(),
             Drives = _drives.Read(_wantedDrives),
             Board = ReadBoard(),
+            LacksBoard = _boardTried && _board is null,
         };
     }
 

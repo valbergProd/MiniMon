@@ -361,9 +361,9 @@ internal sealed class PictureFinder : IDisposable
             _helper = null;
             return null;
         }
-        catch (Exception e) when (e is InvalidDataException or ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException)
+        catch (Exception)
         {
-            return null; // damaged, or not a picture
+            return null; // damaged, or not a picture: whatever is wrong with one, the others are still looked at
         }
     }
 }

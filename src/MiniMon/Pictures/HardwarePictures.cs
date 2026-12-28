@@ -39,6 +39,7 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
         _tidy.Tick += (_, _) =>
         {
             _tidy.Stop();
+            ForgetSizes();
             GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         };
     }
@@ -255,9 +256,14 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
 
     public void More(HardwarePart part) => Start(part.Key, PictureFinder.More(_store, _search ??= new Leash(), Asked(part)));
 
-    /// <summary>One of the user's own files.</summary>
+    /// <summary>One of the user's own files. It doesn't wait for a search, which can take minutes: that goes on afterwards, with what it hasn't got to.</summary>
     public void Open(HardwarePart part, string file)
     {
+        if (IsSearching && !_isWork)
+        {
+            StopSearch();
+            _findAfter = true;
+        }
         _own = (part.Key, Found.GetValueOrDefault(part.Key)?.Pictures.Select(p => p.Id).ToHashSet() ?? []);
         Start(part.Key, PictureFinder.Open(_store, _work ??= new Leash(), part, file), isWork: true);
     }
@@ -298,7 +304,7 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
     {
         (_started, _startedAt, _seen, _isWork) = (Environment.TickCount64, DateTime.UtcNow, false, isWork);
         Doing = started ? (key, "Starting") : ("", "");
-        Problem = started ? "" : "MiniMon couldn't start its search.";
+        Problem = started ? "" : OrdinaryRights.CantLower ? "First turn off “Run as administrator” for MiniMon.exe: it's under Compatibility in the file's properties. MiniMon only searches without those rights." : "MiniMon couldn't start its search.";
         _follow.Enabled = started;
         if (!started && !isWork)
             TryAgain();
@@ -335,10 +341,7 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
         {
             _own = null;
             if (Found.GetValueOrDefault(key)?.Pictures.FirstOrDefault(p => p.From == PictureFinder.Own && !before.Contains(p.Id)) is { } own && Parts.FirstOrDefault(p => p.Key == key) is { } part)
-            {
                 Choose(part, own.Id);
-                return;
-            }
         }
         if (over && _findAfter)
             FindNew();

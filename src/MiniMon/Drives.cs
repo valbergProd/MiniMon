@@ -232,10 +232,18 @@ internal sealed class DriveSensors
     public PerDrive<DriveReading> Read(int wanted)
     {
         if (wanted == 0)
+        {
+            Array.Clear(_next);
             return default;
+        }
         long now = Environment.TickCount64;
         for (int i = 0; i < Drives.Most; i++)
-            _last[i] = (wanted >> i & 1) != 0 && i < Drives.All.Count ? Read(i, Drives.All[i], now) : default;
+        {
+            bool isWanted = (wanted >> i & 1) != 0 && i < Drives.All.Count;
+            if (!isWanted)
+                _next[i] = 0; // shown again, it has all its values at once
+            _last[i] = isWanted ? Read(i, Drives.All[i], now) : default;
+        }
         return PerDrive<DriveReading>.Of(i => _last[i]);
     }
 
@@ -243,7 +251,10 @@ internal sealed class DriveSensors
     {
         using var handle = Drives.Open(drive.Number);
         if (handle.IsInvalid)
+        {
+            _next[i] = 0;
             return default;
+        }
         var before = _times[i];
         _times[i] = Drives.TimesOf(handle);
         float? load = before is var (idle, total) && _times[i] is var (idleNow, totalNow) && totalNow > total ? (float)Math.Clamp(100 - (idleNow - idle) * 100.0 / (totalNow - total), 0, 100) : null;

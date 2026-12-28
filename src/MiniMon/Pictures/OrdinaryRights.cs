@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32;
 
 namespace MiniMon;
 
@@ -18,10 +19,46 @@ internal static class OrdinaryRights
     {
         get
         {
-            const int elevationType = 18, limited = 3; // TokenElevationType, TokenElevationTypeLimited
-            using var identity = WindowsIdentity.GetCurrent();
-            return GetTokenInformation(identity.Token, elevationType, out int type, sizeof(int), out _) && type == limited;
+            const int limited = 3; // TokenElevationTypeLimited
+            return Elevation() == limited;
         }
+    }
+
+    /// <summary>Whether MiniMon can't start itself with ordinary rights: the user has them, but wants Windows to always run it as an administrator. Then Explorer
+    /// would do that too, and Windows would ask for permission each time.</summary>
+    public static bool CantLower
+    {
+        get
+        {
+            const int full = 2; // TokenElevationTypeFull
+            return IsElevated && Elevation() == full && AlwaysRises(Environment.ProcessPath!);
+        }
+    }
+
+    /// <summary>Whether "Run this program as an administrator" is ticked in a program's properties.</summary>
+    internal static bool AlwaysRises(string program)
+    {
+        foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        {
+            try
+            {
+                using var key = root.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers");
+                if (key?.GetValue(program) is string how && how.Contains("RUNASADMIN", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // Then it isn't known.
+            }
+        }
+        return false;
+    }
+
+    private static int Elevation()
+    {
+        const int elevationType = 18; // TokenElevationType
+        using var identity = WindowsIdentity.GetCurrent();
+        return GetTokenInformation(identity.Token, elevationType, out int type, sizeof(int), out _) ? type : 0;
     }
 
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -47,13 +84,33 @@ internal static class OrdinaryRights
                 using var process = Process.Start(new ProcessStartInfo(program, line) { UseShellExecute = false, WorkingDirectory = folder });
                 return process is not null;
             }
-            ByExplorer(program, line, folder);
-            return true;
+            return !CantLower && InTime(() => ByExplorer(program, line, folder));
         }
-        catch (Exception e) when (e is Win32Exception or COMException or TargetInvocationException or InvalidCastException or NullReferenceException or IOException or MissingMemberException)
+        catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException)
         {
             return false; // no Explorer, say
         }
+    }
+
+    /// <summary>Does something that waits for Explorer. If that has got stuck, MiniMon goes on without it.</summary>
+    /// <returns>False if it went wrong. Whether it does later isn't known: then it's as if it had been started and never came.</returns>
+    internal static bool InTime(Action ask, int patience = 3000)
+    {
+        bool worked = true;
+        var asking = new Thread(() =>
+        {
+            try
+            {
+                ask();
+            }
+            catch (Exception)
+            {
+                worked = false; // no Explorer, say
+            }
+        }) { IsBackground = true, Name = "Explorer" };
+        asking.SetApartmentState(ApartmentState.STA);
+        asking.Start();
+        return !asking.Join(patience) || worked;
     }
 
     /// <summary>Asks the desktop, which is Explorer's, to start it.</summary>

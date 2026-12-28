@@ -52,7 +52,7 @@ internal static partial class Checks
             foreach (var (name, check) in new (string, Action)[]
             {
                 ("what's in a PC", Parts), ("this PC", ThisPc), ("a card's model", Models), ("free photos", FreePhotos), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("models", ModelsTurn), ("spinning", Spins), ("around a picture", Surrounds), ("the live board's places", Places), ("what's kept of it", Kept), ("what moves on it", Moving), ("the live board", LiveBoard), ("cutting out", () => CutOuts(look)),
-                ("the folder", () => Folder(work)), ("a search", () => Search(work, server)), ("in MiniMon", () => InMiniMon(work, server)), ("letting go", () => LettingGo(work)), ("closed off", () => ClosedOff(work, server, administrator)),
+                ("ordinary rights", Rights), ("the folder", () => Folder(work)), ("a search", () => Search(work, server)), ("in MiniMon", () => InMiniMon(work, server)), ("letting go", () => LettingGo(work)), ("closed off", () => ClosedOff(work, server, administrator)),
             })
             {
                 var clock = Stopwatch.StartNew();
@@ -680,6 +680,17 @@ internal static partial class Checks
         }
     }
 
+    // ---- Starting with ordinary rights -------------------------------------------------------
+
+    private static void Rights()
+    {
+        Check("something that works", OrdinaryRights.InTime(() => { }));
+        Check("something that goes wrong", !OrdinaryRights.InTime(() => throw new InvalidOperationException()));
+        var clock = Stopwatch.StartNew();
+        Check("something that hangs isn't waited for", OrdinaryRights.InTime(() => Thread.Sleep(3000), 100) && clock.ElapsedMilliseconds < 2000, clock.ElapsedMilliseconds);
+        Check("a program that isn't always run as an administrator", !OrdinaryRights.AlwaysRises(@"C:\no such folder\MiniMon.exe"));
+    }
+
     // ---- A search, from start to end ---------------------------------------------------------
 
     private static void Search(string work, Server server)
@@ -718,9 +729,9 @@ internal static partial class Checks
             { Problem: "", Pictures: [{ From: "wikimedia.org", Title: "Gigabyte GeForce RTX 4070 Aero OC", Credit: "Jacek Halicki, CC BY-SA 4.0, Wikimedia Commons" }, { From: PictureFinder.Own }], Words: "nothing of the kind" }, store.Read()["card"]);
         Check("nothing at all", Find("nothing of the kind", family: "1 fan") is { Problem.Length: > 0, Pictures: [{ From: PictureFinder.Own }], Words: "nothing of the kind" }, store.Read()["card"]);
         Check("the wider words, when the first find nothing", Find("nothing of the kind|ASUS GeForce RTX 4090") is { Problem: "", Pictures.Count: 3, Words: "ASUS GeForce RTX 4090" });
-        foreach (string trouble in new[] { "used up", "out of order", "nonsense" })
+        foreach (string trouble in new[] { "used up", "out of order", "badly packed", "nonsense" })
             Check($"“{trouble}”: what was there before stays", Find(trouble) is { Problem.Length: > 0, Pictures.Count: 3 }, store.Read()["card"]);
-        foreach (string trouble in new[] { "used up", "out of order", "nonsense" })
+        foreach (string trouble in new[] { "used up", "out of order", "badly packed", "nonsense" })
             Check($"“{trouble}”: there's a problem, a free photo meanwhile, and the next start tries it again", Find(trouble, key: trouble) is { Problem.Length: > 0, Pictures: [{ From: "wikimedia.org" }] } f && f.Words == (trouble == "nonsense" ? trouble : ""), store.Read()[trouble]);
         Check("when it works again, what it finds takes the free photo's place", Find("ASUS GeForce RTX 4090", key: "used up") is { Problem: "", Pictures: [{ From: "newegg.com" }, { From: "newegg.com" }] }, store.Read()["used up"]);
         Check("the same photo twice: only if the second is much larger, and then that's the first", Find("ASUS GeForce RTX 4090 small and large", key: "sizes") is { Pictures: [{ Width: var first }, { Width: var second }] } && first > second * 1.3, string.Join(" | ", store.Read()["sizes"].Pictures));
@@ -904,6 +915,18 @@ internal static partial class Checks
         pictures.On = false;
         pictures.On = true;
         Check("then it's done", !pictures.IsSearching && !Within(1, () => server.Asked.Count > 0), server.Asked.FirstOrDefault());
+
+        // The user's own picture doesn't wait for a search: that begins again after it.
+        pictures.Search(card, "ASUS GeForce RTX 4090 with a slow one");
+        Check("it searches once more", Within(20, () => server.Asked.Any(a => a.EndsWith("slow.jpg"))));
+        Forget();
+        string another = Path.Combine(work, "another.png");
+        System.IO.File.WriteAllBytes(another, Shop("white"));
+        pictures.Open(card, another);
+        Check("the user's own picture is there although it was searching", Within(20, () => pictures.ChoicesOf(card).FirstOrDefault(c => c.Id == pictures.ChoiceOf(card).Id) is { Title: "another", From: PictureFinder.Own }), pictures.ChoiceOf(card));
+        Check("and the search goes on after that", Within(20, () => server.Asked.Contains("search ASUS GeForce RTX 4090 with a slow one")), server.Asked.FirstOrDefault());
+        Done("the search that was interrupted");
+        Check("the user's own is still the one that's shown", Of(PicturePart.Gpu) == pictures.ChoiceOf(card).Id && pictures.ChoicesOf(card).Any(c => c.Title == "ASUS GeForce RTX 4090"), string.Join(" | ", pictures.ChoicesOf(card).Select(c => c.Title)));
 
         pictures.Search(card, "");
         Check("without words, it's what MiniMon makes of the hardware", pictures.WordsOf(card) == card.Words[0] && !AppSettings.Load().PictureChoices.ContainsKey(card.Key));

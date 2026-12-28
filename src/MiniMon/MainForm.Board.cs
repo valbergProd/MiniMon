@@ -9,7 +9,7 @@ internal sealed partial class MainForm
 {
     private readonly BoardMap _board = new();
     private readonly System.Windows.Forms.Timer _boardTimer = new() { Interval = 30 }; // Windows' timer goes in steps of 15.6 ms: that's every other
-    private volatile bool _wantsBoard, _knowsBoard; // for the sensor thread, and from it
+    private volatile bool _wantsBoard; // for the sensor thread
     private string _boardKey = ""; // what it showed when it was drawn last
     private long _boardMovedAt;
     private int _boardSteps, _withoutFan;
@@ -120,11 +120,11 @@ internal sealed partial class MainForm
             return;
         var seen = _settings.BoardSeen;
         // A fan that's there may stand still for now. One that has never turned is a connector that nothing is plugged into.
-        var fans = r.Board is { } board ? board.Fans.Where(f => f.Rpm > 0 || seen.Fans.Contains(f.Name)).Select(f => f.Name) : _knowsBoard ? [] : seen.Fans.Where(f => f != CardFan);
+        var fans = r.Board is { } board ? board.Fans.Where(f => f.Rpm > 0 || seen.Fans.Contains(f.Name)).Select(f => f.Name) : r.LacksBoard ? [] : seen.Fans.Where(f => f != CardFan);
         _withoutFan = r.Extra.GpuFan is not null ? 0 : _withoutFan + 1; // it can fail now and then
         if (r.Extra.GpuFan is not null || seen.Fans.Contains(CardFan) && _withoutFan < 30)
             fans = fans.Append(CardFan);
-        var now = new BoardSeen(r.Board?.Chipset is not null || seen.Chipset && !(_knowsBoard && r.Board is null), r.Board?.Power is not null || seen.Power && !(_knowsBoard && r.Board is null), fans.ToArray());
+        var now = new BoardSeen(r.Board?.Chipset is not null || seen.Chipset && !r.LacksBoard, r.Board?.Power is not null || seen.Power && !r.LacksBoard, fans.ToArray());
         if (now == seen)
             return;
         _settings.BoardSeen = now;
@@ -216,7 +216,7 @@ internal sealed partial class MainForm
     }
 
     /// <summary>Whether the board's fans and its own temperatures aren't there for a reason that the user can do something about.</summary>
-    internal bool LacksSensors => IsLive && _knowsBoard && _latest.Board is null && SensorNeeds != Needs.Nothing;
+    internal bool LacksSensors => IsLive && _latest.LacksBoard && SensorNeeds != Needs.Nothing;
 
     /// <summary>What to say about what's at a point on it: which product it is, and what it does if it isn't one.</summary>
     private string? BoardHint(Point p)
@@ -328,11 +328,11 @@ internal sealed partial class MainForm
             _board.Motion.Draw(pixels, size, _board.Area.Location, touched);
     }
 
-    /// <summary>Whether another window hides all of an area in one of MiniMon's, or it's on another desktop. One that can be seen through doesn't count.</summary>
+    /// <summary>Whether another window hides all of an area in one of MiniMon's, or it's on another desktop, or Windows is locked. A window that can be seen through doesn't count.</summary>
     internal bool IsCovered(Form form, Rectangle area)
     {
         static bool IsCloaked(IntPtr window) => DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
-        if (IsCloaked(form.Handle))
+        if (IsCloaked(form.Handle) || IsWindowsLocked())
             return true;
         area = form.RectangleToScreen(area);
         var above = GetWindow(form.Handle, GW_HWNDPREV);
@@ -344,6 +344,22 @@ internal sealed partial class MainForm
         }
         return false;
     }
+
+    /// <summary>Whether Windows shows its lock screen, or asks for permission: other programs can't get at what's on the screen then.</summary>
+    private static bool IsWindowsLocked()
+    {
+        var shown = OpenInputDesktop(0, false, 1 /* DESKTOP_READOBJECTS */);
+        if (shown == IntPtr.Zero)
+            return Marshal.GetLastWin32Error() == 5; // ERROR_ACCESS_DENIED
+        CloseDesktop(shown);
+        return false;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+
+    [DllImport("user32.dll")]
+    private static extern bool CloseDesktop(IntPtr desktop);
 
     /// <summary>The look has changed: what's needed for a live motherboard is read, or no more.</summary>
     private void UpdateBoard()

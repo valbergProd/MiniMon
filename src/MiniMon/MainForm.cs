@@ -2502,7 +2502,6 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 #if HEAT_TEST
         r = HeatTest.Apply(r); // tests\MiniMon.HeatCheck only: temperatures from a file
 #endif
-        _knowsBoard = reader.KnowsBoard;
         var hot = overheat.Update(r);
         var highest = peaks.Record(r, _peakHours);
         Publish(View.From(r, highest) with { Status = _status.Update(r, overheated: hot.Count > 0), GpuName = reader.GpuName }, r, highest, hot, rows);

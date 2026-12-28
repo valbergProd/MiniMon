@@ -12,7 +12,7 @@ internal sealed partial class HardwarePictures
     public bool Stands { get; set; }
 
     private readonly Dictionary<string, Model3D> _models = [];
-    private readonly List<(PicturePart Part, Size Size, ModelCanvas Canvas)> _canvases = []; // those used last at the end
+    private readonly List<(PicturePart Part, Size Size, ModelCanvas Canvas, long Used)> _canvases = []; // those used last at the end
     private const int MostCanvases = 14; // one for each part, in the window or a module, and the one in Appearance; and those of another size while that changes
 
     /// <summary>For a readout: each part as its look says.</summary>
@@ -60,17 +60,36 @@ internal sealed partial class HardwarePictures
             return null;
         var model = ModelOf(now.Part, now.Look.Shape).Model;
         int at = _canvases.FindIndex(c => c.Part == now.Part && c.Size == now.Area.Size);
-        var its = at >= 0 ? _canvases[at] : (now.Part, now.Area.Size, new ModelCanvas());
+        var canvas = at >= 0 ? _canvases[at].Canvas : new ModelCanvas();
         if (at >= 0)
             _canvases.RemoveAt(at);
-        _canvases.Add(its);
+        else
+        {
+            _tidy.Stop();
+            _tidy.Start();
+        }
+        _canvases.Add((now.Part, now.Area.Size, canvas, Environment.TickCount64));
         if (_canvases.Count > MostCanvases)
         {
             _canvases[0].Canvas.Dispose();
             _canvases.RemoveAt(0);
         }
-        bool again = its.Item3.Draw(model, Spin.PoseOf(now.Part, now.Look, Stands), model.Wheels.Length > 0 ? Spin.WheelsOf(now.Part) : 0, now);
-        return (its.Item3, again);
+        bool again = canvas.Draw(model, Spin.PoseOf(now.Part, now.Look, Stands), model.Wheels.Length > 0 ? Spin.WheelsOf(now.Part) : 0, now);
+        return (canvas, again);
+    }
+
+    /// <summary>Those a window had while it was made larger or smaller: they take a lot of memory. Each part keeps the one used last.</summary>
+    private void ForgetSizes()
+    {
+        long now = Environment.TickCount64;
+        for (int i = _canvases.Count - 2; i >= 0; i--)
+        {
+            var its = _canvases[i];
+            if (now - its.Used < 3000 || _canvases.FindLastIndex(c => c.Part == its.Part) == i)
+                continue;
+            its.Canvas.Dispose();
+            _canvases.RemoveAt(i);
+        }
     }
 
     public void PaintModel(Graphics g, PictureNow now)
