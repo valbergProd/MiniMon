@@ -12,7 +12,7 @@ internal sealed partial class AppearanceForm
     // How one of them looks, or all.
     private readonly Button[] _pickFor = new Button[3];
     private int _pickingFor; // as those: the picture, its outline, its glow
-    private CheckBox _showImage = null!, _pictureFill = null!, _pictureReleased = null!;
+    private CheckBox _showImage = null!, _pictureFill = null!, _pictureReleased = null!, _spinByLoad = null!;
     private NumericUpDown _pictureSize = null!, _pictureStrength = null!, _pictureOutline = null!, _pictureGlow = null!, _glowStrength = null!;
     private ComboBox _pictureColor = null!, _pictureShape = null!;
     private Label _forAll = null!, _imageNote = null!, _modelNote = null!;
@@ -180,12 +180,14 @@ internal sealed partial class AppearanceForm
         _turn = Slider("Turn", 180, 0, "°", "To the left or right, about its own upright axis. You can also drag the model.", (p, v) => p with { Turn = v });
         _tilt = Slider("Tilt", 90, 0, "°", "Seen from above or below.", (p, v) => p with { Tilt = v });
         _roll = Slider("Roll", 180, 0, "°", "To its side.", (p, v) => p with { Roll = v });
-        _speed = Slider("Spin, rpm", PictureLook.MaxSpeed, null, "", "How fast it spins, in turns a minute; 0 for not at all, below 0 the other way around.\nWith Randomize it's how fast it is on the whole.", (p, v) => p with { Speed = v });
-        _randomize = Put(new Button { Text = "Randomize" }, x, y += S(6), S(96), S(27));
+        _speed = Slider("Spin, rpm", PictureLook.MaxSpeed, null, "", "How fast it spins, in turns a minute; 0 for not at all, below 0 the other way around.\nWith Randomize it's how fast it is on the whole. With Faster with load, it's the speed at 100%.", (p, v) => p.ByLoad ? p with { LoadSpeed = v } : p with { Speed = v });
+        _spinByLoad = Put(Check("Faster with load"), x, y += S(3), w, S(22));
+        _spinByLoad.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p with { ByLoad = _spinByLoad.Checked }));
+        _randomize = Put(new Button { Text = "Randomize" }, x, y += S(29), S(96), S(27));
         _randomize.Click += (_, _) => Change(() => ChangePicture(p => p with { Random = !p.Random }));
         _saveTip.SetToolTip(_randomize, "It spins in any direction and at any speed, and changes both at random times.\nClick again to stop that.");
         _straighten = Put(new Button { Text = "Reset" }, x + S(102), y, S(60), S(27));
-        _straighten.Click += (_, _) => Change(() => ChangePicture(p => p with { Turn = PictureLook.Default.Turn, Tilt = PictureLook.Default.Tilt, Roll = 0, Speed = PictureLook.Default.Speed, Random = false }));
+        _straighten.Click += (_, _) => Change(() => ChangePicture(p => p with { Turn = PictureLook.Default.Turn, Tilt = PictureLook.Default.Tilt, Roll = 0, Speed = PictureLook.Default.Speed, Random = false, ByLoad = false, LoadSpeed = PictureLook.Default.LoadSpeed }));
         _saveTip.SetToolTip(_straighten, "Back to how it was turned and spun to begin with");
         _sameModel = Put(new Button { Text = "Same as all pictures" }, x + S(168), y, S(132), S(27));
         _sameModel.Click += (_, _) => Change(BeSame);
@@ -245,14 +247,26 @@ internal sealed partial class AppearanceForm
 
         bool solid = look.Shape != PictureShape.Flat && !live;
         _pictureShape.SelectedIndex = (int)look.Shape;
-        (_turn.Value, _tilt.Value, _roll.Value, _speed.Value) = (look.Turn, look.Tilt, look.Roll, look.Speed);
-        foreach (var control in new Control[] { _turn, _tilt, _roll, _speed, _randomize, _straighten })
+        (_turn.Value, _tilt.Value, _roll.Value, _speed.Value) = (look.Turn, look.Tilt, look.Roll, look.TopSpeed);
+        _speed.Caption = look.ByLoad ? "Max rpm" : "Spin, rpm";
+        _spinByLoad.Checked = look.ByLoad;
+        _spinByLoad.Text = part switch
+        {
+            null => "Faster with load, each by its own",
+            PicturePart.Gpu => "Faster with GPU load",
+            PicturePart.Cpu => "Faster with CPU load",
+            PicturePart.Ram => "Faster the more memory is in use",
+            PicturePart.Board => "Faster with CPU or GPU load",
+            _ => "Faster with the drive's activity",
+        };
+        foreach (var control in new Control[] { _turn, _tilt, _roll, _speed, _spinByLoad, _randomize, _straighten })
             control.Enabled = solid;
         _randomize.BackColor = look.Random && solid ? Accent : Field;
         _randomize.Text = look.Random ? "Randomize: on" : "Randomize";
         _modelNote.Text = live ? "The live motherboard is always flat."
             : !solid ? "Choose 3D model, or The picture in 3D, to turn it and to let it spin."
             : !_host.Animated ? "Animation effects are off in Windows, so it stands still. Drag it to turn it."
+            : look.ByLoad ? look.Random ? "Random directions, slow when it's idle and fastest at 100%. Drag it to push it around." : "Slow when it's idle, and at the max at 100%. Drag it to turn it."
             : look.Random ? "Random directions and speeds, changing at random times. Drag it to push it around." : "Drag it to turn it. A window that's covered or minimized doesn't use anything for it.";
         _model.CanTurn = solid;
         ShowModel();

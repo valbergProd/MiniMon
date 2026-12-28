@@ -72,10 +72,19 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
     /// <summary>How fast it spins about that axis, in turns a minute; below 0 the other way around.</summary>
     public int Speed { get; init; } = 6;
 
+    /// <summary>It spins faster the more its part has to do: at <see cref="LoadSpeed"/> with a load of 100%, and at a tenth of that with none.</summary>
+    public bool ByLoad { get; init; }
+
+    /// <summary>As <see cref="Speed"/>, which it stands in for then.</summary>
+    public int LoadSpeed { get; init; } = 30;
+
+    /// <summary>The one of the two that counts.</summary>
+    public int TopSpeed => ByLoad ? LoadSpeed : Speed;
+
     /// <summary>It tumbles instead, in directions and at speeds that change by chance (see <see cref="ModelSpin"/>).</summary>
     public bool Random { get; init; }
 
-    public bool Moves => Shape != PictureShape.Flat && (Random || Speed != 0);
+    public bool Moves => Shape != PictureShape.Flat && (Random || TopSpeed != 0);
 
     /// <summary>What's kept free around it for its outline and glow, in pixels at the standard size. The last of a glow is hardly there: it may shine on what's next to it.</summary>
     public float Around => Outline + Glow * 0.7f;
@@ -85,7 +94,7 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
         static string Hex(Color? color) => color is Color c ? Look.ToHex(c) : "";
         string first = FormattableString.Invariant($"{Size}|{Color}|{Fill}|{Strength}|{Released}");
         return this == new PictureLook(Size, Color, Fill, Strength, Released) ? first
-            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}");
+            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}|{ByLoad}|{LoadSpeed}");
     }
 
     public static PictureLook Parse(string value)
@@ -110,6 +119,8 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
             Roll = Number(14, -180, 180, 0),
             Speed = Number(15, -MaxSpeed, MaxSpeed, Default.Speed),
             Random = parts.Length > 16 && parts[16] == "True",
+            ByLoad = parts.Length > 17 && parts[17] == "True",
+            LoadSpeed = Number(18, -MaxSpeed, MaxSpeed, Default.LoadSpeed),
         };
     }
 }

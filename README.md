@@ -110,6 +110,7 @@ Every picture can be a model instead, and have an outline and a glow, each part 
 
 - **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
 - **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
+- **Faster with load:** check it for a part, and its model spins faster the busier that part is: slowly when it's idle, and at the speed you set at 100%. Memory goes by how much is in use, a drive by its activity, and the motherboard by the processor or the graphics card, whichever is busier.
 - **Randomize:** it tumbles in random directions and at random speeds, and changes both at random times.
 - **A model or your photo:** **3D model** is one that MiniMon makes of your kind of part. **The picture in 3D** gives your photo the thickness of the real thing.
 - **Outline and glow:** either one or both, as wide and as bright as you want, in the color of the reading or one of your own.
@@ -495,7 +496,7 @@ MiniMon is meant to run while you play:
 - **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, in one color of your choice, or in their own: see **Hardware pictures** in **Appearance…**.
 - **Each in its own way:** GPU, RAM, CPU, each drive and the motherboard have **HW image** and **3D model** under them in **Appearance…**, and **Show HW image** turns each on or off. Size, coloring, outline, glow, and whether it goes along when it's released: for all of them, or for each on its own.
 - **Outline and glow:** around the shape of the picture. Each has its own width and color, the glow has a strength, and you can use both at once.
-- **3D models:** of your graphics card, memory, processor, drives and motherboard, or your photo as thick as the real thing. Turn them to any angle, let them spin at up to 60 turns a minute either way, or press **Randomize**: then they tumble in random directions and at random speeds, and change both at random times.
+- **3D models:** of your graphics card, memory, processor, drives and motherboard, or your photo as thick as the real thing. Turn them to any angle, let them spin at up to 60 turns a minute either way, faster with the load of the part if you like, or press **Randomize**: then they tumble in random directions and at random speeds, and change both at random times.
 - **Five darker alert sounds:** Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
 - **Your drives and your motherboard:** up to four drives with their name, temperature, activity, and used and free space, and the motherboard with its name. The **Hardware** design has the drives, and any look can have both: check them under **Hardware pictures**, or put them in boxes yourself.
 - **Hardware,** a new finished design: photos of your graphics card, memory, processor and drives, each with its name and readings. What there's no photo of, MiniMon draws itself.

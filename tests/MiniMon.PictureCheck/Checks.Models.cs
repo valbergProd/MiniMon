@@ -99,6 +99,28 @@ internal static partial class Checks
             return spin.WheelsOf(PicturePart.Gpu);
         }
 
+        // By the load: at a tenth of the speed with none, at all of it with all, and slowly from one to the other.
+        var byLoad = look with { ByLoad = true, LoadSpeed = 30 };
+        static double Rpm(PictureLook how, double from, double to, double after)
+        {
+            var spin = new ModelSpin(new Random(1));
+            void For(double seconds, double busy)
+            {
+                for (double t = 0; t < seconds - 1e-6; t += 0.01)
+                    spin.Step(PicturePart.Cpu, how, 0.01, busy);
+            }
+            For(6, from);
+            For(after, to);
+            var before = spin.PoseOf(PicturePart.Cpu, how);
+            spin.Step(PicturePart.Cpu, how, 0.1, to);
+            return Apart(before, spin.PoseOf(PicturePart.Cpu, how)) / 0.1 / 6;
+        }
+        double[] rpm = [Rpm(byLoad, 0, 0, 0), Rpm(byLoad, 0.5, 0.5, 0), Rpm(byLoad, 1, 1, 0), Rpm(byLoad, 7, 7, 0), Rpm(look, 0, 1, 1)];
+        Check("with the load it spins at 3, 16.5 and 30 a minute", new[] { 3, 16.5, 30, 30, 12 }.Zip(rpm).All(p => Math.Abs(p.First - p.Second) < 0.2), string.Join(", ", rpm.Select(r => $"{r:0.0}")));
+        Check("it gets faster and slower slowly", Rpm(byLoad, 0, 1, 0.2) is > 6 and < 15 && Rpm(byLoad, 1, 0, 0.2) is > 18 and < 27 && Rpm(byLoad, 0, 1, 5) > 29.8, $"{Rpm(byLoad, 0, 1, 0.2):0.0}, {Rpm(byLoad, 1, 0, 0.2):0.0}");
+        Check("turning that on or off doesn't make it jump", After(look, 1) is var turns && turns.PoseOf(PicturePart.Cpu, look) == turns.PoseOf(PicturePart.Cpu, byLoad));
+        Check("so does one that tumbles", Rpm(byLoad with { Random = true }, 1, 1, 0) is var fast && Rpm(byLoad with { Random = true }, 0, 0, 0) is var slow && fast > 8 * slow && slow > 0.5, $"{slow:0.0} and {fast:0.0}");
+
         // By chance: where it turns to, how fast, and for how long. It never jumps from one to the next.
         foreach (int speed in new[] { 2, 12, 60 })
         {

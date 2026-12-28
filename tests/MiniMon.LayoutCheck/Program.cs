@@ -965,13 +965,14 @@ for (int gray = 0; gray < 256; gray += 5)
     var complete = new PictureLook(80, PictureColor.Fixed, Fill: false, Strength: 55, Released: true)
     {
         Tint = Color.FromArgb(1, 2, 3), Outline = 3, OutlineColor = Color.FromArgb(200, 100, 50), Glow = 22, GlowStrength = 45, GlowColor = Color.FromArgb(9, 99, 199),
-        Shape = PictureShape.Solid, Turn = -170, Tilt = 88, Roll = 33, Speed = -44, Random = true,
+        Shape = PictureShape.Solid, Turn = -170, Tilt = 88, Roll = 33, Speed = -44, Random = true, ByLoad = true, LoadSpeed = 55,
     };
     Check("all of a picture's look is kept", PictureLook.Parse(complete.Save()) == complete);
-    foreach (var one in new[] { complete with { Tint = null, GlowColor = null }, PictureLook.Default with { Glow = 1 }, PictureLook.Default with { Shape = PictureShape.Model }, PictureLook.Default with { Speed = 0 }, PictureLook.Default with { OutlineColor = Color.FromArgb(0, 0, 0) } })
+    foreach (var one in new[] { complete with { Tint = null, GlowColor = null }, PictureLook.Default with { Glow = 1 }, PictureLook.Default with { Shape = PictureShape.Model }, PictureLook.Default with { Speed = 0 }, PictureLook.Default with { ByLoad = true }, PictureLook.Default with { LoadSpeed = -12 }, PictureLook.Default with { OutlineColor = Color.FromArgb(0, 0, 0) } })
         Check($"so is each thing in it: {one.Save()}", PictureLook.Parse(one.Save()) == one);
     Check("what's not used isn't written", PictureLook.Default.Save().Count(c => c == '|') == 4 && PictureLook.Parse("230|Load|False|35|True") == own.Pictures);
-    Check("nothing goes beyond its limits", PictureLook.Parse("100|None|True|70|False|x|99||99|900||Ball|999|-999|999|999|maybe") is { Outline: PictureLook.MaxOutline, Glow: PictureLook.MaxGlow, GlowStrength: 100, Shape: PictureShape.Flat, Turn: 180, Tilt: -90, Roll: 180, Speed: PictureLook.MaxSpeed, Random: false, Tint: null });
+    Check("nothing goes beyond its limits", PictureLook.Parse("100|None|True|70|False|x|99||99|900||Ball|999|-999|999|999|maybe|perhaps|-999") is { Outline: PictureLook.MaxOutline, Glow: PictureLook.MaxGlow, GlowStrength: 100, Shape: PictureShape.Flat, Turn: 180, Tilt: -90, Roll: 180, Speed: PictureLook.MaxSpeed, Random: false, ByLoad: false, LoadSpeed: -PictureLook.MaxSpeed, Tint: null });
+    Check("one from before the speed by load is as it was", PictureLook.Parse("80|Load|True|70|False||0||0|70||Model|-28|14|0|12|True") is { Speed: 12, Random: true, ByLoad: false, LoadSpeed: 30 });
     own.SetPicture(PicturePart.Gpu, complete);
     own.SetPicture(PicturePart.Drive2, own.Pictures with { Size = 60 });
     own.SetPicture(PicturePart.Cpu, own.Pictures);

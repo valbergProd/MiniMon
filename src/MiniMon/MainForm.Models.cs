@@ -53,6 +53,16 @@ internal sealed partial class MainForm
         _modelTimer.Enabled = moves;
     }
 
+    /// <summary>How much a part has to do, 0 to 1: the memory by how full it is, a drive by its activity, and the motherboard by what's busier on it, the processor or the graphics card.</summary>
+    private double BusyOf(PicturePart part) => (part switch
+    {
+        PicturePart.Gpu => _latest.GpuLoad,
+        PicturePart.Ram => _latest.RamLoad,
+        PicturePart.Cpu => _latest.CpuLoad,
+        PicturePart.Board => Math.Max(_latest.GpuLoad ?? 0, _latest.CpuLoad ?? 0),
+        _ => _latest.Drives[part - PicturePart.Drive1].Load,
+    } ?? 0) / 100.0;
+
     /// <summary>The next step of all of them.</summary>
     private void MoveModels()
     {
@@ -62,7 +72,7 @@ internal sealed partial class MainForm
         {
             var its = _settings.Look.PictureOf(part);
             if (its.Moves)
-                _pictures.Spin.Step(part, its, seconds, part == PicturePart.Gpu ? (_view.Levels.GpuLoad ?? 0) / 100.0 : 0);
+                _pictures.Spin.Step(part, its, seconds, BusyOf(part));
         }
         bool look = _modelSteps++ % 15 == 0; // twice a second
         foreach (var module in _modules.Values)
@@ -117,6 +127,7 @@ internal sealed partial class MainForm
         set
         {
             _previewed = value;
+            UpdateWantedDrives();
             UpdateModelMotion();
         }
     }

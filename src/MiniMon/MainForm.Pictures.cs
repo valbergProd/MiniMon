@@ -22,7 +22,7 @@ internal sealed partial class MainForm
     private void UpdateWantedDrives()
     {
         int before = _wantedDrives;
-        _wantedDrives = DrivesShown;
+        _wantedDrives = DrivesShown | (_previewed is >= PicturePart.Drive1 and < PicturePart.Board and PicturePart drive ? 1 << drive - PicturePart.Drive1 : 0); // its model may turn by its activity
         if ((_wantedDrives & ~before) != 0)
             _wake.Set(); // they haven't been read until now
     }
