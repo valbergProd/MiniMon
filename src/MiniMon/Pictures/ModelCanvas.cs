@@ -226,13 +226,13 @@ internal sealed class ModelCanvas : IDisposable
         var color = Tint.ColorOf(now.Level, look, now.WarmFrom, now.HotAbove, now.Palette);
         var around = Tint.AroundOf(now.Level, look, now.WarmFrom, now.HotAbove, now.Palette);
         int reach = (Surround.ReachOf(look, now.Scale) + 1) / 2 * 2; // even, see DistanceField
-        object wanted = (color, look.Strength, look.Fill ? now.Level.Load : null, reach, now.Scale, look.Outline, look.OutlineColor ?? around, look.Glow, look.GlowStrength, look.GlowColor ?? around, look.Moves);
+        object wanted = (color, look.Strength, look.FillModel ? now.Level.Load : null, reach, now.Scale, look.Outline, look.OutlineColor ?? around, look.Glow, look.GlowStrength, look.GlowColor ?? around, look.Moves);
         if (!another && wanted.Equals(_finished))
             return false;
         _finished = wanted;
 
         // Up to the load: of how high it is now.
-        double level = look.Fill && now.Level.Load is int full && _bottom > _top ? 1 - (_top + (_bottom - _top) * (1 - Math.Clamp(full, 0, 100) / 100.0)) / _height : 1;
+        double level = look.FillModel && now.Level.Load is int full && _bottom > _top ? 1 - (_top + (_bottom - _top) * (1 - Math.Clamp(full, 0, 100) / 100.0)) / _height : 1;
         Tint.Into(_tinted, new Pixels(_width, _height, _plain), model.Tones, color, look.Strength / 100.0, level);
         Reach = reach;
         var size = Size;

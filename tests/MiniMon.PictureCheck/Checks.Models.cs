@@ -65,6 +65,16 @@ internal static partial class Checks
         var pose = ModelSpin.Pose(-28, 14, 0);
         Check("it's drawn again only when something changes", canvas.Draw(card, pose, 0, Now(look, 150, 100)) && !canvas.Draw(card, pose, 0, Now(look, 150, 100)) && canvas.Draw(card, pose, 0, Now(look, 150, 100, temp: 90))
             && canvas.Draw(card, ModelSpin.Pose(-27, 14, 0), 0, Now(look, 150, 100, temp: 90)) && canvas.Draw(card, ModelSpin.Pose(-27, 14, 0), 0, Now(look with { GlowStrength = 100 }, 150, 100, temp: 90)));
+        int[] With(PictureLook its)
+        {
+            canvas.Draw(card, pose, 0, Now(its, 150, 100, temp: 40, load: 30));
+            return canvas.Pixels.ToArray();
+        }
+        var colored = With(look);
+        Check("all of it is in color, however little it has to do", !colored.SequenceEqual(With(look with { Color = PictureColor.None })) && colored.SequenceEqual(With(look with { Fill = !look.Fill })) && !colored.SequenceEqual(With(look with { FillModel = true })));
+        var levels = new Levels(60, 20, 45, 50, 71, 9);
+        Check("the motherboard goes by the hotter and the busier of what's on it, in 3D only", levels.Of(PicturePart.Board, true) == new Level(71, 20) && levels.Of(PicturePart.Board, false) == default && (levels with { CpuTemp = null }).Of(PicturePart.Board, true) == new Level(60, 20)
+            && default(Levels).Of(PicturePart.Board, true) == default && levels.Of(PicturePart.Ram, true) == levels[PicturePart.Ram]);
         Check("its fans turn", card.Wheels.Length == 3 && canvas.Draw(card, ModelSpin.Pose(0, 0, 0), 0, Now(model, 150, 100)) && canvas.Pixels.ToArray() is var before && canvas.Draw(card, ModelSpin.Pose(0, 0, 0), 0.3f, Now(model, 150, 100)) && !before.SequenceEqual(canvas.Pixels));
         canvas.Draw(card, pose, 0, Now(look, 150, 100));
         var (alone, wide) = (canvas.Pixels.ToArray(), canvas.Size);

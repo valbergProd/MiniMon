@@ -12,11 +12,11 @@ internal sealed partial class AppearanceForm
     // How one of them looks, or all.
     private readonly Button[] _pickFor = new Button[3];
     private int _pickingFor; // as those: the picture, its outline, its glow
-    private CheckBox _showImage = null!, _pictureFill = null!, _pictureReleased = null!, _spinByLoad = null!;
+    private CheckBox _showImage = null!, _pictureFill = null!, _pictureReleased = null!, _spinByLoad = null!, _modelFill = null!;
     private NumericUpDown _pictureSize = null!, _pictureStrength = null!, _pictureOutline = null!, _pictureGlow = null!, _glowStrength = null!;
-    private ComboBox _pictureColor = null!, _pictureShape = null!;
+    private ComboBox _pictureColor = null!, _pictureShape = null!, _modelColor = null!;
     private Label _forAll = null!, _imageNote = null!, _modelNote = null!;
-    private Button _sameImage = null!, _sameModel = null!, _randomize = null!, _straighten = null!;
+    private Button _sameImage = null!, _sameModel = null!, _randomize = null!, _straighten = null!, _pickModelColor = null!;
     private ModelView _model = null!;
     private PercentSlider _turn = null!, _tilt = null!, _roll = null!, _speed = null!;
 
@@ -124,15 +124,27 @@ internal sealed partial class AppearanceForm
         _pictureSize.Increment = 10;
         _pictureSize.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { Size = (int)_pictureSize.Value }));
         Caption("Coloring", y += S(29));
-        _pictureColor = Put(Combo(), x + S(100), y, w - S(100), S(24));
-        _pictureColor.Items.AddRange(new object[] { "Automatic: by temperature", "Automatic: by load", "None: as they are", "Static: one color" }); // as PictureColor
-        _pictureColor.SelectedIndexChanged += (_, _) => Change(() => ChangePicture(p => p with { Color = (PictureColor)_pictureColor.SelectedIndex, Tint = p.Tint ?? (_pictureColor.SelectedIndex == (int)PictureColor.Fixed ? _look.PaletteFor(_host.Minimal).Gpu : null) }));
+        // It's on both pages: what's in 3D gets its color in the same way.
+        ComboBox Coloring(int wide)
+        {
+            var coloring = Put(Combo(), x + S(100), y, wide, S(24));
+            coloring.Items.AddRange(new object[] { "Automatic: by temperature", "Automatic: by load", "None: as they are", "Static: one color" }); // as PictureColor
+            coloring.SelectedIndexChanged += (_, _) => Change(() => ChangePicture(p => p with { Color = (PictureColor)coloring.SelectedIndex, Tint = p.Tint ?? (coloring.SelectedIndex == (int)PictureColor.Fixed ? _look.PaletteFor(_host.Minimal).Cool : null) }));
+            return coloring;
+        }
+        CheckBox Filling()
+        {
+            var filling = Put(Check("In color only up to the load, like a gauge"), x, y, w, S(22));
+            filling.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p.Shape == PictureShape.Flat || IsLiveBoard ? p with { Fill = filling.Checked } : p with { FillModel = filling.Checked }));
+            return filling;
+        }
+        _pictureColor = Coloring(w - S(100));
         Caption("Strength", y += S(29), "%");
         _pictureStrength = Put(Number(PictureLook.MinStrength, 100), x + S(100), y, S(56), S(24));
         _pictureStrength.Increment = 5;
         _pictureStrength.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { Strength = (int)_pictureStrength.Value }));
-        _pictureFill = Put(Check("In color only up to the load, like a gauge"), x, y += S(27), w, S(22));
-        _pictureFill.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p with { Fill = _pictureFill.Checked }));
+        y += S(27);
+        _pictureFill = Filling();
         Caption("Outline", y += S(27), "px");
         _pictureOutline = Put(Number(0, PictureLook.MaxOutline), x + S(100), y, S(56), S(24));
         _pictureOutline.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { Outline = (int)_pictureOutline.Value }));
@@ -157,13 +169,24 @@ internal sealed partial class AppearanceForm
 
         _making = Page.Model;
         y = S(38);
-        _model = Put(new ModelView((g, area) => _host.PaintPicture(g, area, PreviewedPart)) { BackColor = Back }, x, y, w, S(218));
+        _model = Put(new ModelView((g, area) => _host.PaintPicture(g, area, PreviewedPart)) { BackColor = Back }, x, y, w, S(208));
         _model.Turned += TurnByMouse;
-        Caption("Shown as", y += S(226));
+        Caption("Shown as", y += S(216));
         _pictureShape = Put(Combo(), x + S(100), y, w - S(100), S(24));
         _pictureShape.Items.AddRange(new object[] { "Flat picture", "3D model", "The picture in 3D" }); // as PictureShape
         _pictureShape.SelectedIndexChanged += (_, _) => Change(() => ChangePicture(p => p with { Shape = (PictureShape)_pictureShape.SelectedIndex }));
         _saveTip.SetToolTip(_pictureShape, "3D model: made by MiniMon from what it knows of your hardware.\nThe picture in 3D: the photo you've chosen, as thick as the real thing.");
+        Caption("Coloring", y += S(29));
+        _modelColor = Coloring(w - S(100));
+        _pickModelColor = Put(new Button { Text = "Color…" }, x + w - S(66), y - S(1), S(66), S(26));
+        _pickModelColor.Click += (_, _) =>
+        {
+            _pickingFor = 0;
+            _list.SelectedIndex--; // HW image, right above this one, has the color picker
+        };
+        _saveTip.SetToolTip(_pickModelColor, "Pick the color: that's under HW image.");
+        y += S(27);
+        _modelFill = Filling();
         PercentSlider Slider(string caption, int reach, int? standard, string unit, string tip, Func<PictureLook, int, PictureLook> change)
         {
             var slider = Put(new PercentSlider(_scale, _font, caption, reach) { BackColor = Back, Reach = reach, Standard = standard, Unit = unit, Precise = true }, x - S(8), y, w + S(8), S(28));
@@ -176,7 +199,7 @@ internal sealed partial class AppearanceForm
             y += S(28);
             return slider;
         }
-        y += S(32);
+        y += S(23);
         _turn = Slider("Turn", 180, 0, "°", "To the left or right, about its own upright axis. You can also drag the model.", (p, v) => p with { Turn = v });
         _tilt = Slider("Tilt", 90, 0, "°", "Seen from above or below.", (p, v) => p with { Tilt = v });
         _roll = Slider("Roll", 180, 0, "°", "To its side.", (p, v) => p with { Roll = v });
@@ -191,7 +214,7 @@ internal sealed partial class AppearanceForm
         _saveTip.SetToolTip(_straighten, "Back to how it was turned and spun to begin with");
         _sameModel = Put(new Button { Text = "Same as all pictures" }, x + S(168), y, S(132), S(27));
         _sameModel.Click += (_, _) => Change(BeSame);
-        _modelNote = Put(new Label { ForeColor = Text2 }, x, y + S(34), w, S(50));
+        _modelNote = Put(new Label { ForeColor = Text2 }, x, y + S(33), w, S(36));
         _making = Page.None;
         Disposed += (_, _) => _host.Previewed = null;
     }
@@ -233,19 +256,22 @@ internal sealed partial class AppearanceForm
         _forAll.Visible &= part is null;
         if (part is PicturePart one)
             _showImage.Checked = ShowsImage(one);
-        (_pictureSize.Value, _pictureStrength.Value, _pictureFill.Checked) = (look.Size, look.Strength, look.Fill);
-        _pictureColor.SelectedIndex = (int)look.Color;
+        bool live = IsLiveBoard, solid = look.Shape != PictureShape.Flat && !live;
+        (_pictureSize.Value, _pictureStrength.Value) = (look.Size, look.Strength);
+        _pictureFill.Checked = _modelFill.Checked = solid ? look.FillModel : look.Fill;
+        _pictureFill.Enabled = _modelFill.Enabled = look.Color != PictureColor.None;
+        _pictureColor.SelectedIndex = _modelColor.SelectedIndex = (int)look.Color;
+        _modelColor.Width = look.Color == PictureColor.Fixed ? _pickModelColor.Left - _modelColor.Left - S(6) : _pictureColor.Width;
+        _pickModelColor.Visible &= look.Color == PictureColor.Fixed;
         _pictureStrength.Enabled = look.Color != PictureColor.None;
         (_pictureOutline.Value, _pictureGlow.Value, _glowStrength.Value) = (look.Outline, look.Glow, look.GlowStrength);
         _glowStrength.Enabled = look.Glow > 0;
         _pictureReleased.Checked = look.Released;
         _pictureReleased.Visible &= part is null || Modules.With(part.Value) is not null;
         _pictureReleased.Text = part is null ? "Go along with released GPU, RAM and CPU" : "Goes along when it's released";
-        bool live = part == PicturePart.Board && _look.Board.Live;
         _imageNote.Text = live ? "Live, it only takes the size and coloring."
             : part is null ? "A change here is made to all of them." : own ? "It has a look of its own." : "As all pictures, until you change something.";
 
-        bool solid = look.Shape != PictureShape.Flat && !live;
         _pictureShape.SelectedIndex = (int)look.Shape;
         (_turn.Value, _tilt.Value, _roll.Value, _speed.Value) = (look.Turn, look.Tilt, look.Roll, look.TopSpeed);
         _speed.Caption = look.ByLoad ? "Max rpm" : "Spin, rpm";
@@ -271,6 +297,9 @@ internal sealed partial class AppearanceForm
         _model.CanTurn = solid;
         ShowModel();
     }
+
+    /// <summary>The motherboard is selected, and it's the live one: that draws itself, flat.</summary>
+    private bool IsLiveBoard => ImageRowSelected?.Picture == PicturePart.Board && _look.Board.Live;
 
     /// <summary>For all of them it's the graphics card's.</summary>
     private PicturePart PreviewedPart => ImageRowSelected?.Picture ?? PicturePart.Gpu;

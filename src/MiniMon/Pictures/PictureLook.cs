@@ -31,7 +31,7 @@ internal enum PictureShape
 
 /// <summary>How the pictures of the hardware look, where a frame setup has them (see <see cref="GridItem.GpuPicture"/>): all of them, or one that has a look of its own (<see cref="Look.PictureOf"/>). Which picture it is isn't part of the look: that's the PC's.</summary>
 /// <param name="Size">In percent of the usual, and with the text's.</param>
-/// <param name="Fill">They have their color up to the load, as a gauge does, and are gray above it.</param>
+/// <param name="Fill">They have their color up to the load, as a gauge does, and are gray above it. Something in 3D has <see cref="FillModel"/> for that.</param>
 /// <param name="Strength">How much of the color they take, in percent.</param>
 /// <param name="Released">Whether the GPU, RAM and CPU take theirs along when they're released into windows of their own.</param>
 internal readonly record struct PictureLook(int Size, PictureColor Color, bool Fill, int Strength, bool Released)
@@ -64,6 +64,9 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
 
     public PictureShape Shape { get; init; }
 
+    /// <summary>What <see cref="PictureLook(int, PictureColor, bool, int, bool)"/> has as Fill, for something in 3D. Usually all of it is in color: turned any way, it doesn't read as a gauge, and one with little to do would be gray.</summary>
+    public bool FillModel { get; init; }
+
     /// <summary>What it's seen from, in degrees: turned about its own upright axis, and that leaning towards the viewer or to a side.</summary>
     public int Turn { get; init; } = -28;
     public int Tilt { get; init; } = 14;
@@ -94,7 +97,7 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
         static string Hex(Color? color) => color is Color c ? Look.ToHex(c) : "";
         string first = FormattableString.Invariant($"{Size}|{Color}|{Fill}|{Strength}|{Released}");
         return this == new PictureLook(Size, Color, Fill, Strength, Released) ? first
-            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}|{ByLoad}|{LoadSpeed}");
+            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}|{ByLoad}|{LoadSpeed}|{FillModel}");
     }
 
     public static PictureLook Parse(string value)
@@ -121,6 +124,7 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
             Random = parts.Length > 16 && parts[16] == "True",
             ByLoad = parts.Length > 17 && parts[17] == "True",
             LoadSpeed = Number(18, -MaxSpeed, MaxSpeed, Default.LoadSpeed),
+            FillModel = parts.Length > 19 && parts[19] == "True",
         };
     }
 }
@@ -248,4 +252,11 @@ internal readonly record struct Levels(int? GpuTemp, int? GpuLoad, int? RamTemp,
         PicturePart.Board => default, // it doesn't say
         _ => Drives[part - PicturePart.Drive1],
     };
+
+    /// <summary>The same for something in 3D: there the motherboard goes by what's on it, the hotter and the busier of processor and graphics card.</summary>
+    public Level Of(PicturePart part, bool isModel)
+    {
+        static int? More(int? a, int? b) => a is int one && b is int other ? Math.Max(one, other) : a ?? b;
+        return part == PicturePart.Board && isModel ? new(More(CpuTemp, GpuTemp), More(CpuLoad, GpuLoad)) : this[part];
+    }
 }

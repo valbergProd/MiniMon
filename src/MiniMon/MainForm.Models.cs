@@ -108,7 +108,7 @@ internal sealed partial class MainForm
         double zoom = Math.Min((area.Width - 2 * around - S(12)) / (double)shown.Width, (area.Height - 2 * around - S(12)) / (double)shown.Height);
         var size = new Size(Math.Max(1, (int)(shown.Width * zoom)), Math.Max(1, (int)(shown.Height * zoom)));
         var now = new PictureNow(part, new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height),
-            shown, its, _view.Levels[part], _scale, look.WarmFrom, look.HotAbove, Palette);
+            shown, its, _view.Levels.Of(part, shown.IsModel), _scale, look.WarmFrom, look.HotAbove, Palette);
         if (shown.IsModel)
         {
             _pictures.PaintModel(g, now);
