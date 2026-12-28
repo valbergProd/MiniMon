@@ -454,7 +454,7 @@ MiniMon is meant to run while you play:
 - NVIDIA temperature and memory come straight from the driver (NVML) instead of polling every sensor on the card; GPU load is one read of Windows' engine counters (under 1 ms).
 - Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
 - Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
-- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed. What moves on the [live board](#the-live-board) takes about 2% of one core, and only while it can be seen.
+- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed. The [live board](#the-live-board) takes more: about 2% of one core while it can be seen moving, and about 55 MB of memory.
 - The FPS counter only runs while **Show FPS** or the overlay is on, or a game session is being recorded. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
 
 </details>
