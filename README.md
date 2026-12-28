@@ -51,6 +51,7 @@ And in 1.8.1:
 - **"Status:" is a module:** drag it where you like, and give it a color of its own.
 - **Plainer status messages** from the start: LOW LOAD, MEDIUM LOAD, HEAVY LOAD and WARNING. Any you've written yourself stay.
 - **Fixed:** you can type a name of your own for the hardware without losing the text field after every letter.
+- **Fixed:** a look with a background smaller than its window, such as **MiniMon standard**, goes all the way to the top of the screen. Before, it moved a little down again when you let go.
 
 The version before it brought the [game overlay](#the-game-overlay), extra nerdy monitoring, hotkeys and more: see the [changelog](#changelog).
 
@@ -566,6 +567,7 @@ MiniMon is meant to run while you play:
 - **Spacing for each component:** click **GPU**, **RAM**, **CPU** or **Network** in **Appearance…** to choose how close its values are.
 - **All status messages at once:** click **Status message** to change them together, and move the message left, right, up or down with two sliders.
 - **Fixed:** typing a name of your own for the hardware no longer loses the text field after every letter.
+- **Fixed:** a look with a background smaller than its window, such as **MiniMon standard**, can be dragged all the way to the top of the screen. Before, Windows moved it a little down again when it was let go, and left a gap above it.
 
 </details>
 

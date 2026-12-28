@@ -1017,6 +1017,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     protected override void OnResizeEnd(EventArgs e)
     {
         base.OnResizeEnd(e);
+        BackUpToTheEdge(); // while what's attached still comes along
         _pictures.Hurried = false;
         if (HasPictures)
             Invalidate(); // sharp again
@@ -1024,6 +1025,22 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_modules.Count > 0)
             ModulePlaced(); // at least from the window's corner, they are somewhere else now
         AfterMoved();
+    }
+
+    /// <summary>
+    /// Windows doesn't leave a window above the screen when it's let go: it moves it down until its top is there. A background that's smaller than the
+    /// window (see <see cref="Chrome"/>) then has a see-through gap above it, so what can be seen never reaches the screen's edge. The window goes back
+    /// up as far as it was dragged, but no further than that what can be seen is where Windows put the window's top.
+    /// </summary>
+    private void BackUpToTheEdge()
+    {
+        int? dragged = _draggedTop;
+        _draggedTop = null;
+        if (dragged is not int top || top >= Top || WindowState != FormWindowState.Normal)
+            return;
+        int hidden = VisibleBounds.Top - Top; // see-through, above what can be seen
+        if (hidden > 0)
+            Bounds = new Rectangle(Left, Math.Max(top, Top - hidden), Width, Height); // all of it, or a low window would get taller (see SetBoundsCore)
     }
 
     private void AfterMoved()
@@ -1238,13 +1255,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>The window where it is, in another size.</summary>
     private Rectangle Resized(Size size)
     {
-        // Not over the taskbar, unless that's where the user has it.
-        var screen = Screen.FromControl(this).WorkingArea.Contains(Bounds) ? Screen.FromControl(this).WorkingArea : Screen.FromControl(this).Bounds;
+        // Not over the taskbar, unless that's where the user has it. What can be seen is what counts: a see-through edge may be outside the screen (see BackUpToTheEdge).
+        var screen = Screen.FromControl(this).WorkingArea.Contains(VisibleBounds) ? Screen.FromControl(this).WorkingArea : Screen.FromControl(this).Bounds;
         size = new Size(Math.Min(size.Width, screen.Width), Math.Min(size.Height, screen.Height));
         // The edges nearest the screen's stay put.
         int left = Left + Width / 2 > screen.Left + screen.Width / 2 ? Right - size.Width : Left;
         int top = Top + Height / 2 > screen.Top + screen.Height / 2 ? Bottom - size.Height : Top;
-        return new Rectangle(Math.Clamp(left, screen.Left, screen.Right - size.Width), Math.Clamp(top, screen.Top, screen.Bottom - size.Height), size.Width, size.Height);
+        int hidden = Math.Max(0, Chrome.Visible(_settings.Look, _minimal, _scale, size).Top); // see-through above what can be seen, in a window of that size
+        return new Rectangle(Math.Clamp(left, screen.Left, screen.Right - size.Width), Math.Clamp(top, screen.Top - hidden, screen.Bottom - size.Height), size.Width, size.Height);
     }
 
     /// <summary>What's shown has changed: measure again and refit the text to the window.</summary>
@@ -2109,12 +2127,18 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             case WM_NCMOUSEMOVE: // most of the minimal window is a title line to Windows
                 _graphHover.Watch();
                 break;
-            case WM_MOVING when _settings.SnapModules && _modules.Count > 0 && (MouseButtons == MouseButtons.Left || MouseIsFaked):
+            case WM_MOVING:
             {
-                var r = DraggedTo();
-                Marshal.Copy(new[] { r.Left, r.Top, r.Right, r.Bottom }, 0, m.LParam, 4);
-                m.Result = (IntPtr)1;
-                return;
+                if (_settings.SnapModules && _modules.Count > 0 && (MouseButtons == MouseButtons.Left || MouseIsFaked))
+                {
+                    var r = DraggedTo();
+                    Marshal.Copy(new[] { r.Left, r.Top, r.Right, r.Bottom }, 0, m.LParam, 4);
+                    m.Result = (IntPtr)1;
+                    _draggedTop = r.Top;
+                    return;
+                }
+                _draggedTop = Marshal.ReadInt32(m.LParam, sizeof(int)); // the top of where it's dragged to
+                break;
             }
             case WM_SIZING:
             {

@@ -19,6 +19,7 @@ internal sealed partial class MainForm
     private List<(ModuleForm Window, Side Side)>? _following;
     private Rectangle _dragStart;
     private Point _dragMouse;
+    private int? _draggedTop; // where a drag last had the window's top: Windows may move it down again when it's let go (see BackUpToTheEdge)
 
     // ---- what a module needs ---------------------------------------------------------------
 
@@ -493,6 +494,7 @@ internal sealed partial class MainForm
         _following = AttachedModules(VisibleBounds);
         _dragStart = Bounds;
         _dragMouse = MouseAt();
+        _draggedTop = null;
     }
 
     /// <summary>Where a drag takes the window, next to a module that's close and doesn't come along.</summary>
