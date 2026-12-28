@@ -450,7 +450,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var pictures = new ToolStripMenuItem("Hardware pictures…") { ToolTipText = "The photos MiniMon has found of your hardware: pick others,\nuse your own, or turn them off." };
         pictures.Click += (_, _) => ShowPictures();
 
-        var board = new ToolStripMenuItem("Live board…") { ToolTipText = "Move each part to where it sits on your motherboard,\nchoose what's shown on it, and name your fans." };
+        var board = new ToolStripMenuItem("Live motherboard…") { ToolTipText = "Move each part to where it sits on your motherboard,\nchoose what's shown on it, and name your fans." };
         board.Click += (_, _) => ShowBoard();
         _boardItems.Add(board);
 

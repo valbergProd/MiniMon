@@ -41,7 +41,7 @@ internal interface IAppearanceHost
     /// <summary>Settings → Hardware pictures: which ones they are.</summary>
     void ChoosePictures();
 
-    /// <summary>Settings → Live board: what's where on it.</summary>
+    /// <summary>Settings → Live motherboard: what's where on it.</summary>
     void ArrangeBoard();
 
     /// <summary>Which of the extra values are shown.</summary>
@@ -610,9 +610,9 @@ internal sealed class AppearanceForm : Form
             _look.Grid.SetPicture(GridItem.BoardPicture, true); // that's where it is
             _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown)); // it may be a new setup
         });
-        _saveTip.SetToolTip(_boardLive, "Instead of just the motherboard's picture: each part on it in its color, with lines between them,\nthe network and the fans. The ready-made profile \"Live board\" is a design with nothing else.");
+        _saveTip.SetToolTip(_boardLive, "Instead of just the motherboard's picture: each part on it in its color, with lines between them,\nthe network and the fans. The ready-made profile \"Circuit\" is a design with nothing else.");
         var choose = Put(new Button { Text = "Choose the pictures…" }, x, y += S(34), S(150), S(27));
-        var arrange = Put(new Button { Text = "Live board…" }, x + S(158), y, S(100), S(27));
+        var arrange = Put(new Button { Text = "Move the parts…" }, x + S(158), y, S(130), S(27));
         arrange.Click += (_, _) => host.ArrangeBoard();
         _boardLive.CheckedChanged += (_, _) => arrange.Enabled = _boardLive.Checked;
         arrange.Enabled = false;

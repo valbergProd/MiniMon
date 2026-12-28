@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 namespace MiniMon;
 
 /// <summary>
-/// Settings → Live board: where each part sits on the motherboard's picture, what's on it at all, and what the fans are called. MiniMon can't
+/// Settings → Live motherboard: where each part sits on the motherboard's picture, what's on it at all, and what the fans are called. MiniMon can't
 /// see that in a photo, so it starts with where things usually are. What's changed here is seen in MiniMon at once.
 /// </summary>
 internal sealed class BoardForm : DarkForm
@@ -18,7 +18,7 @@ internal sealed class BoardForm : DarkForm
     private string _filledFor = "";
     private bool _filling;
 
-    public BoardForm(MainForm main, float scale) : base("MiniMon live board", 100, 100, scale)
+    public BoardForm(MainForm main, float scale) : base("MiniMon live motherboard", 100, 100, scale)
     {
         (_main, _dpi) = (main, scale);
         _bold = new Font(Font, FontStyle.Bold);

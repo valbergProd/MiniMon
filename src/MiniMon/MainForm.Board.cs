@@ -136,7 +136,7 @@ internal sealed partial class MainForm
 
     // ---- the window for it -----------------------------------------------------------------
 
-    /// <summary>Settings → Live board.</summary>
+    /// <summary>Settings → Live motherboard.</summary>
     internal void ShowBoard()
     {
         if (_boardForm is not null)

@@ -34,6 +34,16 @@ internal static class ReadyMade
     // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else.
     private static readonly Design[] All =
     {
+        new(WithBoard, "Your PC on its own motherboard: each part in its place, in the color of its temperature.\nThe busier they are, the faster the dots run between them.", 20, Board, l =>
+        {
+            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#A7AFBC");
+            Crisp(l, accent: "#39414D");
+            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
+                l[other] = Look.ParseColor("#DDE3EA");
+            foreach (var network in new[] { LookColor.NetDown, LookColor.NetUp })
+                l[network] = Look.ParseColor("#8FC7FF"); // the fans are in this, too
+            OnBoard(l);
+        }) { Live = true },
         new("Crisp", "One see-through line, with a color for each name.", 45, Line, l =>
         {
             Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
@@ -97,16 +107,6 @@ internal static class ReadyMade
                 l[other] = Look.ParseColor("#DDE3EA");
             NameAndShow(l);
         }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
-        new(WithBoard, "Your PC on its own motherboard: each part in its place, in the color of its temperature.\nThe busier they are, the faster the dots run between them.", 20, Board, l =>
-        {
-            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#A7AFBC");
-            Crisp(l, accent: "#39414D");
-            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
-                l[other] = Look.ParseColor("#DDE3EA");
-            foreach (var network in new[] { LookColor.NetDown, LookColor.NetUp })
-                l[network] = Look.ParseColor("#8FC7FF"); // the fans are in this, too
-            OnBoard(l);
-        }) { Live = true },
     };
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
@@ -139,7 +139,7 @@ internal static class ReadyMade
     public const string WithPictures = "Showcase";
 
     /// <summary>The one with the live motherboard.</summary>
-    public const string WithBoard = "Live board";
+    public const string WithBoard = "Circuit";
 
     /// <summary>For what the hardware is called: a whole name would be too wide in the heavy font.</summary>
     private static readonly TextLook WholeName = TextLook.Default with { Size = 105 };

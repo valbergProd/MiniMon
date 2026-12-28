@@ -559,6 +559,13 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                     Check($"{where}: its texts can be read ({texts.Min(a => a.Height)} px high)", texts.Min(a => a.Height) >= least);
                     if (level == 3)
                         Check($"{where}: one value for each", texts.Count == parts);
+                    // The motherboard has no value: without its name it's in the middle beside the others. (Extra values are right below them, and would count as theirs.)
+                    if (!contents.Readings.ToString().Contains("Extra") && pictures.FirstOrDefault(p => p.Part == PicturePart.Board).Area is { IsEmpty: false } board && pictures.Where(p => p.Part != PicturePart.Board && p.Area.Top < board.Bottom && p.Area.Bottom > board.Top).ToList() is { Count: > 0 } besides)
+                    {
+                        // The line begins where the highest picture does, and that may be the motherboard's: they all stand on the same line but for that one.
+                        int top = Math.Min(besides.Min(p => p.Area.Top), besides.Max(p => p.Area.Bottom) - board.Height), low = texts.Where(t => besides.Exists(p => t.Top >= p.Area.Bottom && t.Top - p.Area.Bottom < 60 && t.Left < p.Area.Right && t.Right > p.Area.Left)).Max(t => t.Bottom);
+                        Check($"{where}: the motherboard is in the middle ({board} in {top}-{low})", board.Top >= top - 2 && Math.Abs(board.Top + board.Bottom - top - low) / 2 <= 0.1 * (low - top) + 2);
+                    }
                 }
                 // The text's size for an area is about right: then it's found in a few steps.
                 var between = new Size((way.Smallest.Width + way.Base.Width) / 2, (way.Smallest.Height + way.Base.Height) / 2);
@@ -603,6 +610,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         var board = new Look();
         board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, board));
         (snapshot, board.HardwareNamed, board.Board) = (board.Snapshot(), false, BoardLook.Default);
+        Check("the live motherboard is the first of the designs", ReadyMade.Names.First().Name == ReadyMade.WithBoard);
         Check("and so has the live board", ReadyMade.Arrange(ReadyMade.WithBoard, board, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && board.Board.Live && board.Snapshot() == snapshot);
         // What the user has changed on it stays, whichever design comes in between.
         board.Board = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false);

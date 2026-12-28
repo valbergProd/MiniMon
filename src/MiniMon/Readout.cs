@@ -1265,6 +1265,23 @@ internal sealed class Readout : IDisposable
             }
             tiles.Clear();
         }
+        // A picture with nothing below it, where the parts beside it have their values: it's in the middle of the room it has.
+        var ends = new Dictionary<int, int>(); // where each row ends
+        var alone = new List<(int Picture, int From, int Last)>();
+        int LastBelow(int from, List<int> mine)
+        {
+            int last = from;
+            foreach (int r in rows.Where(r => r > from))
+            {
+                var below = filled.Where(b => b.Row == r && ColumnsOf(b.Column, b.Span).Intersect(mine).Any()).ToList();
+                if (below.Exists(b => ColumnsOf(b.Column, b.Span).Count <= mine.Count && !b.Items.Exists(i => i.Picture is not null)))
+                    return from; // that's its own
+                if (below.Count > 0)
+                    break;
+                last = r;
+            }
+            return last;
+        }
         int y = 0, done = 0, hair = Math.Max(1, (int)_scale);
         var open = new int?[Math.Max(0, columns.Count - 1)]; // the rule after each column, if it goes on in the next row
         foreach (int r in rows)
@@ -1325,6 +1342,8 @@ internal sealed class Readout : IDisposable
                     PlaceRowGraphs(b.Items.Where(i => i.Value is not null).Select(i => i.What), grid.Loose ? new Rectangle(0, y, wide, height) : Rectangle.Inflate(area, -grid.Line, -grid.Line));
                 int free = area.Width - 2 * edgeX - TextWidth(b.Items);
                 int left = area.Left + edgeX + (grid.Align switch { GridAlign.Left => 0, GridAlign.Center => free / 2, _ => free });
+                if (b.Items is [{ Picture: not null }] && LastBelow(r, mine) is var last && last > r)
+                    alone.Add((_pictures.Count, y + lead + more / 2, last));
                 foreach (var i in b.Items)
                 {
                     int before = GraphRoomBefore(i.What), inside = left + FrameRoom(i.What).Left;
@@ -1340,6 +1359,12 @@ internal sealed class Readout : IDisposable
                 }
             }
             y += height;
+            ends[r] = y - tail;
+        }
+        foreach (var (picture, from, last) in alone)
+        {
+            var (its, area) = _pictures[picture];
+            _pictures[picture] = (its, area with { Y = Math.Max(area.Y, from + (ends[last] - from - area.Height) / 2) });
         }
         FinishTiles();
         return new Size(wide, y);
