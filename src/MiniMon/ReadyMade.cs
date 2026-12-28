@@ -37,7 +37,7 @@ internal static class ReadyMade
 
     private const string Heavy = "Arial Black", Narrow = "Bahnschrift SemiCondensed";
 
-    // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else. One line - crisp is the exception: it's as it was made in Appearance.
+    // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else. MiniMon standard and One line - crisp are the exceptions: they're as they were made in Appearance.
     private static readonly Design[] All =
     {
         new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, s => Hardware(s, drives: true), l =>
@@ -60,7 +60,8 @@ internal static class ReadyMade
             AroundPictures(l);
             NameAndShow(l, models: true);
         }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true, Models = true },
-        new("One line - crisp", "One large, see-through line with thin lines between its parts,\nand a color for each name.", 48, null, OneLineCrisp) { OneLine = true },
+        new("MiniMon standard", "One small line with a blue outline around each text,\nand graphs of the last two minutes below the readings.", 0, null, l => FromLines(l, StandardLines)) { OneLine = true },
+        new("One line - crisp", "One large, see-through line with thin lines between its parts,\nand a color for each name.", 48, null, l => FromLines(l, OneLineCrispLines)) { OneLine = true },
         new("Crisp", "One see-through line, with a color for each name.", 45, Line, l =>
         {
             Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
@@ -150,8 +151,8 @@ internal static class ReadyMade
     /// <summary>The one with the hardware in 3D.</summary>
     public const string WithModels = "3D Models - Load rotation and load color";
 
-    /// <summary>How MiniMon looks from the start: it's in the menu with these, though it's none of them (see <see cref="Profile"/>).</summary>
-    public const string Standard = "MiniMon standard", AboutStandard = "How MiniMon looks from the start.";
+    /// <summary>How MiniMon looks from the start: it's in the menu with these, though it's none of them (see <see cref="Profile"/>). The design MiniMon standard is another.</summary>
+    public const string FromStart = "Plain", AboutFromStart = "How MiniMon looks from the start.";
 
     /// <summary>How the text of one is arranged when it's chosen, if that's not up to the window (see <see cref="Way"/>).</summary>
     public static string? WayOf(string? name) => Array.Exists(All, d => d.Name == name && d.OneLine) ? Way.Line : null;
@@ -299,6 +300,14 @@ internal static class ReadyMade
         using (var mark = new SolidBrush(palette.Gpu))
             g.FillEllipse(mark, S(6), picture.Height / 2f - S(2.5f), S(5), S(5));
         using var font = Readout.MakeFont(look.Text, italic: false, 11.5f * scale);
+        if (look.OutlineWidth > 1 && look.InEffect(LookColor.Outline, minimal: true) is Color outline)
+        {
+            // An outline that can be seen is what it looks like, more than its font.
+            var (room, centered) = (new Rectangle(S(12), 0, picture.Width - S(13), picture.Height), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            OutlinedText.DrawAround(g, "63°", font, room, centered, outline, Math.Max(1, S(look.OutlineWidth * 0.6f)));
+            OutlinedText.Draw(g, "63°", font, room, centered, palette.Cool);
+            return picture;
+        }
         using var number = new SolidBrush(palette.Cool);
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         g.DrawString("63°", font, number, new RectangleF(S(11), S(0.5f), picture.Width - S(11), picture.Height), middle);
@@ -516,13 +525,13 @@ internal static class ReadyMade
     }
 
     /// <summary>
-    /// One line - crisp, as it was made in Appearance: these are a profile's lines (see <see cref="Look.Save"/>), without what stays the user's own.
-    /// Its narrow font comes with Office and not with Windows: where it's missing, that of the other designs stands in.
+    /// A look as it was made in Appearance: these are a profile's lines (see <see cref="Look.Save"/>), without what stays the user's own.
+    /// Arial Narrow comes with Office and not with Windows: where it's missing, the narrow font of the other designs stands in.
     /// </summary>
-    private static void OneLineCrisp(Look look)
+    private static void FromLines(Look look, string lines)
     {
         _slim ??= IsHere("Arial Narrow") ? "Arial Narrow" : Narrow;
-        foreach (var line in OneLineCrispLines.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in lines.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Replace("Arial Narrow", _slim).Split('=', 2);
             look.Load(parts[0], parts[1]);
@@ -540,6 +549,30 @@ internal static class ReadyMade
         }
         catch (ArgumentException) { return false; } // not installed
     }
+
+    private const string StandardLines = """
+        Color.GpuMemory=#F46D38
+        Color.GpuFree=#FFFFFF
+        Color.RamMemory=#F46D38
+        Color.RamFree=#FFFFFF
+        Color.Background=#070808
+        Color.Outline=#1306FC
+        Color.Border=#808082
+        Color.GraphCool=#38D939
+        Look.TextSize=65
+        Look.Graphs=Below|Heartbeat|120|48|1|90|True|False|GpuTemp, GpuLoad, GpuMemory, RamTemp, RamMemory, CpuTemp, CpuLoad|0|True
+        Look.Font=Tahoma
+        Look.Bold=True
+        Look.Arrow=Triangle
+        Look.ArrowWidth=64
+        Look.ArrowHeight=5
+        Look.Gear=None
+        Look.GearSize=14
+        Look.Outline=3
+        Look.Shadow=False
+        Look.Border=2
+        Look.Rounded=False
+        """;
 
     private const string OneLineCrispLines = """
         Color.GpuLabel=#07D6F0

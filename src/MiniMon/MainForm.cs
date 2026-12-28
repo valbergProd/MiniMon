@@ -1864,9 +1864,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             item.Click += (_, _) => UseReadyMade(name);
             menu.DropDownItems.Add(item);
         }
-        var standard = new ToolStripMenuItem(ReadyMade.Standard, ReadyMade.Picture(null, _scale))
+        var standard = new ToolStripMenuItem(ReadyMade.FromStart, ReadyMade.Picture(null, _scale))
         {
-            ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = ReadyMade.AboutStandard,
+            ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = ReadyMade.AboutFromStart,
             Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsStandardLook,
         };
         standard.Click += (_, _) => UseReadyMade(null);

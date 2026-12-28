@@ -60,7 +60,7 @@ Start with a finished design, or build your own from nothing. Whatever you can s
 
 ### Start with a finished design
 
-Right-click MiniMon, open **Profiles** and pick one: **Hardware** has [pictures of your hardware](#pictures-of-your-hardware), **Circuit** has [your PC on its own motherboard](#circuit), **3D Models - Load rotation and load color** has your graphics card, memory and processor [in 3D](#in-3d-with-a-glow), **One line - crisp**, **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, and **Panel** has a column for each. **MiniMon standard** is how MiniMon looks from the start. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
+Right-click MiniMon, open **Profiles** and pick one: **Hardware** has [pictures of your hardware](#pictures-of-your-hardware), **Circuit** has [your PC on its own motherboard](#circuit), **3D Models - Load rotation and load color** has your graphics card, memory and processor [in 3D](#in-3d-with-a-glow), **MiniMon standard** is one small line with an outline around each text and graphs below the readings, **One line - crisp**, **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, and **Panel** has a column for each. **Plain** is how MiniMon looks from the start. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
 
 ![Eight of the designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 
@@ -281,7 +281,7 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
 - **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
-- **Themes:** ready-made looks to start from. **Reset all** brings back the standard look, with a solid background.
+- **Themes:** ready-made looks to start from. **Reset all** brings back the look MiniMon starts with, which has a solid background (**Plain** in **Profiles**).
 
 </details>
 
@@ -327,7 +327,7 @@ A module is a part of MiniMon in a window of its own:
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** the twelve designs MiniMon comes with and its standard look, and below them the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
+- **Profiles:** the thirteen designs MiniMon comes with and **Plain**, the look it starts with, and below them the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
 - **Hardware pictures…:** which photos of your hardware MiniMon shows, and whether it gets any from the internet. See [Hardware pictures](#hardware-pictures).
 - **Live motherboard…:** where each part is on your motherboard, what's shown on it, and what your fans are called. It's in the menu while MiniMon shows a live motherboard, as in [**Circuit**](#circuit).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
@@ -503,7 +503,8 @@ MiniMon is meant to run while you play:
 - **Pictures in any shape:** drag the edges of a window with the **Hardware** design, and its parts rearrange themselves: all on one line, in rows, or below each other. In a small window the names go first, then all but the main value of each part, and last the status message and the like. A look of your own can do that too: see **Hardware pictures** in **Appearance…**.
 - **Circuit,** another new finished design: your PC on its own motherboard. Each part is in its place, in the color of its temperature, with lines and moving dots between them, what the network does, your fans at their real speed, and the temperatures of the chipset and the power stage. **Live motherboard…** in the right-click menu is for dragging the parts to where yours are, naming the fans, and choosing what's shown.
 - **3D Models - Load rotation and load color,** a third new finished design: your graphics card, memory and processor in 3D. Each turns faster the more it has to do, with an outline and a glow in the color of its load.
-- **One line - crisp,** a fourth: one large, see-through line with thin lines between its parts, and a color for each name. **MiniMon standard** is with the finished designs in **Profiles** now, with a small picture like theirs.
+- **One line - crisp,** a fourth: one large, see-through line with thin lines between its parts, and a color for each name.
+- **MiniMon standard,** a fifth: one small line with a blue outline around each text, and graphs of the last two minutes below the readings. The look MiniMon starts with, which had that name in **Profiles**, is **Plain** now, and is listed with the designs.
 - **Show the CPU temperature…** is first in the right-click menu if MiniMon could show it, but runs without administrator rights: it starts again with them. As long as there's no temperature, the **Hardware** design shows the load large instead.
 - **SSD temperature from more drives:** some NVMe drives, such as Kingston's KC3000, don't answer when Windows asks how warm they are. MiniMon now gets it from their own health report. A hard disk that's asleep is left asleep.
 - **Narrower windows:** with the **Process list** switched on, a window can now be as narrow as its readings are. It's only wider while the list is open.
