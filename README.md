@@ -22,10 +22,6 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 - **Five darker sounds** for the alerts: Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
 
-![The Circuit design while a game runs, moving: dots run along the lines between the processor, the memory, the graphics card and the drives on a motherboard, faster to the busier ones, and four fans turn beside it](docs/circuit.gif)
-
-![The Hardware design while a game runs: pictures of the graphics card, the memory, the processor, an SSD and a hard disk, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/hardware.png)
-
 And in 1.8.4:
 
 - **New finished designs:** eight clean ones with bold names, narrow numbers and thin lines replace the twelve old ones. [More](#start-with-a-finished-design)
@@ -92,51 +88,6 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 
 <br clear="right">
 
-### Pictures of your hardware
-
-Pick the **Hardware** design, and MiniMon gets photos of your hardware from the internet. The first time, that takes a minute or two. Until a photo is there, and for what there's none of, it draws your hardware itself.
-
-- **It knows what you have:** your graphics card, often down to the model, your memory, your processor, up to four drives and your motherboard. In a laptop, it's the laptop.
-- **The real thing, or the closest to it:** if there's no picture of your exact model, you get the one that looks most like it, and MiniMon says so.
-- **Ready to use:** it makes the background of a picture transparent, and sizes it to fit.
-- **They show your readings:** the color goes from cool to hot with the temperature, and rises with the load. A drive's rises as it fills up.
-- **In any shape:** drag the window's edges, and they rearrange themselves. A wide window has all of them on one line, a tall one has them below each other.
-- **Small, too:** as the window gets smaller, the names go first, then all but the main value of each part, and last what's below them all, such as the status message. What's left stays large enough to read.
-- **Not the right one?** Choose **Hardware pictures…** in the right-click menu, and pick another of those it found, search with words of your own, or use your own photo.
-- **In your own design, too:** check **Show HW image** under GPU, RAM, CPU or a drive in **Appearance…**. How large it is, its color, outline and glow are under **HW image** right there.
-
-MiniMon only searches once you show pictures, and what it sends is the names of your parts. [What exactly, to whom, and how to turn it off](#hardware-pictures)
-
-### In 3D, with a glow
-
-Every picture can be a model instead, and have an outline and a glow, each part in its own way. Here it's the design **3D Models - Load rotation and load color**: each model turns faster the more its part has to do.
-
-![3D models of a graphics card, memory and a processor that turn, the busy graphics card fastest and the processor slowest, each with an outline and a glow in the color of its load: red, amber and green](docs/models.gif)
-
-- **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
-- **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
-- **Faster with load:** check it for a part, and its model spins faster the busier that part is: slowly when it's idle, and at the speed you set at 100%. Memory goes by how much is in use, a drive by its activity, and the motherboard by the processor or the graphics card, whichever is busier.
-- **Randomize:** it tumbles in random directions and at random speeds, and changes both at random times.
-- **A model or your photo:** **3D model** is one that MiniMon makes of your kind of part. **The picture in 3D** gives your photo the thickness of the real thing.
-- **Outline and glow:** either one or both, as wide and as bright as you want, in the color of the reading or one of your own. **Outline color by load** and **Glow color by load** give them the color of the load instead, for a drive of its activity: a model by temperature with a glow by load shows both at once.
-- **Automatic color:** the whole model goes from cool to hot with the temperature or the load of its part: choose which under **Coloring**. The motherboard goes by the processor or the graphics card, whichever is hotter or busier. If you like, it's in color only up to the load, like a gauge, always in one color, or in its own.
-- **All at once, or each on its own:** what you change under **Hardware pictures** goes for all of them, and under a part just for that one. **Same as all pictures** takes that back.
-
-### Circuit
-
-Pick the **Circuit** design, and you see your whole PC on its own motherboard, at work.
-
-![The Circuit design while a game runs: a motherboard with a processor in red, two memory modules, a graphics card and an SSD on it, and a hard disk beside it, each with its temperature. Lines with dots run between them, network traffic comes in at the left, and four fans with their speeds are at the right](docs/live-board.png)
-
-- **Every part in its place:** the processor, the memory, the graphics card and up to four drives, each in the color of its temperature and up to its load. The memory is in the slots that yours is in.
-- **See what's busy:** the more a part has to do, the faster the dots run to it. At the sockets on the left is what the network brings in and sends out.
-- **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need.
-- **The board's own temperatures:** the chipset's and the power stage's (VRM), if yours has sensors for them.
-- **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Live motherboard…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
-- **In your own design, too:** check **Live motherboard** under **Hardware pictures** → **Which ones** in **Appearance…**.
-
-The motherboard's fans and its own temperatures need the same as [the processor's temperature](#cpu-and-ram-temperatures). Without that, there's just the graphics card's fan. The board is the photo of your motherboard if that was taken straight from above, or else a drawing of one its size. It only moves while it can be seen, which takes about 2% of one processor core.
-
 ### Take it apart
 
 Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other and to MiniMon, and once they're snapped together they move as one, whichever of them you drag, and share one frame. Double-click one to free it from the others, and right-click it for its frame or to put it back.
@@ -183,6 +134,57 @@ Choose **Game overlay → Show over games** in Settings, and the game you're pla
 - **Over a game in a window,** it sits in a corner of that window and follows it. A game is one Windows itself has recognized (the Game Bar keeps a list), one you've chosen under **Game sessions…**, or one you've marked: bring the game to the front, then check **Show over …** in the same menu; unchecked, it's never over that app. It's there only for what may be a game, not for browsers and the like. Only an app that draws its own frames counts, so a game's launcher doesn't get one. Turn off **Also over games in a window** to have it over full-screen games only.
 
 FPS, 1% low and frame time need MiniMon to run as administrator. The 1% low is the slowest hundredth of the frames in the last 30 seconds. A game in exclusive fullscreen can't be covered: use its borderless or windowed-fullscreen mode.
+
+## Your hardware in pictures
+
+MiniMon can show the hardware itself, too: photos of your parts, models of them in 3D, or your whole PC on its motherboard.
+
+### Pictures of your hardware
+
+Pick the **Hardware** design, and MiniMon gets photos of your hardware from the internet. The first time, that takes a minute or two. Until a photo is there, and for what there's none of, it draws your hardware itself.
+
+![The Hardware design while a game runs: pictures of the graphics card, the memory, the processor, an SSD and a hard disk, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/hardware.png)
+
+- **It knows what you have:** your graphics card, often down to the model, your memory, your processor, up to four drives and your motherboard. In a laptop, it's the laptop.
+- **The real thing, or the closest to it:** if there's no picture of your exact model, you get the one that looks most like it, and MiniMon says so.
+- **Ready to use:** it makes the background of a picture transparent, and sizes it to fit.
+- **They show your readings:** the color goes from cool to hot with the temperature, and rises with the load. A drive's rises as it fills up.
+- **In any shape:** drag the window's edges, and they rearrange themselves. A wide window has all of them on one line, a tall one has them below each other.
+- **Small, too:** as the window gets smaller, the names go first, then all but the main value of each part, and last what's below them all, such as the status message. What's left stays large enough to read.
+- **Not the right one?** Choose **Hardware pictures…** in the right-click menu, and pick another of those it found, search with words of your own, or use your own photo.
+- **In your own design, too:** check **Show HW image** under GPU, RAM, CPU or a drive in **Appearance…**. How large it is, its color, outline and glow are under **HW image** right there.
+
+MiniMon only searches once you show pictures, and what it sends is the names of your parts. [What exactly, to whom, and how to turn it off](#hardware-pictures)
+
+### In 3D, with a glow
+
+Every picture can be a model instead, and have an outline and a glow, each part in its own way. Here it's the design **3D Models - Load rotation and load color**: each model turns faster the more its part has to do.
+
+![3D models of a graphics card, memory and a processor that turn, the busy graphics card fastest and the processor slowest, each with an outline and a glow in the color of its load: red, amber and green](docs/models.gif)
+
+- **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
+- **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
+- **Faster with load:** check it for a part, and its model spins faster the busier that part is: slowly when it's idle, and at the speed you set at 100%. Memory goes by how much is in use, a drive by its activity, and the motherboard by the processor or the graphics card, whichever is busier.
+- **Randomize:** it tumbles in random directions and at random speeds, and changes both at random times.
+- **A model or your photo:** **3D model** is one that MiniMon makes of your kind of part. **The picture in 3D** gives your photo the thickness of the real thing.
+- **Outline and glow:** either one or both, as wide and as bright as you want, in the color of the reading or one of your own. **Outline color by load** and **Glow color by load** give them the color of the load instead, for a drive of its activity: a model by temperature with a glow by load shows both at once.
+- **Automatic color:** the whole model goes from cool to hot with the temperature or the load of its part: choose which under **Coloring**. The motherboard goes by the processor or the graphics card, whichever is hotter or busier. If you like, it's in color only up to the load, like a gauge, always in one color, or in its own.
+- **All at once, or each on its own:** what you change under **Hardware pictures** goes for all of them, and under a part just for that one. **Same as all pictures** takes that back.
+
+### Circuit
+
+Pick the **Circuit** design, and you see your whole PC on its own motherboard, at work.
+
+![The Circuit design while a game runs, moving: dots run along the lines between the processor, the memory, the graphics card and the drives on a motherboard, faster to the busier ones, and four fans turn beside it](docs/circuit.gif)
+
+- **Every part in its place:** the processor, the memory, the graphics card and up to four drives, each in the color of its temperature and up to its load. The memory is in the slots that yours is in.
+- **See what's busy:** the more a part has to do, the faster the dots run to it. At the sockets on the left is what the network brings in and sends out.
+- **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need.
+- **The board's own temperatures:** the chipset's and the power stage's (VRM), if yours has sensors for them.
+- **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Live motherboard…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
+- **In your own design, too:** check **Live motherboard** under **Hardware pictures** → **Which ones** in **Appearance…**.
+
+The motherboard's fans and its own temperatures need the same as [the processor's temperature](#cpu-and-ram-temperatures). Without that, there's just the graphics card's fan. The board is the photo of your motherboard if that was taken straight from above, or else a drawing of one its size. It only moves while it can be seen, which takes about 2% of one processor core.
 
 ## Get started
 
