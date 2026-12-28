@@ -51,7 +51,6 @@ And in 1.8.1:
 - **"Status:" is a module:** drag it where you like, and give it a color of its own.
 - **Plainer status messages** from the start: LOW LOAD, MEDIUM LOAD, HEAVY LOAD and WARNING. Any you've written yourself stay.
 - **Fixed:** you can type a name of your own for the hardware without losing the text field after every letter.
-- **Fixed:** a look with a background smaller than its window, such as **MiniMon standard**, goes all the way to the top of the screen. Before, it moved a little down again when you let go.
 
 The version before it brought the [game overlay](#the-game-overlay), extra nerdy monitoring, hotkeys and more: see the [changelog](#changelog).
 
@@ -510,6 +509,7 @@ MiniMon is meant to run while you play:
 - **Narrower windows:** with the **Process list** switched on, a window can now be as narrow as its readings are. It's only wider while the list is open.
 - **Tidier names:** a processor called *AMD Ryzen 5 2600 Six-Core* or *AMD FX -8350 Eight-Core* before is now *AMD Ryzen 5 2600* and *AMD FX-8350*.
 - **Back to your own look:** after you've tried a finished design, your own look has the same window again. Before, a look on one line could come back as a table in the window of the other design.
+- **All the way to the top of the screen:** a look with a background smaller than its window can be dragged right up to the screen's edge. Before, Windows moved it a little down again when you let go, and left a gap above it.
 - **Runs on newer .NET:** MiniMon uses the newest .NET Desktop Runtime your PC has, from .NET 8 up. Before, it only ran on .NET 8, which got its last security fixes in November 2026.
 - **The installer gets .NET 10,** if your PC doesn't have that or a newer one.
 - **Still on .NET 8?** An update can't bring a new .NET, so the right-click menu then has a line that opens Microsoft's page for .NET 10. MiniMon works as before until you install it, and the same line then restarts MiniMon to use it.
@@ -567,7 +567,6 @@ MiniMon is meant to run while you play:
 - **Spacing for each component:** click **GPU**, **RAM**, **CPU** or **Network** in **Appearance…** to choose how close its values are.
 - **All status messages at once:** click **Status message** to change them together, and move the message left, right, up or down with two sliders.
 - **Fixed:** typing a name of your own for the hardware no longer loses the text field after every letter.
-- **Fixed:** a look with a background smaller than its window, such as **MiniMon standard**, can be dragged all the way to the top of the screen. Before, Windows moved it a little down again when it was let go, and left a gap above it.
 
 </details>
 
