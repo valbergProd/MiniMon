@@ -484,6 +484,30 @@ internal sealed class Look
     /// <summary>How the pictures of the hardware look, if the boxes have any.</summary>
     public PictureLook Pictures { get; set; } = PictureLook.Default;
 
+    private readonly Dictionary<PicturePart, PictureLook> _ownPictures = new();
+
+    /// <summary>How the picture of one part looks: its own way, or as all of them do.</summary>
+    public PictureLook PictureOf(PicturePart part) => _ownPictures.TryGetValue(part, out var own) ? own : Pictures;
+
+    public bool HasOwnPicture(PicturePart part) => _ownPictures.ContainsKey(part);
+
+    /// <param name="look">Null: as all of them.</param>
+    public void SetPicture(PicturePart part, PictureLook? look)
+    {
+        if (look is PictureLook own && own != Pictures)
+            _ownPictures[part] = own;
+        else
+            _ownPictures.Remove(part);
+    }
+
+    /// <summary>Changes one thing about all of them. What else is different in one of them stays so.</summary>
+    public void ChangePictures(Func<PictureLook, PictureLook> change)
+    {
+        Pictures = change(Pictures);
+        foreach (var part in _ownPictures.Keys.ToList())
+            SetPicture(part, change(_ownPictures[part]));
+    }
+
     /// <summary>How the motherboard's picture looks, if the boxes have it.</summary>
     public BoardLook Board { get; set; } = BoardLook.Default;
 
@@ -620,6 +644,7 @@ internal sealed class Look
         HardwareNamed = false;
         Grid.Reset();
         Pictures = PictureLook.Default;
+        _ownPictures.Clear();
         Board = BoardLook.Default;
         Graphs = GraphLook.Default;
         _graphStyles.Clear();
@@ -788,6 +813,12 @@ internal sealed class Look
             Pictures = PictureLook.Parse(value);
             return;
         }
+        if (key.StartsWith("Look.Picture.", StringComparison.Ordinal))
+        {
+            if (Enum.TryParse<PicturePart>(key["Look.Picture.".Length..], out var pictured) && Enum.IsDefined(pictured))
+                _ownPictures[pictured] = PictureLook.Parse(value);
+            return;
+        }
         if (key == "Look.Board")
         {
             Board = BoardLook.Parse(value);
@@ -938,6 +969,8 @@ internal sealed class Look
             yield return line;
         if (Pictures != PictureLook.Default)
             yield return $"Look.Pictures={Pictures.Save()}";
+        foreach (var (part, own) in _ownPictures.OrderBy(p => p.Key))
+            yield return $"Look.Picture.{part}={own.Save()}";
         if (Board != BoardLook.Default)
             yield return $"Look.Board={Board.Save()}";
         if (StatusLabel != StatusLabel.Default)

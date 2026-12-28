@@ -29,7 +29,7 @@ internal sealed partial class MainForm
 
     /// <summary>MiniMon searches for photos once there's somewhere to show them; but not before it knows which graphics card this is.</summary>
     private void UpdateNeedForPictures() => _pictures.Needed = HasReadings && !_closing &&
-        (HasPictures || _picturesForm is not null || _settings.Look.Pictures.Released && _settings.Look.Released.Any(Modules.IsComponent));
+        (HasPictures || _picturesForm is not null || _settings.Look.Released.Any(id => Modules.PictureOf(id) is PicturePart part && _settings.Look.PictureOf(part).Released));
 
     /// <summary>Another picture, maybe of another shape, or the card's name: then the window has to fit it.</summary>
     private void PicturesChanged()
@@ -72,6 +72,6 @@ internal sealed partial class MainForm
         double zoom = Math.Min((area.Width - S(16)) / (double)shown.Width, (area.Height - S(16)) / (double)shown.Height);
         var size = new Size((int)(shown.Width * zoom), (int)(shown.Height * zoom));
         _pictures.Paint(g, new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height),
-            shown, look.Pictures, _view.Levels[part], look.WarmFrom, look.HotAbove, Palette);
+            shown, look.PictureOf(part), _view.Levels[part], look.WarmFrom, look.HotAbove, Palette);
     }
 }

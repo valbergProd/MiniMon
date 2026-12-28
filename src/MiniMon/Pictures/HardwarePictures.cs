@@ -12,7 +12,7 @@ internal readonly record struct PictureChoice(string Id, string Words);
 /// The pictures of this PC's hardware, as MiniMon shows them: found on the internet, the user's own, or drawn. Finding
 /// them is another process's work (see <see cref="PictureFinder"/>); this starts it and follows what it leaves in the folder.
 /// </summary>
-internal sealed class HardwarePictures : IPicturePainter, IDisposable
+internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
 {
     /// <summary>A choice: no photo.</summary>
     public const string Drawing = "drawing";
@@ -53,6 +53,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         foreach (var picture in _ready)
             picture.Dispose();
         _ready.Clear();
+        ForgetModels();
     }
 
     // ---- What there is -----------------------------------------------------------------------
@@ -109,14 +110,6 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         var size = Drawings.SizeOf(part);
         return new(Drawings.IdOf(part), size.Width, size.Height);
     }
-
-    /// <summary>For a readout.</summary>
-    /// <param name="size">In percent.</param>
-    public PictureSet Shown(int size) => new(ShownOf(PicturePart.Gpu), ShownOf(PicturePart.Ram), ShownOf(PicturePart.Cpu), size)
-    {
-        Drives = PerDrive<ShownPicture>.Of(i => ShownOf(PicturePart.Drive1 + i)),
-        Board = ShownOf(PicturePart.Board),
-    };
 
     private void Forget() => (_shown, _found, _named, _fromAbove) = (null, null, null, null);
 
@@ -368,7 +361,43 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         public (int? Color, int Strength, int Level)? Drawn;
         public long Used;
 
-        public void Dispose() => Picture.Dispose();
+        /// <summary>Its outline and glow, if it has any, and how far that reaches.</summary>
+        public Bitmap? Around;
+        public int Reach;
+        private readonly DistanceField _far = new();
+        private int _measured = -1;
+        private object? _around;
+
+        public Bitmap Surrounded(PictureLook look, float scale, int reach, Color color)
+        {
+            object wanted = (reach, scale, look.Outline, look.OutlineColor ?? color, look.Glow, look.GlowStrength, look.GlowColor ?? color);
+            if (Around is not null && wanted.Equals(_around))
+                return Around;
+            if (_measured != reach)
+            {
+                _far.Measure(plain.Data, plain.Width, plain.Height, reach);
+                _far.Trim();
+            }
+            (_measured, _around, Reach) = (reach, wanted, reach);
+            var size = new Size(plain.Width + 2 * reach, plain.Height + 2 * reach);
+            var pixels = new int[size.Width * size.Height];
+            Surround.Paint(_far.Values, pixels, pixels.Length, Surround.WidthOf(look, scale), look.OutlineColor ?? color, look.Glow * scale, look.GlowStrength, look.GlowColor ?? color);
+            if (Around?.Size != size)
+            {
+                Around?.Dispose();
+                Around = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+            }
+            var bits = Around.LockBits(new Rectangle(Point.Empty, size), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bits.Scan0, pixels.Length);
+            Around.UnlockBits(bits);
+            return Around;
+        }
+
+        public void Dispose()
+        {
+            Picture.Dispose();
+            Around?.Dispose();
+        }
     }
 
     private const int MostReady = 20; // one for each part in the window, and in the window where they're chosen, and those in modules
@@ -391,37 +420,49 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     /// <summary>While the window's edges are dragged, the pictures are stretched from the size they had: to size them properly takes too long for each step of that.</summary>
     public bool Hurried { get; set; }
 
-    /// <summary>Draws a part's picture. The colored ones are kept, so this is only work when a value has changed.</summary>
-    public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, Level now, int warmFrom, int hotAbove, Palette palette)
+    /// <summary>A picture at that size; or while the user is in a hurry, at the one it had.</summary>
+    /// <returns>Null if it was deleted meanwhile: the next time it's looked for, there's another.</returns>
+    private Ready? ReadyFor(Size size, ShownPicture shown, out bool stretched)
     {
-        if (area.Width < 1 || area.Height < 1)
-            return;
-        var ready = _ready.Find(r => r.Id == shown.Id && r.Plain.Width == area.Width && r.Plain.Height == area.Height);
+        stretched = false;
+        var ready = _ready.Find(r => r.Id == shown.Id && r.Plain.Width == size.Width && r.Plain.Height == size.Height);
         if (ready is null && Hurried && _ready.Where(r => r.Id == shown.Id && r.Drawn is not null).MaxBy(r => r.Used) is { } last)
         {
-            var state = g.Save();
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImage(last.Picture, area);
-            g.Restore(state);
-            return;
+            stretched = true;
+            return last;
         }
         if (ready is null)
         {
             if (Source(shown.Id) is not { } source)
-                return; // deleted meanwhile: the next time it's looked for, there's another
+                return null;
             if (_ready.Count >= MostReady && _ready.MinBy(r => r.Used) is { } oldest)
             {
                 _ready.Remove(oldest);
                 oldest.Dispose();
             }
-            _ready.Add(ready = new Ready(shown.Id, source.Sized(area.Width, area.Height)));
+            _ready.Add(ready = new Ready(shown.Id, source.Sized(size.Width, size.Height)));
             _tidy.Stop();
             _tidy.Start();
         }
         ready.Used = Environment.TickCount64;
+        return ready;
+    }
 
-        var color = Tint.ColorOf(now, look.Color, warmFrom, hotAbove, palette);
+    /// <summary>Draws a part's picture. The colored ones are kept, so this is only work when a value has changed.</summary>
+    public void Paint(Graphics g, Rectangle area, ShownPicture shown, PictureLook look, Level now, int warmFrom, int hotAbove, Palette palette)
+    {
+        if (area.Width < 1 || area.Height < 1 || ReadyFor(area.Size, shown, out bool stretched) is not { } ready)
+            return;
+        if (stretched)
+        {
+            var state = g.Save();
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(ready.Picture, area);
+            g.Restore(state);
+            return;
+        }
+        var color = Tint.ColorOf(now, look, warmFrom, hotAbove, palette);
         const int steps = 4; // to a row of pixels
         int level = look.Fill && now.Load is int full ? (int)Math.Round(Math.Clamp(full, 0, 100) / 100.0 * area.Height * steps) : area.Height * steps;
         var wanted = (color?.ToArgb(), look.Strength, level);

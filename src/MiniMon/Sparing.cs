@@ -22,7 +22,7 @@ internal sealed record Sparing(string Name, long Without, int MostPicture, float
     public Contents Of(Contents all) => all with
     {
         Without = all.Without | Without,
-        Pictures = all.Pictures is { } pictures ? pictures with { Size = Math.Min(pictures.Size, MostPicture) } : null,
+        Pictures = all.Pictures is { } pictures ? pictures with { Size = Math.Min(pictures.Size, MostPicture), Most = Math.Min(pictures.Most, MostPicture) } : null,
         Graphs = Without == 0 ? all.Graphs : default,
     };
 

@@ -49,10 +49,10 @@ internal sealed partial class MainForm
             if (other != id && !Modules.IsComponent(other))
                 shown &= ~Modules.Mask(Modules.Taken(other));
         }
-        bool picture = Modules.IsComponent(id) && _settings.Look.Pictures.Released;
+        bool picture = Modules.PictureOf(id) is PicturePart part && _settings.Look.PictureOf(part).Released;
         if (picture)
             shown &= ~Modules.Mask(Modules.Shown(id).Where(IsMissing));
-        return ReadoutContents with { Without = ~shown, Pictures = picture ? _pictures.Shown(_settings.Look.Pictures.Size) : null };
+        return ReadoutContents with { Without = ~shown, Pictures = picture ? _pictures.Shown(_settings.Look) : null };
     }
 
     /// <summary>What's no longer shown in the MiniMon window.</summary>

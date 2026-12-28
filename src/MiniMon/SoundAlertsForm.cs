@@ -61,7 +61,7 @@ internal sealed class SoundAlertsForm : DarkForm
     {
         var sound = Choose(206, y, 190);
         sound.DrawMode = DrawMode.OwnerDrawFixed;
-        sound.MaxDropDownItems = 22;
+        sound.MaxDropDownItems = 27;
         sound.DropDownWidth = (int)(sound.Width * 1.25);
         sound.DrawItem += DrawSound;
         int last = 0;

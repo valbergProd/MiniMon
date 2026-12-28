@@ -8,7 +8,7 @@ namespace MiniMon;
 /// what's known of it: how many fans a card has, what a processor of its socket looks like, how many memory modules there are,
 /// what kind of drive it is, how large a motherboard. None has a maker's look or sign.
 /// </summary>
-internal static class Drawings
+internal static partial class Drawings
 {
     private static readonly Color Gold = Color.FromArgb(0xD2, 0xA8, 0x4C), Board = Color.FromArgb(0x20, 0x3A, 0x33);
 
@@ -283,15 +283,7 @@ internal static class Drawings
             Box(g, Gray(0xB0), w - 34, along, 20, 11);
         }
 
-        using var lid = family switch
-        {
-            "LGA1700" or "LGA1851" => Polygon(80, 44, w - 80, 44, w - 62, 62, w - 62, 184, w - 40, 206, w - 40, h - 206, w - 62, h - 184, w - 62, h - 62, w - 80, h - 44,
-                80, h - 44, 62, h - 62, 62, h - 184, 40, h - 206, 40, 206, 62, 184, 62, 62),
-            "LGA1200" or "LGA1151" or "LGA1155" or "LGA2011" => Polygon(92, 62, 196, 62, 214, 40, w - 214, 40, w - 196, 62, w - 92, 62, w - 74, 80, w - 74, h - 80, w - 92, h - 62,
-                w - 196, h - 62, w - 214, h - 40, 214, h - 40, 196, h - 62, 92, h - 62, 74, h - 80, 74, 80),
-            "AM5" => Octopus(w, h),
-            _ => Rounded(38, 38, w - 77, h - 77, 26),
-        };
+        using var lid = LidOf(family, w, h);
         if (family == "AM5") // the parts that stand in the lid's gaps
         {
             foreach (var (x, y) in new[] { (w / 2 - 34, 48f), (w / 2 - 34, h - 84), (48f, h / 2 - 26), (w - 92, h / 2 - 26) })
@@ -309,6 +301,16 @@ internal static class Drawings
         }
         Engrave(g, name.Replace(" Core ", " Core\n").Replace(" Ryzen ", " Ryzen\n").Replace("Threadripper ", "Threadripper\n"), new RectangleF(edge + 22, edge, w - 2 * edge - 44, h - 2 * edge), Gray(0x3E), 58);
     }
+
+    private static GraphicsPath LidOf(string family, float w, float h) => family switch
+    {
+        "LGA1700" or "LGA1851" => Polygon(80, 44, w - 80, 44, w - 62, 62, w - 62, 184, w - 40, 206, w - 40, h - 206, w - 62, h - 184, w - 62, h - 62, w - 80, h - 44,
+            80, h - 44, 62, h - 62, 62, h - 184, 40, h - 206, 40, 206, 62, 184, 62, 62),
+        "LGA1200" or "LGA1151" or "LGA1155" or "LGA2011" => Polygon(92, 62, 196, 62, 214, 40, w - 214, 40, w - 196, 62, w - 92, 62, w - 74, 80, w - 74, h - 80, w - 92, h - 62,
+            w - 196, h - 62, w - 214, h - 40, 214, h - 40, 196, h - 62, 92, h - 62, 74, h - 80, 74, 80),
+        "AM5" => Octopus(w, h),
+        _ => Rounded(38, 38, w - 77, h - 77, 26),
+    };
 
     /// <summary>The lid of an AM5 processor: eight arms with gaps between them.</summary>
     private static GraphicsPath Octopus(float w, float h)

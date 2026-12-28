@@ -47,11 +47,19 @@ internal static class Tint
     /// <summary>The color for what a part shows, if it gets one.</summary>
     public static Color? ColorOf(Level now, PictureColor from, int warmFrom, int hotAbove, Palette palette)
     {
-        int? by = from switch { PictureColor.None => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
+        int? by = from switch { PictureColor.None or PictureColor.Fixed => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
         if (now.IsDrive && (from == PictureColor.Load ? now.Load is not null : now.Temp is null))
             (warmFrom, hotAbove) = (hotAbove, View.FullFrom(hotAbove)); // it's by how full it is
         return by is int value ? ColorOf(value, warmFrom, hotAbove, palette) : null;
     }
+
+    /// <summary>The same for a look, which may have a color of its own.</summary>
+    public static Color? ColorOf(Level now, PictureLook look, int warmFrom, int hotAbove, Palette palette) =>
+        look.Color == PictureColor.Fixed ? look.Tint ?? palette.Cool : ColorOf(now, look.Color, warmFrom, hotAbove, palette);
+
+    /// <summary>The color of its outline and its glow, if they have none of their own: that of what it shows, also where the picture itself doesn't.</summary>
+    public static Color AroundOf(Level now, PictureLook look, int warmFrom, int hotAbove, Palette palette) =>
+        ColorOf(now, look, warmFrom, hotAbove, palette) ?? ColorOf(now, PictureColor.Temperature, warmFrom, hotAbove, palette) ?? palette.Cool;
 
     /// <summary>From one color to another the way they are in a rainbow: green gets to amber by yellow, not by the mud between the two. White and gray aren't in it: they're mixed.</summary>
     private static Color Toward(Color a, Color b, double share)
@@ -90,6 +98,10 @@ internal static class Tint
         Rows(p, tones, color, share, level, (y, row) => Marshal.Copy(row, 0, bits.Scan0 + y * bits.Stride, p.Width));
         to.UnlockBits(bits);
     }
+
+    /// <summary>The same, into plain pixels that are there already.</summary>
+    public static void Into(int[] to, Pixels p, Tones tones, Color? color, double share, double level = 1) =>
+        Rows(p, tones, color, share, level, (y, row) => row.CopyTo(to, y * p.Width));
 
     private static void Rows(Pixels p, Tones tones, Color? color, double share, double level, Action<int, int[]> done)
     {

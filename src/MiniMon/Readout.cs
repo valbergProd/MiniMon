@@ -1144,7 +1144,7 @@ internal sealed class Readout : IDisposable
             if (PictureSet.PartOf(item) is PicturePart part)
             {
                 // It goes with its values: without any, it would show nothing.
-                var its = component is null || !_shown.Has(item) || _shown.Pictures is not { } pictures ? Size.Empty : pictures[part].At(_scale * _look.TextSize / 100 * pictures.Size / 100);
+                var its = component is null || !_shown.Has(item) || _shown.Pictures is not { } pictures ? Size.Empty : pictures.RoomFor(part, PictureScale);
                 return its.IsEmpty ? null : new Placed(default, null, null, its.Width) { Picture = (part, its) };
             }
             var cell = Drives.Kind(item) switch
@@ -1407,12 +1407,40 @@ internal sealed class Readout : IDisposable
         g.Restore(state);
     }
 
-    /// <summary>Draws the pictures of the hardware, in the colors of what they show.</summary>
-    public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter)
+    /// <summary>The pictures get larger with the text.</summary>
+    private float PictureScale => _scale * _look.TextSize / 100;
+
+    /// <summary>The pictures of the hardware, each with where it is. Not a live motherboard.</summary>
+    public IEnumerable<PictureNow> Pictured(Point origin, View v, Palette palette)
     {
+        if (_shown.Pictures is not { } pictures)
+            yield break;
         foreach (var (part, area) in _pictures)
-            if (part != PicturePart.Board || !_shown.Pictures!.IsLive)
-                painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), _shown.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
+        {
+            if (part == PicturePart.Board && pictures.IsLive)
+                continue;
+            var its = new Rectangle(area.Location + (Size)origin, area.Size);
+            its.Inflate(-pictures.AroundOf(part, PictureScale), -pictures.AroundOf(part, PictureScale));
+            yield return new PictureNow(part, its, pictures[part], _look.PictureOf(part), v.Levels[part], PictureScale, _look.WarmFrom, _look.HotAbove, palette);
+        }
+    }
+
+    /// <summary>Draws the pictures of the hardware, in the colors of what they show.</summary>
+    /// <param name="moving">Those that something else draws.</param>
+    public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter, Func<PictureNow, bool>? moving = null)
+    {
+        if (_pictures.Count == 0)
+            return;
+        var all = Pictured(origin, v, palette).Where(p => moving?.Invoke(p) != true).ToList();
+        foreach (var picture in all.Where(p => !p.Shown.IsModel)) // first what shines on the others
+            painter.PaintAround(g, picture);
+        foreach (var picture in all)
+        {
+            if (picture.Shown.IsModel)
+                painter.PaintModel(g, picture);
+            else
+                painter.Paint(g, picture.Area, picture.Shown, picture.Look, picture.Level, picture.WarmFrom, picture.HotAbove, palette);
+        }
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>

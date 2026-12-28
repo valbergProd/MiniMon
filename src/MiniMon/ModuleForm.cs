@@ -114,7 +114,7 @@ internal sealed class ModuleForm : Form
     }
 
     /// <summary>Whether it has a picture of the hardware.</summary>
-    private bool HasPicture => Modules.IsComponent(Id) && CurrentLook.Pictures.Released;
+    private bool HasPicture => Modules.PictureOf(Id) is PicturePart part && CurrentLook.PictureOf(part).Released;
 
     private IEnumerable<FrameSetup> Arrangements => Modules.Arrangements(Id, item => PictureSet.PartOf(item) is null ? _main.IsShown(item) : HasPicture).Select(a => FrameSetup.Arrangement(a));
 
@@ -283,8 +283,30 @@ internal sealed class ModuleForm : Form
         var layers = new (double, Action<Graphics>)[] { (1, PaintBelow), (_main.TextOpacity, PaintText), (1, PaintEdge) };
         if (_main.TextOpacity >= 1) // all the same: one layer will do
             layers = new (double, Action<Graphics>)[] { (1, g => { PaintBelow(g); PaintText(g); PaintEdge(g); }) };
+        _surface.Moving = MovingPicture is null ? null : DrawMotion;
         _surface.Show(Handle, ClientSize, Chrome.Background(Shape, _main.IsMinimal, _dpi, ClientSize), _main.CurrentPalette.Background, _main.BackgroundOpacity,
             Shape.Rounded ? S(8) : 0, layers);
+    }
+
+    /// <summary>The 3D model in it, if that moves.</summary>
+    internal PictureNow? MovingPicture => HasPicture && _main.Animated ? _readout?.Pictured(_origin, _main.CurrentView, _main.CurrentPalette).FirstOrDefault(p => p.Shown.IsModel && p.Look.Moves) : null;
+
+    /// <summary>What <see cref="_surface"/> draws over the finished window each time.</summary>
+    private void DrawMotion(int[] pixels, Size size, List<Rectangle> touched)
+    {
+        if (MovingPicture is { } moving)
+            _main.Hardware.DrawModel(pixels, size, moving, touched);
+    }
+
+    /// <summary>The model has turned a little.</summary>
+    internal void MoveModel()
+    {
+        if (!Visible || _drawingScheduled || MovingPicture is not { } moving || _main.IsCovered(this, moving.Area))
+            return;
+        if (SeeThrough)
+            _surface.Move(Handle);
+        else
+            Invalidate(Rectangle.Inflate(moving.Area, S(4), S(4)));
     }
 
     private Backdrop? _backdrop;
@@ -328,7 +350,7 @@ internal sealed class ModuleForm : Form
             return;
         }
         _readout?.PaintBoxes(g, _origin, _main.IsMinimal, Behind);
-        _readout?.PaintPictures(g, _origin, _main.CurrentView, palette, _main.Pictures);
+        _readout?.PaintPictures(g, _origin, _main.CurrentView, palette, _main.Pictures, _main.IsDrawnMoving);
         _readout?.PaintGraphs(g, _origin, _main.History, palette, _main.IsMinimal, _hover.Mark, Behind);
     }
 

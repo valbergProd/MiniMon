@@ -374,6 +374,10 @@ internal sealed partial class MainForm
         public bool IsShown(GridItem item) => Use.Setup.Has(item);
         public void ChoosePictures() { } // it has none
         public void ArrangeBoard() { }
+        public void PaintPicture(Graphics g, Rectangle area, PicturePart part) { }
+        public PicturePart? Previewed { set { } }
+        public void TurnModel(PicturePart part, double right, double down) { }
+        public bool Animated => false;
         public Reading Extra
         {
             get => Use.Setup.Readings & Reading.Extra;

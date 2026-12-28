@@ -227,6 +227,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
         _fpsTimer.Tick += (_, _) => TickFps();
         _boardTimer.Tick += (_, _) => MoveBoard();
+        _modelTimer.Tick += (_, _) => MoveModels();
         UpdateWanted();
         UpdateFps();
     }
@@ -584,7 +585,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     internal double TextOpacity => 1 - _settings.TextTransparency / 100.0;
 
     /// <summary>Whether anything is see-through: then the window is drawn by <see cref="DrawSeeThrough"/>. The classic design is always solid.</summary>
-    private bool SeeThrough => _minimal && (_settings.Transparency > 0 || _settings.TextTransparency > 0 || !Chrome.Fills(_settings.Look, _minimal, _scale) || BoardMoves);
+    private bool SeeThrough => _minimal && (_settings.Transparency > 0 || _settings.TextTransparency > 0 || !Chrome.Fills(_settings.Look, _minimal, _scale) || BoardMoves || ModelsMove);
 
     /// <summary>Makes the window's background and text as see-through as chosen.</summary>
     private void ApplyTransparency()
@@ -641,9 +642,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var layers = new (double, Action<Graphics>)[] { (1, g => { PaintBacking(g); PaintBoxes(g); }), (TextOpacity, PaintTextAndList), (1, PaintGearAndFrame) };
         if (TextOpacity >= 1) // all the same: one layer will do
             layers = new (double, Action<Graphics>)[] { (1, g => { PaintBacking(g); PaintBoxes(g); PaintTextAndList(g); PaintGearAndFrame(g); }) };
-        _surface.Moving = BoardMoves ? DrawBoardMotion : null;
+        _surface.Moving = BoardMoves || ModelsMove ? DrawMotion : null;
         _surface.Show(Handle, ClientSize, background, Palette.Background, BackgroundOpacity, radius, layers);
         UpdateBoardMotion();
+        UpdateModelMotion();
     }
 
     /// <summary>Something changed in a see-through window, which Windows doesn't ask to be painted: draw it soon.</summary>
@@ -1138,7 +1140,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             Board = HasBox(GridItem.BoardName) || HasBox(GridItem.BoardPicture) ? NameOf(LookColor.BoardLabel) ?? (IsLive ? "Motherboard" : null) : null,
         },
         // Only then is it found out what's in the PC, which takes a moment.
-        Pictures = !HasPictures ? null : _pictures.Shown(_settings.Look.Pictures.Size) is var pictures && IsLive ? pictures with { Board = PlanOfBoard(_settings.Look.Board).Shown, IsLive = true } : pictures,
+        Pictures = !HasPictures ? null : _pictures.Shown(_settings.Look) is var pictures && IsLive ? pictures with { Board = PlanOfBoard(_settings.Look.Board).Shown with { Percent = _settings.Look.PictureOf(PicturePart.Board).Size }, IsLive = true } : pictures,
     };
 
     /// <summary>What to call the GPU, RAM or CPU, if not just that; or a drive ("SSD C:") or the motherboard, if there is one.</summary>
@@ -2379,6 +2381,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             _gearMenu.Dispose();
             _readout.Dispose();
             _boardTimer.Dispose();
+            _modelTimer.Dispose();
             _board.Dispose();
             _pictures.Dispose();
             _surface.Dispose();
@@ -2526,6 +2529,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                     Apply(view);
                     LookAtBoard(readings);
                     BoardChanged();
+                    UpdateModelMotion();
                     ApplyOverheat(hot);
                     if (rows is not null && _processesOpen)
                         _processPanel.SetRows(rows);
@@ -2680,7 +2684,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     private void PaintBoxes(Graphics g)
     {
         _readout.PaintBoxes(g, _readoutOrigin, _minimal, Behind);
-        _readout.PaintPictures(g, _readoutOrigin, _view, Palette, _pictures);
+        _readout.PaintPictures(g, _readoutOrigin, _view, Palette, _pictures, IsDrawnMoving);
         PaintBoard(g);
         _readout.PaintGraphs(g, _readoutOrigin, _history, Palette, _minimal, _graphHover.Mark, Behind);
     }

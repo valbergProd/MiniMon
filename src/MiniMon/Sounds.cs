@@ -33,6 +33,12 @@ internal static class Sounds
         ("Smoke detector", 1.5, t => t % 0.5 < 0.32 ? Soft(3100, t) * 0.6 : 0),
         ("Klaxon", 1.8, t => t % 0.9 < 0.72 ? Brass(t % 0.9 < 0.2 ? 220 * (t % 0.9) + 300 * (t % 0.9) * (t % 0.9) : 340 * (t % 0.9) - 12) * 0.8 : 0),
         ("Morse SOS", 2.4, t => "1010100011101110111000101010"[Math.Min(27, (int)(t / 0.085))] == '1' ? Sine(760, t) * 0.7 : 0),
+        // Darker ones. They have overtones as well, or a small loudspeaker would play nothing of them.
+        ("Deep drone", 2.8, t => (Soft(55, t) + Soft(55.7, t) + 0.6 * Soft(82.4, t) + 0.35 * Sine(116.5, t)) * 0.3 * Math.Sin(Math.PI * t / 2.8)),
+        ("Funeral bell", 3.6, t => (0.5 * Sine(82.4, t) * Fade(t, 0.7) + Sine(164.8, t) * Fade(t, 1.1) + 0.8 * Sine(196, t) * Fade(t, 1.5) + 0.5 * Sine(247, t) * Fade(t, 2) + 0.5 * Sine(329.6, t) * Fade(t, 2.4) + 0.3 * Sine(494, t) * Fade(t, 4) + 0.15 * Sine(880, t) * Fade(t, 9)) * 0.36),
+        ("Heartbeat", 2.1, t => Beat(t, 0) + 0.75 * Beat(t, 0.27) + Beat(t, 1) + 0.75 * Beat(t, 1.27)),
+        ("Growl", 1.7, t => (Brass(58 * t - 5 * t * t) * (0.62 + 0.38 * Sine(27, t)) + 0.18 * Noise(Math.Floor(t * 900) / 900)) * Math.Min(1, t * 9) * Math.Min(1, (1.7 - t) * 2.2) * 0.85),
+        ("Abyss", 3, t => (Soft(1, 130 * t - 16 * t * t) * 0.55 + Soft(1, 65 * t - 8 * t * t) * 0.4 + 0.3 * Sine(1, 195 * t - 24 * t * t)) * Math.Min(1, t * 4) * Fade(t, 0.55) * Math.Min(1, (3 - t) * 2)),
     };
 
     private static double Sine(double hertz, double t) => Math.Sin(2 * Math.PI * hertz * t);
@@ -42,6 +48,9 @@ internal static class Sounds
     private static double Bell(double t, double from, double hertz) => t < from ? 0 : (Sine(hertz, t - from) + 0.4 * Sine(hertz * 2, t - from) * Fade(t - from, 2) + 0.25 * Sine(hertz * 3, t - from) * Fade(t - from, 4)) * Fade(t - from, 3) * 0.5;
     private static double Wood(double t, double from, double hertz) => t < from ? 0 : (Sine(hertz, t - from) * Fade(t - from, 9) + 0.5 * Sine(hertz * 3.93, t - from) * Fade(t - from, 30)) * 0.6;
     private static double Thud(double t, double from, double hertz) => t < from ? 0 : (Sine(1, hertz * (t - from) - 200 * (t - from) * (t - from)) * Fade(t - from, 22) + 0.3 * Noise(t) * Fade(t - from, 90)) * 0.9;
+    /// <summary>A heart, from close by.</summary>
+    private static double Beat(double t, double from) => t < from ? 0 : Math.Tanh(1.6 * Sine(1, 62 * (t - from) + 2.2 * (1 - Fade(t - from, 18)))) * Fade(t - from, 13) * Math.Min(1, (t - from) * 140);
+
     /// <summary>A buzzing tone, from how many waves have gone by.</summary>
     private static double Brass(double waves) => (Sine(1, waves) + 0.7 * Sine(2, waves) + 0.5 * Sine(3, waves) + 0.35 * Sine(4, waves) + 0.25 * Sine(5, waves) + 0.15 * Sine(6, waves)) / 1.9;
 

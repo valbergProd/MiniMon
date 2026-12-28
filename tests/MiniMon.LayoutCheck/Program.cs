@@ -960,6 +960,33 @@ for (int gray = 0; gray < 256; gray += 5)
         saved.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
     Check("the pictures' look is kept", saved.Pictures == own.Pictures && !new Look().Save().Any(l => l.StartsWith("Look.Pictures")));
     Check("a strange one is the standard one", PictureLook.Parse("") == PictureLook.Default && PictureLook.Parse("x|Purple|maybe|-5|?") == PictureLook.Default with { Strength = PictureLook.MinStrength } && PictureLook.Parse("9999").Size == PictureLook.MaxSize);
+
+    // All of a look, a part's own, and what both take in the window.
+    var complete = new PictureLook(80, PictureColor.Fixed, Fill: false, Strength: 55, Released: true)
+    {
+        Tint = Color.FromArgb(1, 2, 3), Outline = 3, OutlineColor = Color.FromArgb(200, 100, 50), Glow = 22, GlowStrength = 45, GlowColor = Color.FromArgb(9, 99, 199),
+        Shape = PictureShape.Solid, Turn = -170, Tilt = 88, Roll = 33, Speed = -44, Random = true,
+    };
+    Check("all of a picture's look is kept", PictureLook.Parse(complete.Save()) == complete);
+    foreach (var one in new[] { complete with { Tint = null, GlowColor = null }, PictureLook.Default with { Glow = 1 }, PictureLook.Default with { Shape = PictureShape.Model }, PictureLook.Default with { Speed = 0 }, PictureLook.Default with { OutlineColor = Color.FromArgb(0, 0, 0) } })
+        Check($"so is each thing in it: {one.Save()}", PictureLook.Parse(one.Save()) == one);
+    Check("what's not used isn't written", PictureLook.Default.Save().Count(c => c == '|') == 4 && PictureLook.Parse("230|Load|False|35|True") == own.Pictures);
+    Check("nothing goes beyond its limits", PictureLook.Parse("100|None|True|70|False|x|99||99|900||Ball|999|-999|999|999|maybe") is { Outline: PictureLook.MaxOutline, Glow: PictureLook.MaxGlow, GlowStrength: 100, Shape: PictureShape.Flat, Turn: 180, Tilt: -90, Roll: 180, Speed: PictureLook.MaxSpeed, Random: false, Tint: null });
+    own.SetPicture(PicturePart.Gpu, complete);
+    own.SetPicture(PicturePart.Drive2, own.Pictures with { Size = 60 });
+    own.SetPicture(PicturePart.Cpu, own.Pictures);
+    Check("a part can have a look of its own, and the others don't", own.PictureOf(PicturePart.Gpu) == complete && own.PictureOf(PicturePart.Ram) == own.Pictures && own.HasOwnPicture(PicturePart.Drive2) && !own.HasOwnPicture(PicturePart.Cpu));
+    var again = new Look();
+    foreach (var line in own.Save())
+        again.Load(line.Split('=', 2)[0], line.Split('=', 2)[1]);
+    Check("that's kept", Enum.GetValues<PicturePart>().All(p => again.PictureOf(p) == own.PictureOf(p) && again.HasOwnPicture(p) == own.HasOwnPicture(p)) && again.Snapshot() == own.Snapshot());
+    own.ChangePictures(p => p with { Glow = 7 });
+    Check("a change to all is one to those, too, and only of that", own.Pictures.Glow == 7 && own.PictureOf(PicturePart.Gpu) == complete with { Glow = 7 } && own.PictureOf(PicturePart.Drive2).Size == 60);
+    own.ChangePictures(p => p with { Size = 90 });
+    own.SetPicture(PicturePart.Gpu, null);
+    Check("one that's the same as all has none", !own.HasOwnPicture(PicturePart.Drive2) && !own.HasOwnPicture(PicturePart.Gpu) && !own.Save().Any(l => l.StartsWith("Look.Picture.")));
+    var set = new PictureSet(new ShownPicture("a", 150, 50) { Percent = 200, Around = 10 }, new ShownPicture("b", 150, 50), default, 100);
+    Check("each takes the room of its own size, and that around it", set.RoomFor(PicturePart.Gpu, 1) == new Size(320, 120) && set.RoomFor(PicturePart.Ram, 1) == new Size(150, 50) && set.RoomFor(PicturePart.Cpu, 1).IsEmpty && (set with { Most = 50 }).RoomFor(PicturePart.Gpu, 2) == new Size(190, 90));
     Check("a picture is as large as goes into its room", new ShownPicture("", 1000, 100).At(1) == new Size(150, 15) && new ShownPicture("", 100, 1000).At(2) == new Size(17, 168) && new ShownPicture("", 0, 5).At(1).IsEmpty);
 }
 

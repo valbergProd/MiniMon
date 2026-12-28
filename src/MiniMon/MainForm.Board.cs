@@ -87,7 +87,7 @@ internal sealed partial class MainForm
                     text = Text((null, drive.Temp), (null, drive.Free));
                     break;
             }
-            var color = Tint.ColorOf(level, look.Pictures.Color, look.WarmFrom, look.HotAbove, Palette);
+            var color = Tint.ColorOf(level, look.Pictures, look.WarmFrom, look.HotAbove, Palette);
             spots.Add(new SpotNow(spot, picture, level, color ?? Palette.Peak, text));
         }
         var ram = _pictures[PicturePart.Ram];
@@ -314,7 +314,7 @@ internal sealed partial class MainForm
         double seconds = Stopwatch.GetElapsedTime(_boardMovedAt).TotalSeconds;
         _boardMovedAt = Stopwatch.GetTimestamp();
         if (_boardSteps++ % 15 == 0)
-            _boardCovered = IsBoardCovered();
+            _boardCovered = IsCovered(this, _board.Area);
         if (_boardCovered || _pictures.Hurried || _drawingScheduled)
             return;
         _board.Motion.Step(seconds);
@@ -328,14 +328,14 @@ internal sealed partial class MainForm
             _board.Motion.Draw(pixels, size, _board.Area.Location, touched);
     }
 
-    /// <summary>Whether another window hides all of it, or it's on another desktop. One that can be seen through doesn't count.</summary>
-    private bool IsBoardCovered()
+    /// <summary>Whether another window hides all of an area in one of MiniMon's, or it's on another desktop. One that can be seen through doesn't count.</summary>
+    internal bool IsCovered(Form form, Rectangle area)
     {
         static bool IsCloaked(IntPtr window) => DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
-        if (IsCloaked(Handle))
+        if (IsCloaked(form.Handle))
             return true;
-        var area = RectangleToScreen(_board.Area);
-        var above = GetWindow(Handle, GW_HWNDPREV);
+        area = form.RectangleToScreen(area);
+        var above = GetWindow(form.Handle, GW_HWNDPREV);
         for (int i = 0; above != IntPtr.Zero && i < 256; i++, above = GetWindow(above, GW_HWNDPREV))
         {
             if (IsWindowVisible(above) && !IsIconic(above) && GetWindowRect(above, out var r) && Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom).Contains(area)

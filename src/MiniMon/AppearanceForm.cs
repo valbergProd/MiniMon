@@ -44,6 +44,18 @@ internal interface IAppearanceHost
     /// <summary>Settings → Live motherboard: what's where on it.</summary>
     void ArrangeBoard();
 
+    /// <summary>Draws a part as its picture looks now, in the middle of an area.</summary>
+    void PaintPicture(Graphics g, Rectangle area, PicturePart part);
+
+    /// <summary>Whose 3D model is drawn that way: it moves there too, if it does.</summary>
+    PicturePart? Previewed { set; }
+
+    /// <summary>One that tumbles by chance is turned by hand, in degrees.</summary>
+    void TurnModel(PicturePart part, double right, double down);
+
+    /// <summary>Whether anything moves: Windows can be told that nothing is to.</summary>
+    bool Animated { get; }
+
     /// <summary>Which of the extra values are shown.</summary>
     Reading Extra { get; set; }
 
@@ -74,7 +86,7 @@ internal interface IAppearanceHost
 /// else it has to the right. Every change shows in MiniMon at once, but
 /// is only kept with Save; closing the panel without saving asks.
 /// </summary>
-internal sealed class AppearanceForm : Form
+internal sealed partial class AppearanceForm : Form
 {
     private static readonly Color Back = Color.FromArgb(0x20, 0x20, 0x22), Field = Color.FromArgb(0x2E, 0x2E, 0x31),
         Line = Color.FromArgb(0x45, 0x45, 0x48), Text1 = Color.FromArgb(0xE6, 0xE6, 0xE6), Text2 = Color.FromArgb(0x96, 0x96, 0x9A),
@@ -85,7 +97,8 @@ internal sealed class AppearanceForm : Form
     {
         ("All text", new (LookColor?, string)[] { (null, "Font"), (LookColor.Outline, "Outline"), (LookColor.Divider, "Dividers") }),
         ("Automatic colors", new (LookColor?, string)[] { (LookColor.Low, "Low"), (LookColor.Medium, "Medium"), (LookColor.High, "High") }),
-        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (null, PicturesRow), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
+        ("Window", new (LookColor?, string)[] { (LookColor.Background, "Background"), (LookColor.Border, "Window outline"), (LookColor.GridLine, "Frame setup"), (LookColor.GraphCool, "Graphs"), (LookColor.Arrow, "Arrow"), (LookColor.Gear, "Gear") }),
+        (PicturesHeading, new (LookColor?, string)[] { (null, PicturesRow) }),
         ("GPU", new (LookColor?, string)[] { (LookColor.GpuLabel, "Name"), (LookColor.GpuTemp, "Temperature"), (LookColor.GpuLoad, "Load"), (LookColor.GpuMemory, "VRAM used"), (LookColor.GpuFree, "VRAM free") }),
         ("RAM", new (LookColor?, string)[] { (LookColor.RamLabel, "Name"), (LookColor.RamTemp, "Temperature"), (LookColor.RamMemory, "Used"), (LookColor.RamFree, "Free") }),
         ("CPU", new (LookColor?, string)[] { (LookColor.CpuLabel, "Name"), (LookColor.CpuTemp, "Temperature"), (LookColor.CpuLoad, "Load") }),
@@ -106,7 +119,7 @@ internal sealed class AppearanceForm : Form
     private const string BoardHeading = "Motherboard";
 
     private static readonly (string Heading, (LookColor? What, string Name)[] Items) OverlayGroup = ("Overlay", new (LookColor?, string)[] { (null, ShowsRow), (null, PlaceRow) });
-    private const string ShowsRow = "What it shows", PlaceRow = "Where it is", PicturesRow = "Hardware pictures";
+    private const string ShowsRow = "What it shows", PlaceRow = "Where it is";
 
     /// <param name="Name">Empty for a heading.</param>
     /// <param name="What">Null for something without a color (the font).</param>
@@ -114,6 +127,10 @@ internal sealed class AppearanceForm : Form
     private sealed record Row(string Heading, string Name, LookColor? What, Part? Of = null)
     {
         public bool IsHeading => Name.Length == 0;
+
+        /// <summary>How a picture looks: <see cref="Picture"/>'s, or all of them.</summary>
+        public bool IsImage => What is null && Name is ImageRow or ModelRow;
+        public PicturePart? Picture { get; init; }
 
         /// <summary>The heading where the extra values are chosen.</summary>
         public bool IsExtras => IsHeading && Heading == Extras.Title;
@@ -133,7 +150,7 @@ internal sealed class AppearanceForm : Form
     }
 
     /// <summary>The settings below the color, of which only those for what's selected are shown.</summary>
-    private enum Page { None, Text, Font, Background, Outline, Dividers, Frame, Grid, Pictures, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
+    private enum Page { None, Text, Font, Background, Outline, Dividers, Frame, Grid, Pictures, Image, Model, Graphs, Arrow, Gear, Limits, Shows, Place, Extras }
 
     private readonly List<(Control Control, Page Page)> _pages = new();
     private Page _making; // the page that controls being made belong to
@@ -165,10 +182,7 @@ internal sealed class AppearanceForm : Form
     private readonly ComboBox _gridSetup, _gridAlign;
     private readonly NumericUpDown _gridLine, _gridCorner, _gridPadding, _gridGap, _gridFill;
     private readonly Button _editBoxes;
-    private readonly List<(CheckBox Box, GridItem Picture)> _pictures = new();
-    private readonly NumericUpDown _pictureSize, _pictureStrength;
-    private readonly ComboBox _pictureColor;
-    private readonly CheckBox _pictureFill, _pictureFlow, _pictureReleased, _boardLive;
+    private readonly CheckBox _showPicture;
     private readonly ComboBox _divider;
     private readonly NumericUpDown _dividerWidth, _dividerHeight;
     private readonly CheckBox _dividerFollows;
@@ -260,9 +274,14 @@ internal sealed class AppearanceForm : Form
         int others = Array.FindIndex(Groups, g => g.Heading == "CPU") + 1;
         foreach (var (heading, items) in host.Overlay is null ? Groups.Take(others).Concat(OtherGroups).Concat(Groups.Skip(others)) : Groups.Prepend(OverlayGroup))
         {
+            if (host.Overlay is not null && heading == PicturesHeading)
+                continue; // it has none
             _list.Items.Add(new Row(heading, "", null, items[0].What is LookColor first && Drives.Has(first) ? Look.PartOf(first) : null));
-            foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear) && i.Name != PicturesRow))
+            foreach (var (what, name) in items.Where(i => host.Overlay is null || i.What is not (LookColor.Arrow or LookColor.Gear)))
                 _list.Items.Add(new Row(heading, name, what));
+            var picture = heading is "GPU" or "RAM" or "CPU" or BoardHeading || items[0].What is LookColor its && Drives.Has(its) ? PictureOf(Look.PartOf(items[0].What!.Value)) : null;
+            if (host.Overlay is null && (picture is not null || heading == PicturesHeading))
+                _list.Items.AddRange(new object[] { new Row(heading, ImageRow, null) { Picture = picture }, new Row(heading, ModelRow, null) { Picture = picture } });
         }
         _list.DrawItem += DrawRow;
         Activated += (_, _) => FillDividerPlaces(); // values may have been turned on or off in Settings
@@ -439,6 +458,10 @@ internal sealed class AppearanceForm : Form
         _showName = Put(Check("Show the name"), x, y + S(53), w, S(22));
         _showName.CheckedChanged += (_, _) => ChangeName(n => n with { Hidden = !_showName.Checked });
         _saveTip.SetToolTip(_showName, "Unchecked, only the values are shown.");
+        // On the page of a whole part, in the same place (see ShowSelected).
+        _showPicture = Put(Check("Show HW image"), x, y + S(53), w, S(22));
+        _showPicture.CheckedChanged += (_, _) => Change(() => ShowImage(PictureOf(SelectedPart)!.Value, _showPicture.Checked));
+        _saveTip.SetToolTip(_showPicture, "A picture of it, in the window or in its own one if it's released.\nHow it looks: HW image and 3D model, below it in the list.");
         // The word that goes with all four status messages, where a value has its format and its graph.
         _statusLabel = Put(Check("Show"), x, y - S(29), S(98), S(24));
         _statusLabel.CheckedChanged += (_, _) => Change(() => _look.StatusLabel = _look.StatusLabel with { On = _statusLabel.Checked });
@@ -560,66 +583,7 @@ internal sealed class AppearanceForm : Form
         _editBoxes = Put(new Button { Text = "Edit boxes…" }, x + S(100), y + S(36), w - S(100), S(27));
         _editBoxes.Click += (_, _) => EditBoxes();
 
-        _making = Page.Pictures;
-        y = S(40);
-        void ChangePictures(Func<PictureLook, PictureLook> change) => Change(() => _look.Pictures = change(_look.Pictures));
-        Put(new Label { Text = "Pictures of your hardware. Their color shows the temperature, and how far up it goes shows the load, or how full a drive is.", ForeColor = Text2 }, x, y, w, S(50));
-        Caption("Shown", y += S(56));
-        // The drives' and the motherboard's below the others', as many side by side as there's room for.
-        int next = x + S(100);
-        foreach (var (text, picture) in new[] { ("GPU", GridItem.GpuPicture), ("RAM", GridItem.RamPicture), ("CPU", GridItem.CpuPicture) }
-            .Concat(Enumerable.Range(0, Drives.All.Count).Select(i => (Drives.TitleOf(i), Drives.At(GridItem.Drive1Picture, i)))).Concat(HardwareNames.Board is null ? [] : new[] { (BoardHeading, GridItem.BoardPicture) }))
-        {
-            int wide = Math.Max(S(62), S(24) + TextRenderer.MeasureText(text, _font).Width);
-            if (next + wide > x + w || picture == GridItem.Drive1Picture)
-                (next, y) = (x + S(100), y + S(25));
-            var box = Put(Check(text), next, y + S(1), wide, S(22));
-            next += wide + S(4);
-            box.CheckedChanged += (_, _) => Change(() =>
-            {
-                _look.Grid.SetPicture(picture, box.Checked);
-                _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown)); // it may be a new setup
-            });
-            _pictures.Add((box, picture));
-        }
-        Caption("Size", y += S(34), "%");
-        _pictureSize = Put(Number(PictureLook.MinSize, PictureLook.MaxSize), x + S(100), y, S(56), S(24));
-        _pictureSize.Increment = 10;
-        _pictureSize.ValueChanged += (_, _) => ChangePictures(p => p with { Size = (int)_pictureSize.Value });
-        Caption("Color", y += S(34));
-        _pictureColor = Put(Combo(), x + S(100), y, w - S(100), S(24));
-        _pictureColor.Items.AddRange(new object[] { "By temperature", "By load", "Their own" }); // as PictureColor
-        _pictureColor.SelectedIndexChanged += (_, _) => ChangePictures(p => p with { Color = (PictureColor)_pictureColor.SelectedIndex });
-        Caption("Strength", y += S(34), "%");
-        _pictureStrength = Put(Number(PictureLook.MinStrength, 100), x + S(100), y, S(56), S(24));
-        _pictureStrength.Increment = 5;
-        _pictureStrength.ValueChanged += (_, _) => ChangePictures(p => p with { Strength = (int)_pictureStrength.Value });
-        _pictureFill = Put(Check("In color only up to the load, like a gauge"), x, y += S(34), w, S(22));
-        _pictureFill.CheckedChanged += (_, _) => ChangePictures(p => p with { Fill = _pictureFill.Checked });
-        _pictureFlow = Put(Check("Rearrange them when I resize the window"), x, y += S(26), w, S(22));
-        _pictureFlow.CheckedChanged += (_, _) => Change(() => _look.Grid.Flow = _pictureFlow.Checked);
-        _saveTip.SetToolTip(_pictureFlow, "As many side by side as gives the largest pictures and text: all on one line in a wide window,\nbelow each other in a narrow one. In a small one, the names go first, then all but the main value of each part.\nUnchecked, they stay where Frame setup has them.");
-        _pictureReleased = Put(Check("Also in released windows of the GPU, RAM and CPU"), x, y += S(26), w, S(22));
-        _pictureReleased.CheckedChanged += (_, _) => ChangePictures(p => p with { Released = _pictureReleased.Checked });
-        _boardLive = Put(Check("Live motherboard: the parts on it, in their places"), x, y += S(26), w, S(22));
-        _boardLive.CheckedChanged += (_, _) => Change(() =>
-        {
-            _look.Board = _look.Board with { Live = _boardLive.Checked };
-            if (!_boardLive.Checked)
-                return;
-            _look.Grid.SetPicture(GridItem.BoardPicture, true); // that's where it is
-            _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown)); // it may be a new setup
-        });
-        _saveTip.SetToolTip(_boardLive, "Instead of just the motherboard's picture: each part on it in its color, with lines between them,\nthe network and the fans. The ready-made profile \"Circuit\" is a design with nothing else.");
-        var choose = Put(new Button { Text = "Choose the pictures…" }, x, y += S(34), S(150), S(27));
-        var arrange = Put(new Button { Text = "Move the parts…" }, x + S(158), y, S(130), S(27));
-        arrange.Click += (_, _) => host.ArrangeBoard();
-        _boardLive.CheckedChanged += (_, _) => arrange.Enabled = _boardLive.Checked;
-        arrange.Enabled = false;
-        _saveTip.SetToolTip(arrange, "Move each part to where it sits on your motherboard,\nchoose what's shown on it, and name your fans.");
-        choose.Click += (_, _) => host.ChoosePictures();
-        _saveTip.SetToolTip(choose, "MiniMon gets photos of your hardware from the internet.\nPick others, use your own, or turn that off.");
-        Put(new Label { Text = "Low, medium and high have the colors and limits under Automatic colors. To move a picture to another box, use Frame setup → Edit boxes.", ForeColor = Text2 }, x, y + S(38), w, S(54));
+        MakePicturePages(x, w);
 
         _making = Page.Graphs;
         y = S(302);
@@ -980,7 +944,7 @@ internal sealed class AppearanceForm : Form
         var part = row.Part; // everything about one part of the PC, as if it were one text
         bool colored = row.What is not null || part is not null;
         bool window = _host.Overlay is null;
-        var page = !colored ? row.IsExtras ? Page.Extras : row.Name switch { ShowsRow => Page.Shows, PlaceRow => Page.Place, PicturesRow => Page.Pictures, _ => Page.Font } : what switch
+        var page = !colored ? row.IsExtras ? Page.Extras : row.Name switch { ShowsRow => Page.Shows, PlaceRow => Page.Place, PicturesRow => Page.Pictures, ImageRow => Page.Image, ModelRow => Page.Model, _ => Page.Font } : what switch
         {
             _ when Look.IsText(what) => Page.Text,
             LookColor.Outline => Page.Outline,
@@ -997,7 +961,10 @@ internal sealed class AppearanceForm : Form
         FillDividerPlaces(); // the overlay may have appeared, or other values been chosen, since
         foreach (var (control, on) in _pages)
             control.Visible = on == page && (_host.Minimal || !_minimalOnly.Contains(control)) && (window || !_windowOnly.Contains(control));
-        _picker.Visible = _hex.Visible = colored;
+        _picker.Visible = _hex.Visible = colored || page == Page.Image;
+        _title.Width = S(170);
+        _host.Previewed = page == Page.Model ? PreviewedPart : null;
+        _showPicture.Visible = window && PictureOf(part) is not null;
         bool reading = Look.IsReading(what) && part is null, text = colored && Look.IsText(what);
         bool grid = colored && what == LookColor.GridLine, name = colored && Look.IsName(what) && part is null;
         bool graphs = colored && what == LookColor.GraphCool;
@@ -1055,7 +1022,7 @@ internal sealed class AppearanceForm : Form
         _statusLabelText.Enabled = _statusLabelX.Enabled = _statusLabelY.Enabled = label.On;
         if (_statusLabelText.Text.Trim() != label.Text || !_statusLabelText.Focused)
             _statusLabelText.Text = label.Text;
-        _title.Text = row.IsExtras ? Extras.Title : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" || IsOther(Look.PartOf(what)) ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" && what != LookColor.Divider ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
+        _title.Text = row.IsExtras ? Extras.Title : row.Name == PicturesRow ? PicturesHeading : messages ? "All status messages" : part is not null ? $"All of {row.Heading}" : word ? "Status label" : Look.IsStatus(what) ? $"Status: {row.Name.ToLowerInvariant()}" : row.Heading is "GPU" or "RAM" or "CPU" or "SSD" || IsOther(Look.PartOf(what)) ? $"{row.Heading} {row.Name.ToLowerInvariant().Replace("vram", "VRAM")}" : row.Heading == "All text" && what != LookColor.Divider ? $"Text {row.Name.ToLowerInvariant()}" : row.Name;
         _picker.Color = shown ?? _look.PaletteFor(_host.Minimal).Cool;
         _hex.Text = shown is Color color ? Look.ToHex(color) : "";
         if (text)
@@ -1112,7 +1079,7 @@ internal sealed class AppearanceForm : Form
             ShowAuto(what);
         _default.Text = ownOutline ? (word ? "Same as the message" : "Same as all text") : word ? "Same as the message" : "Use default color";
         _default.Visible = colored && (ownOutline ? own.OutlineColor : part is Part whole ? Look.TextsOf(whole).Select(t => _look[t]).FirstOrDefault(c => c is not null) : _look[picked]) is not null && !_auto.Visible;
-        _hint.Text = messages ? "For all four messages. What one of them has of its own comes first." : IsOther(Look.PartOf(what)) && !IsAnywhere(what) ? $"{(Drives.Has(what) ? "This drive" : "The motherboard")} isn't shown now. To show it, check it under Hardware pictures."
+        _hint.Text = messages ? "For all four messages. What one of them has of its own comes first." : IsOther(Look.PartOf(what)) && !IsAnywhere(what) ? $"{(Drives.Has(what) ? "This drive" : "The motherboard")} isn't shown now. To show it, check it under Hardware pictures → Which ones."
             : part is not null ? $"For everything about {(part == Part.Network ? "the network" : IsOther(part) ? "this drive" : $"the {row.Heading}")}{(IsOther(part) ? "" : ", also its extra values")}. What a text has of its own comes first."
             : ownOutline ? "The outline of this text only." : reading ? "Automatic colors are off for all values: see All text → Font."
             : what is LookColor.Low or LookColor.Medium or LookColor.High ? "Used by every value that's set to automatic."
@@ -1123,6 +1090,10 @@ internal sealed class AppearanceForm : Form
             : what == LookColor.StatusWord ? "The same color as the message, until you pick one here."
             : what == LookColor.Border ? "Picking a color turns the outline on." : "";
         _hint.Visible = _hint.Text.Length > 0 && colored && !_message.Visible && !grid && !graphs && !name && !_auto.Visible;
+        if (row.IsImage)
+            ShowImagePage(row);
+        if (PictureOf(part) is PicturePart pictured)
+            _showPicture.Checked = ShowsImage(pictured);
         _updating = false;
         _list.Invalidate();
     }
@@ -1169,6 +1140,11 @@ internal sealed class AppearanceForm : Form
 
     private void SetSelected(Color? color, bool fromHex = false)
     {
+        if (ImageRowSelected is not null)
+        {
+            SetPictureColor(color, fromHex);
+            return;
+        }
         var what = Selected;
         bool grid = what == LookColor.GridLine;
         if (SelectedPart is Part part)
@@ -1626,14 +1602,9 @@ internal sealed class AppearanceForm : Form
         _editBoxes.Enabled = grid.On;
         foreach (var (box, picture) in _pictures)
             box.Checked = grid.On && grid.BoxOf(picture) is not null;
-        var pictures = _look.Pictures;
-        (_pictureSize.Value, _pictureStrength.Value) = (pictures.Size, pictures.Strength);
-        _pictureColor.SelectedIndex = (int)pictures.Color;
-        (_pictureFill.Checked, _pictureReleased.Checked) = (pictures.Fill, pictures.Released);
         _pictureFlow.Checked = grid.Flow;
         _boardLive.Checked = _look.Board.Live && grid.On && grid.BoxOf(GridItem.BoardPicture) is not null;
         _pictureFlow.Enabled = grid.On && _pictures.Count(p => p.Box.Checked) > 1;
-        _pictureStrength.Enabled = pictures.Color != PictureColor.None;
         var graphs = _look.Graphs;
         _graphs.SelectedIndex = Array.FindIndex(GraphLook.Places, p => p.Place == graphs.Place);
         _graphReadings.Text = graphs.Place == GraphPlace.Off || HasGraph(graphs.Readings) ? "Choose readings…" : "None chosen: choose readings…";

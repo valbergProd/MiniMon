@@ -25,6 +25,16 @@ internal sealed record Pixels(int Width, int Height, int[] Data)
         return new Pixels(bitmap.Width, bitmap.Height, data);
     }
 
+    /// <summary>With a part of it the other way round, left for right.</summary>
+    public Pixels Mirrored(Rectangle part)
+    {
+        var to = (int[])Data.Clone();
+        part.Intersect(new Rectangle(0, 0, Width, Height));
+        for (int y = part.Top; y < part.Bottom; y++)
+            Array.Reverse(to, y * Width + part.Left, part.Width);
+        return new Pixels(Width, Height, to);
+    }
+
     /// <summary>Only this part of it.</summary>
     public Pixels Part(Rectangle r)
     {

@@ -43,6 +43,12 @@ internal static class Modules
 {
     public static bool IsComponent(ModuleId id) => id <= ModuleId.Cpu;
 
+    /// <summary>Which part's picture it can take along.</summary>
+    public static PicturePart? PictureOf(ModuleId id) => id switch { ModuleId.Gpu => PicturePart.Gpu, ModuleId.Ram => PicturePart.Ram, ModuleId.Cpu => PicturePart.Cpu, _ => null };
+
+    /// <summary>The module that takes a part's picture along, if there is one: the drives and the motherboard stay in the window.</summary>
+    public static ModuleId? With(PicturePart part) => part switch { PicturePart.Gpu => ModuleId.Gpu, PicturePart.Ram => ModuleId.Ram, PicturePart.Cpu => ModuleId.Cpu, _ => null };
+
     public static bool IsGraph(ModuleId id) => id is >= ModuleId.GraphGpuTemp and <= ModuleId.GraphCpuLoad;
 
     /// <summary>The module for something in Settings → Appearance, if it can be released.</summary>

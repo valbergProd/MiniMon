@@ -15,6 +15,8 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 - **Photos of your own hardware:** MiniMon finds your graphics card, memory, processor, drives and motherboard on the internet, makes the photos' background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
 - **Hardware:** a finished design with those photos and the names of your parts. Right-click MiniMon → **Profiles** → **Hardware**. Drag the window's edges, and the photos rearrange themselves: all on one line, in rows, or below each other. In a small window, each part still has its photo and its temperature.
 - **Circuit:** another finished design, with your whole PC on its own motherboard. Dots run between the parts, faster the busier they are, and your fans turn at their real speed. [More](#circuit)
+- **Your hardware in 3D:** models of your parts that you can turn to any angle, let spin, or let tumble at random, with an outline, a glow, or both. [More](#in-3d-with-a-glow)
+- **Five darker sounds** for the alerts: Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
 
 ![The Hardware design while a game runs: pictures of the graphics card, the memory, the processor, an SSD and a hard disk, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/hardware.png)
@@ -96,9 +98,23 @@ Pick the **Hardware** design, and MiniMon gets photos of your hardware from the 
 - **In any shape:** drag the window's edges, and they rearrange themselves. A wide window has all of them on one line, a tall one has them below each other.
 - **Small, too:** as the window gets smaller, the names go first, then all but the main value of each part, and last what's below them all, such as the status message. What's left stays large enough to read.
 - **Not the right one?** Choose **Hardware pictures…** in the right-click menu, and pick another of those it found, search with words of your own, or use your own photo.
-- **In your own design, too:** under **Hardware pictures** in **Appearance…**, choose which ones you want, how large, and how they're colored.
+- **In your own design, too:** check **Show HW image** under GPU, RAM, CPU or a drive in **Appearance…**. How large it is, its color, outline and glow are under **HW image** right there.
 
 MiniMon only searches once you show pictures, and what it sends is the names of your parts. [What exactly, to whom, and how to turn it off](#hardware-pictures)
+
+### In 3D, with a glow
+
+Every picture can be a model instead, and have an outline and a glow, each part in its own way.
+
+![A window with 3D models of a graphics card, memory, a processor, an SSD and a hard disk, each turned another way, with an outline and a glow in the color of its temperature: red, amber and green](docs/models.png)
+
+- **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
+- **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
+- **Randomize:** it tumbles in random directions and at random speeds, and changes both at random times.
+- **A model or your photo:** **3D model** is one that MiniMon makes of your kind of part. **The picture in 3D** gives your photo the thickness of the real thing.
+- **Outline and glow:** either one or both, as wide and as bright as you want, in the color of the reading or one of your own.
+- **Automatic or one color:** by temperature, by load, always the same color, or none at all.
+- **All at once, or each on its own:** what you change under **Hardware pictures** goes for all of them, and under a part just for that one. **Same as all pictures** takes that back.
 
 ### Circuit
 
@@ -111,7 +127,7 @@ Pick the **Circuit** design, and you see your whole PC on its own motherboard, a
 - **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need.
 - **The board's own temperatures:** the chipset's and the power stage's (VRM), if yours has sensors for them.
 - **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Live motherboard…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
-- **In your own design, too:** check **Live motherboard** under **Hardware pictures** in **Appearance…**.
+- **In your own design, too:** check **Live motherboard** under **Hardware pictures** → **Which ones** in **Appearance…**.
 
 The motherboard's fans and its own temperatures need the same as [the processor's temperature](#cpu-and-ram-temperatures). Without that, there's just the graphics card's fan. The board is the photo of your motherboard if that was taken straight from above, or else a drawing of one its size. It only moves while it can be seen, which takes about 2% of one processor core.
 
@@ -258,8 +274,9 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. In the **Hardware** design, a graphics card has the name of its model, if MiniMon knows it, such as *ASUS TUF Gaming GeForce RTX 4090 OG OC*. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
-- **Hardware pictures,** under **Window**: which parts have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. **Rearrange them when I resize the window** puts as many side by side as gives the largest pictures and text, and leaves out names and smaller values in a small window, as in the **Hardware** design. A drive's or the motherboard's picture brings its name and readings along. Released windows of the GPU, RAM and CPU can have their picture, too. **Live motherboard** puts all the parts on the motherboard's picture, as in [**Circuit**](#circuit). They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
-- **Drives and motherboard:** each drive in your PC is in the list as **SSD C:**, **HDD D:** and so on, with its temperature, its activity (how much of the time it's busy) and its used and free space. They're shown where you give them a box: check their picture under **Hardware pictures**, or use **Edit boxes…**. Their space is colored by how full the drive is: low up to the **High above** limit, high from halfway between that and full. That's from 80% and 90%, unless you've changed the limit.
+- **Hardware pictures:** **Which ones** has a box for each part. **HW image** is how all of them look: their size, whether they're colored by temperature, by load, in one color or not at all, how strongly, and whether only up to the load, like a gauge. Their outline and their glow have a width and a color, and the glow a strength. **3D model** is for turning them and letting them spin: see [In 3D, with a glow](#in-3d-with-a-glow). GPU, RAM, CPU, each drive and the motherboard have both pages, too, for a look of their own, and **Show HW image** turns each on or off. A drive's or the motherboard's picture brings its name and readings along. Check **Goes along when it's released** to have a picture in a released window, too.
+- **Where the pictures go:** **Rearrange them when I resize the window**, under **Which ones**, puts as many side by side as gives the largest pictures and text, and leaves out names and smaller values in a small window, as in the **Hardware** design. **Live motherboard** puts all the parts on the motherboard's picture, as in [**Circuit**](#circuit). They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
+- **Drives and motherboard:** each drive in your PC is in the list as **SSD C:**, **HDD D:** and so on, with its temperature, its activity (how much of the time it's busy) and its used and free space. They're shown where you give them a box: check their picture under **Hardware pictures** → **Which ones**, or use **Edit boxes…**. Their space is colored by how full the drive is: low up to the **High above** limit, high from halfway between that and full. That's from 80% and 90%, unless you've changed the limit.
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
 - **Design:** *Minimal* (dark, no title bar, the default) or *Classic* (gray, with a title bar).
@@ -368,7 +385,7 @@ Choose the sounds under **Sound alerts…** in Settings. There are none until yo
 
 - **Components:** a sound when the GPU, RAM or CPU gets hotter than a limit you set (85 °C for the GPU and CPU and 70 °C for RAM, to begin with). It's played once, and not again until the component has cooled a few degrees, or every minute if you turn on **Repeat every minute while it's too hot**.
 - **Status message:** a sound of its own for each of the four messages, played when the message changes.
-- **General sounds:** 22, from a ping, a chime or a doorbell to a siren, a smoke detector and a red alert.
+- **General sounds:** 27, from a ping, a chime or a doorbell to a siren, a smoke detector and a red alert, and dark ones such as a funeral bell and a growl.
 - **Your own:** pick **Import your own…** in a list, or **Import sounds…**. WAV, MP3, WMA, AIFF, FLAC, M4A, AAC and AMR work, and the sound in an MP4 or MKA. Windows can't read OGG, Opus or AC3: convert those first. Of a file that has to be converted, the first two minutes are kept.
 - ▶ plays one, and there's one volume for all.
 
@@ -455,7 +472,7 @@ MiniMon is meant to run while you play:
 - NVIDIA temperature and memory come straight from the driver (NVML) instead of polling every sensor on the card; GPU load is one read of Windows' engine counters (under 1 ms).
 - Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
 - Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
-- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed. [**Circuit**](#circuit) takes more: about 2% of one core while it can be seen moving, and about 55 MB of memory.
+- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed. [**Circuit**](#circuit) takes more: about 2% of one core while it can be seen moving, and about 55 MB of memory. [Models that spin](#in-3d-with-a-glow) take 1 to 3% of one core if it's one, about 5% if it's five that glow, and more the larger they are. Covered, minimized or standing still, they take nothing.
 - The FPS counter only runs while **Show FPS** or the overlay is on, or a game session is being recorded. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
 
 </details>
@@ -475,7 +492,11 @@ MiniMon is meant to run while you play:
 <summary><b>2.0.0</b></summary>
 
 - **Pictures of your hardware:** **Hardware pictures…** in the right-click menu gets pictures of your graphics card, memory, processor, drives and motherboard from the internet, or of your laptop. MiniMon looks up which model your graphics card is, and searches for just that. If there's no picture of your exact hardware, you get the one that looks most like it. It makes their background transparent and sizes them to fit. Pick another one, search with your own words, or use a photo of your own. It begins once you show pictures, sends no more than the names of your parts, and can be turned off.
-- **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, or in their own colors: see **Hardware pictures** in **Appearance…**.
+- **In the color of their readings:** cool to hot by temperature, and only up to the load, like a gauge. Or by load, in one color of your choice, or in their own: see **Hardware pictures** in **Appearance…**.
+- **Each in its own way:** GPU, RAM, CPU, each drive and the motherboard have **HW image** and **3D model** under them in **Appearance…**, and **Show HW image** turns each on or off. Size, coloring, outline, glow, and whether it goes along when it's released: for all of them, or for each on its own.
+- **Outline and glow:** around the shape of the picture. Each has its own width and color, the glow has a strength, and you can use both at once.
+- **3D models:** of your graphics card, memory, processor, drives and motherboard, or your photo as thick as the real thing. Turn them to any angle, let them spin at up to 60 turns a minute either way, or press **Randomize**: then they tumble in random directions and at random speeds, and change both at random times.
+- **Five darker alert sounds:** Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
 - **Your drives and your motherboard:** up to four drives with their name, temperature, activity, and used and free space, and the motherboard with its name. The **Hardware** design has the drives, and any look can have both: check them under **Hardware pictures**, or put them in boxes yourself.
 - **Hardware,** a new finished design: photos of your graphics card, memory, processor and drives, each with its name and readings. What there's no photo of, MiniMon draws itself.
 - **Pictures in any shape:** drag the edges of a window with the **Hardware** design, and its parts rearrange themselves: all on one line, in rows, or below each other. In a small window the names go first, then all but the main value of each part, and last the status message and the like. A look of your own can do that too: see **Hardware pictures** in **Appearance…**.
