@@ -115,6 +115,12 @@ internal static partial class Checks
             Check("without any of it, nothing is written", AppSettings.Load() is { BoardPlaces.Count: 0, FanNames.Count: 0 } none && none.BoardSeen == BoardSeen.Nothing);
         }
 
+        // What a new MiniMon shows is another thing than what settings are without a word about it: whoever had MiniMon keeps what they show.
+        var fresh = new AppSettings();
+        Check("settings are as they always were until that's asked for", fresh is { Hidden: Reading.None, Nerdy: Reading.None, ShowPeaks: true, ShowStatus: false, IsNew: false });
+        fresh.ShowAsStandard();
+        Check("a new MiniMon shows what its design was made for", fresh is { Hidden: (Reading.GpuMemory | Reading.RamTemp | Reading.RamMemory), Nerdy: (Reading.NetDown | Reading.NetUp), ShowPeaks: false, ShowStatus: true });
+
         // As they stand in Libre Hardware Monitor.
         foreach (string name in new[] { "PCH", "Chipset", "PCH Core", "PCH CPU", "PCH Chip", "Southbridge", "Chipset 1" })
             Check($"{name} is the chipset", BoardSensors.IsChipset(name) && !BoardSensors.IsPower(name));

@@ -110,6 +110,18 @@ internal sealed class AppSettings
     /// <summary>There were no settings to read: MiniMon hasn't run here before, and starts as <see cref="ReadyMade.Standard"/>. Not stored.</summary>
     public bool IsNew { get; private set; }
 
+    /// <summary>
+    /// What a new MiniMon shows, which is what the design it starts as was made for: each part's temperature and load, the memory that's free, the
+    /// network's speeds and the status message. Not the memory in use, the memory's temperature or the top temperatures: those are a click away in
+    /// Settings. Whoever had MiniMon already keeps what they show.
+    /// </summary>
+    public void ShowAsStandard()
+    {
+        Hidden = Reading.GpuMemory | Reading.RamTemp | Reading.RamMemory;
+        Nerdy = Reading.NetDown | Reading.NetUp;
+        (ShowPeaks, ShowStatus) = (false, true);
+    }
+
     /// <summary>How the text was arranged when something in it was moved from its place (see <see cref="Look.MoveOf"/>): that stays, or the rest would move too. Stored as "Arranged".</summary>
     public string? Arranged { get; set; }
 
@@ -196,6 +208,7 @@ internal sealed class AppSettings
             if (!File.Exists(path))
             {
                 settings.IsNew = true;
+                settings.ShowAsStandard();
                 return settings;
             }
 
