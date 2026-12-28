@@ -96,7 +96,7 @@ internal static class ReadyMade
             Crisp(l, accent: "#FF8000");
             l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
         }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
-        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Showcase, l =>
+        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Hardware, l =>
         {
             Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
             Crisp(l, accent: "#39414D");
@@ -136,7 +136,7 @@ internal static class ReadyMade
     }
 
     /// <summary>The one that shows what the pictures of the hardware can do.</summary>
-    public const string WithPictures = "Showcase";
+    public const string WithPictures = "Hardware";
 
     /// <summary>The one with the live motherboard.</summary>
     public const string WithBoard = "Circuit";
@@ -364,7 +364,7 @@ internal static class ReadyMade
     /// A column for each part: its picture, its name, its first value large, and the others below that. Up to four are side by side;
     /// if there are more, they're in two groups, one below the other. The status message has a row of its own.
     /// </summary>
-    private static string Showcase(Shown shown)
+    private static string Hardware(Shown shown)
     {
         var parts = Parts(shown).Concat(Others.Where(p => shown.Has(p.Name) || shown.Has(p.Picture) || p.Values.Any(shown.Has))).ToList();
         if (parts.Count == 0)

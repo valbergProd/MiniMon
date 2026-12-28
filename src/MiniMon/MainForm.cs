@@ -1149,7 +1149,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return !name.Hardware ? usual : name.Own.Length > 0 ? name.Own : HardwareName(label, name.Short) ?? usual;
     }
 
-    /// <summary>What the hardware is called. In a look that's about the hardware itself, as Showcase is, the graphics card has its maker's name.</summary>
+    /// <summary>What the hardware is called. In a look that's about the hardware itself, as the ready-made Hardware is, the graphics card has its maker's name.</summary>
     private string? HardwareName(LookColor label, bool brief) =>
         HardwareNames.Of(label, _settings.GpuName, brief) is not string name ? null
         : label == LookColor.GpuLabel && !brief && _settings.Look.HardwareNamed ? HardwareParts.CardName(_pictures[PicturePart.Gpu]!, name) : name;

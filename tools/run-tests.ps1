@@ -233,8 +233,8 @@ try {
                 [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Mine")
                 Start-Sleep 3
                 $mine = "$(Get-Edges)"
-                [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Showcase")
-                Wait-Until 'Showcase had a window of its own' { "$(Get-Edges)" -ne $mine }
+                [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Hardware")
+                Wait-Until 'Hardware had a window of its own' { "$(Get-Edges)" -ne $mine }
                 Start-Sleep 3
                 [IO.File]::WriteAllText($temperature, "gpu=60`nlook=Mine")
                 Start-Sleep 3

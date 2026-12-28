@@ -600,13 +600,13 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         Check("small: not where the user has placed the parts to stay", !Sparing.Of(its, contents, _ => true).Any());
     }
 
-    // A MiniMon before 2.0, started in between, drops the settings it doesn't know. Showcase has them again at the next start.
+    // A MiniMon before 2.0, started in between, drops the settings it doesn't know. The design with pictures has them again at the next start.
     {
         var its = new Look();
         its.Restore(ReadyMade.Profile(ReadyMade.WithPictures, its));
         var (snapshot, was) = (its.Snapshot(), its.Pictures);
         (its.HardwareNamed, its.Pictures) = (false, PictureLook.Default);
-        Check("Showcase has back what an older MiniMon dropped", ReadyMade.Arrange(ReadyMade.WithPictures, its, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && its.HardwareNamed && its.Pictures == was && its.Snapshot() == snapshot);
+        Check("Hardware has back what an older MiniMon dropped", ReadyMade.Arrange(ReadyMade.WithPictures, its, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && its.HardwareNamed && its.Pictures == was && its.Snapshot() == snapshot);
         var board = new Look();
         board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, board));
         (snapshot, board.HardwareNamed, board.Board) = (board.Snapshot(), false, BoardLook.Default);
@@ -913,7 +913,7 @@ for (int gray = 0; gray < 256; gray += 5)
     }
     var none = new Look();
     none.Grid.SetPicture(GridItem.CpuPicture, true);
-    // In Showcase a name is moved like any other, and how full a drive is has colors of its own: up to 80 % it's fine.
+    // In the one with pictures a name is moved like any other, and how full a drive is has colors of its own: up to 80 % it's fine.
     foreach (var (part, what) in new[] { (Part.Drive2, LookColor.Drive2Label), (Part.Board, LookColor.BoardLabel) })
     {
         Readout With(PointF move)

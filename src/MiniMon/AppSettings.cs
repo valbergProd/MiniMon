@@ -239,7 +239,7 @@ internal sealed class AppSettings
                             settings.Windows[of] = (new Rectangle(n[0], n[1], n[2], n[3]), message);
                         break;
                     case "Arranged" when parts[1].Length > 0: settings.Arranged = parts[1]; break;
-                    case "ReadyProfile" when parts[1].Length > 0: settings.ReadyProfile = parts[1] == "Live board" ? ReadyMade.WithBoard : parts[1]; break; // what that was called before 2.0 was out
+                    case "ReadyProfile" when parts[1].Length > 0: settings.ReadyProfile = parts[1] switch { "Live board" => ReadyMade.WithBoard, "Showcase" => ReadyMade.WithPictures, _ => parts[1] }; break; // what they were called before 2.0 was out
                     case "Advanced" when bool.TryParse(parts[1], out var av): settings.Advanced = av; break;
                     case "CheckUpdates" when bool.TryParse(parts[1], out var cu): settings.CheckUpdates = cu; break;
                     case "SkipUpdate" when parts[1].Length > 0: settings.SkipUpdate = parts[1]; break;

@@ -9,7 +9,7 @@ internal static class PictureWork
     /// <summary>What it's asked for. <see cref="Whole"/>: just opened, for a photo of which MiniMon knows what's where.</summary>
     public const byte Ready = 0, CutOrRefuse = 1, CutOrKeep = 2, Whole = 3;
 
-    /// <summary>The longer side of what's kept, in pixels: enough for a picture five times as large as the showcase's.</summary>
+    /// <summary>The longer side of what's kept, in pixels: enough for a picture five times as large as those of the ready-made design.</summary>
     public const int MostSide = 1000;
 
     /// <param name="What">What became of it: "cut", "clear" (it had no background), or "kept" (one that MiniMon can't take away, but the user wants this picture).</param>

@@ -130,7 +130,7 @@ internal static partial class Checks
         Is("a module of no brand", HardwareParts.Of(Pc("", 0, 0, "", [new("", "", "DDR4", 2, 8192)]))[1], PictureKind.Memory, "DDR4 memory", "DDR4");
         foreach (var (part, isExact) in new[] { (exact[0], true), (exact[1], true), (other[0], false), (other[1], false), (unknown[0], false), (built[1], true), (laptop[0], true), (nameless[0], false), (nameless[1], false) })
             Check($"{part.Name}: {(isExact ? "that's what is searched for" : "it's only something like it that can be searched for")}", part.IsExact == isExact);
-        // Below its picture in Showcase: what's on its box, or what the driver says if nobody knows whose it is, or it isn't a card.
+        // Below its picture in the ready-made design: what's on its box, or what the driver says if nobody knows whose it is, or it isn't a card.
         foreach (var (card, driver, called) in new[]
         {
             (exact[0], "NVIDIA GeForce RTX 4090", "ASUS TUF Gaming GeForce RTX 4090 OG OC"), (other[0], "AMD Radeon RX 7800 XT", "Sapphire Radeon RX 7800 XT"),

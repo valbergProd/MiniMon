@@ -19,7 +19,7 @@ internal sealed class PicturesForm : DarkForm
     private readonly Func<bool> _areShown;
     private readonly List<Row> _rows = new();
     private readonly CheckBox _on;
-    private readonly Button _get, _delete, _showcase;
+    private readonly Button _get, _delete, _show;
     private readonly Label _question, _problem;
     private readonly Font _bold;
     private readonly Panel _list;
@@ -28,8 +28,8 @@ internal sealed class PicturesForm : DarkForm
 
     /// <param name="paint">Draws a part's picture as it looks in MiniMon now.</param>
     /// <param name="areShown">Whether MiniMon's look has pictures in it.</param>
-    /// <param name="showcase">Uses the ready-made profile that has.</param>
-    public PicturesForm(HardwarePictures pictures, Action<Graphics, Rectangle, PicturePart> paint, Func<bool> areShown, Action showcase, float scale)
+    /// <param name="show">Uses the ready-made profile that has.</param>
+    public PicturesForm(HardwarePictures pictures, Action<Graphics, Rectangle, PicturePart> paint, Func<bool> areShown, Action show, float scale)
         : base("MiniMon hardware pictures", Wide, HeightFor(pictures.Parts.DistinctBy(p => p.Key).Count(), scale), scale)
     {
         _pictures = pictures;
@@ -108,9 +108,9 @@ internal sealed class PicturesForm : DarkForm
         y = FirstRow + rows;
         Put(new Label { BackColor = Line }, 16, y - 10, Wide - 32, 1);
         _delete = Press("Delete found pictures", 16, y + 4, 150, () => _pictures.Delete());
-        _showcase = Press("Show them in MiniMon", 174, y + 4, 150, () =>
+        _show = Press("Show them in MiniMon", 174, y + 4, 150, () =>
         {
-            showcase();
+            show();
             Fill();
         });
         _problem = Say("", 334, y + 6, Wide - 334 - 100, 24);
@@ -217,7 +217,7 @@ internal sealed class PicturesForm : DarkForm
         }
         _problem.Text = _pictures.Problem;
         _delete.Enabled = !_pictures.IsSearching && _pictures.HasFound;
-        _showcase.Visible = !_areShown();
+        _show.Visible = !_areShown();
         _filling = false;
     }
 

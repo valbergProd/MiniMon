@@ -5,7 +5,7 @@ namespace MiniMon;
 
 /// <summary>
 /// Test-only temperature override: reads "gpu=95", "cpu=93", "ram=50" lines from heat-test.txt next to
-/// the exe on every poll. A missing file or line keeps the real reading. "look=Showcase" chooses a profile.
+/// the exe on every poll. A missing file or line keeps the real reading. "look=Hardware" chooses a profile.
 /// </summary>
 internal static class HeatTest
 {
