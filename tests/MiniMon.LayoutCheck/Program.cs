@@ -636,8 +636,8 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         // The one that's a line is one when it's chosen, whatever the window was like; the others are as the window has them.
         var standard = new Look();
         standard.Restore(ReadyMade.Profile(ReadyMade.Standard, standard));
-        Check("MiniMon standard: no boxes, one line", !standard.Grid.On && ReadyMade.WayOf(ReadyMade.Standard) == Way.Line && ReadyMade.WayOf("Crisp") is null && ReadyMade.WayOf(null) is null
-            && standard is { TextSize: 150, BorderWidth: 1 } && standard[LookColor.Border] == Color.FromArgb(0xFF, 0x80, 0x00));
+        Check("MiniMon standard: no boxes, one line, the texts close together", !standard.Grid.On && ReadyMade.WayOf(ReadyMade.Standard) == Way.Line && ReadyMade.WayOf("Crisp") is null && ReadyMade.WayOf(null) is null
+            && standard is { TextSize: 150, BorderWidth: 1, Spacing: 35 } && standard[LookColor.Border] == Color.FromArgb(0xFF, 0x80, 0x00));
         // The plain look is in the menu, too, and it's another than that one, which a new MiniMon starts as.
         using (var plain = ReadyMade.Picture(null, 1))
             Check("the plain look has a picture for the menu, too", plain.Size == new Size(46, 20) && plain.GetPixel(3, 3).ToArgb() == Palette.Dark.Background.ToArgb());

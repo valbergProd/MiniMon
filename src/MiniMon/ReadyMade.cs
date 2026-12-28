@@ -150,7 +150,11 @@ internal static class ReadyMade
     /// <summary>The one with the hardware in 3D.</summary>
     public const string WithModels = "3D Models - Load rotation and load color";
 
-    /// <summary>The one that's a single crisp line, and what a new MiniMon starts as (see <see cref="AppSettings.IsNew"/>). It was made as a look called "One line - crisp".</summary>
+    /// <summary>
+    /// The one that's a single crisp line, and what a new MiniMon starts as (see <see cref="AppSettings.IsNew"/>). It was made as a look called "One line - crisp".
+    /// Its texts are closer together than they were in that, so the line isn't wider than it has to be: about as close as they can be and still be told apart.
+    /// The upload is as near the download as it was, which takes less with a smaller gap between them.
+    /// </summary>
     public const string Standard = "MiniMon standard";
 
     /// <summary>
@@ -592,14 +596,14 @@ internal static class ReadyMade
         Look.Part.Gpu=Arial Narrow||110|||
         Look.Part.Ram=Arial Narrow||100|||
         Look.StatusLabel=False|61|-26|Status:
-        Look.Spacing=83
+        Look.Spacing=35
         Look.Divider=Line|1|21
         Look.MoveGpu=0|1.333
         Look.MoveRam=0|1.333
         Look.MoveCpu=0|1.333
         Look.MoveNetwork=4|0
         Look.MoveStatus=0|1.333
-        Look.NetworkApart=-24
+        Look.NetworkApart=-17
         Look.TextSize=150
         Look.Graphs=Off|Matrix|30|48|4|100|True|False|GpuTemp, GpuLoad, GpuMemory, RamTemp, RamMemory, CpuTemp, CpuLoad|12|True
         Look.GraphStyle.GpuLoad=Flames
