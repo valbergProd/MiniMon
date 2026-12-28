@@ -224,9 +224,9 @@ internal sealed class ModelCanvas : IDisposable
             _drawn = (pose, wheels, model, zoom);
         }
         var color = Tint.ColorOf(now.Level, look, now.WarmFrom, now.HotAbove, now.Palette);
-        var around = Tint.AroundOf(now.Level, look, now.WarmFrom, now.HotAbove, now.Palette);
+        var around = Tint.AroundOf(now);
         int reach = (Surround.ReachOf(look, now.Scale) + 1) / 2 * 2; // even, see DistanceField
-        object wanted = (color, look.Strength, look.FillModel ? now.Level.Load : null, reach, now.Scale, look.Outline, look.OutlineColor ?? around, look.Glow, look.GlowStrength, look.GlowColor ?? around, look.Moves);
+        object wanted = (color, look.Strength, look.FillModel ? now.Level.Load : null, reach, now.Scale, look.Outline, look.Glow, look.GlowStrength, around, look.Moves);
         if (!another && wanted.Equals(_finished))
             return false;
         _finished = wanted;
@@ -248,7 +248,7 @@ internal sealed class ModelCanvas : IDisposable
             _around.MeasureQuickly(_plain, _width, _height, reach);
         else
             _around.Measure(_plain, _width, _height, reach);
-        Surround.Paint(_around.Values, _canvas, _canvas.Length, Surround.WidthOf(look, now.Scale), look.OutlineColor ?? around, look.Glow * now.Scale, look.GlowStrength, look.GlowColor ?? around);
+        Surround.Paint(_around.Values, _canvas, _canvas.Length, Surround.WidthOf(look, now.Scale), around.Outline, look.Glow * now.Scale, look.GlowStrength, around.Glow);
         for (int y = _top; y < _bottom; y++)
             for (int x = 0, i = y * _width, to = (y + reach) * size.Width + reach; x < _width; x++, i++, to++)
                 if (_tinted[i] != 0)

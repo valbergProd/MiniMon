@@ -371,9 +371,9 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
         private int _measured = -1;
         private object? _around;
 
-        public Bitmap Surrounded(PictureLook look, float scale, int reach, Color color)
+        public Bitmap Surrounded(PictureLook look, float scale, int reach, (Color Outline, Color Glow) colors)
         {
-            object wanted = (reach, scale, look.Outline, look.OutlineColor ?? color, look.Glow, look.GlowStrength, look.GlowColor ?? color);
+            object wanted = (reach, scale, look.Outline, look.Glow, look.GlowStrength, colors);
             if (Around is not null && wanted.Equals(_around))
                 return Around;
             if (_measured != reach)
@@ -384,7 +384,7 @@ internal sealed partial class HardwarePictures : IPicturePainter, IDisposable
             (_measured, _around, Reach) = (reach, wanted, reach);
             var size = new Size(plain.Width + 2 * reach, plain.Height + 2 * reach);
             var pixels = new int[size.Width * size.Height];
-            Surround.Paint(_far.Values, pixels, pixels.Length, Surround.WidthOf(look, scale), look.OutlineColor ?? color, look.Glow * scale, look.GlowStrength, look.GlowColor ?? color);
+            Surround.Paint(_far.Values, pixels, pixels.Length, Surround.WidthOf(look, scale), colors.Outline, look.Glow * scale, look.GlowStrength, colors.Glow);
             if (Around?.Size != size)
             {
                 Around?.Dispose();

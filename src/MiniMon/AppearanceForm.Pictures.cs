@@ -12,6 +12,7 @@ internal sealed partial class AppearanceForm
     // How one of them looks, or all.
     private readonly Button[] _pickFor = new Button[3];
     private int _pickingFor; // as those: the picture, its outline, its glow
+    private readonly CheckBox[] _outlineByLoad = new CheckBox[2], _glowByLoad = new CheckBox[2]; // on both pages
     private CheckBox _showImage = null!, _pictureFill = null!, _pictureReleased = null!, _spinByLoad = null!, _modelFill = null!;
     private NumericUpDown _pictureSize = null!, _pictureStrength = null!, _pictureOutline = null!, _pictureGlow = null!, _glowStrength = null!;
     private ComboBox _pictureColor = null!, _pictureShape = null!, _modelColor = null!;
@@ -132,20 +133,31 @@ internal sealed partial class AppearanceForm
             coloring.SelectedIndexChanged += (_, _) => Change(() => ChangePicture(p => p with { Color = (PictureColor)coloring.SelectedIndex, Tint = p.Tint ?? (coloring.SelectedIndex == (int)PictureColor.Fixed ? _look.PaletteFor(_host.Minimal).Cool : null) }));
             return coloring;
         }
-        CheckBox Filling()
+        CheckBox Filling(string text, int left)
         {
-            var filling = Put(Check("In color only up to the load, like a gauge"), x, y, w, S(22));
+            var filling = Put(Check(text), x + left, y + S(1), w - left, S(22));
             filling.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p.Shape == PictureShape.Flat || IsLiveBoard ? p with { Fill = filling.Checked } : p with { FillModel = filling.Checked }));
             return filling;
         }
+        // One that's off is turned on by that, as by a color.
+        void AroundByLoad(int page)
+        {
+            var (outline, glow) = (Put(Check("Outline color by load"), x, y, S(150), S(22)), Put(Check("Glow color by load"), x + S(154), y, w - S(154), S(22)));
+            outline.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p with { OutlineByLoad = outline.Checked, Outline = outline.Checked && p.Outline == 0 ? 2 : p.Outline }));
+            glow.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p with { GlowByLoad = glow.Checked, Glow = glow.Checked && p.Glow == 0 ? 14 : p.Glow }));
+            const string tip = "Low, medium and high as under Automatic colors, by the load of the part;\nmemory by how much is in use, a drive by its activity, the motherboard by the processor or graphics card.\nUnchecked, it has the color of the picture, or the one you've picked for it.";
+            _saveTip.SetToolTip(outline, tip);
+            _saveTip.SetToolTip(glow, tip);
+            (_outlineByLoad[page], _glowByLoad[page]) = (outline, glow);
+        }
         _pictureColor = Coloring(w - S(100));
-        Caption("Strength", y += S(29), "%");
+        Caption("Strength, %", y += S(29));
         _pictureStrength = Put(Number(PictureLook.MinStrength, 100), x + S(100), y, S(56), S(24));
         _pictureStrength.Increment = 5;
         _pictureStrength.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { Strength = (int)_pictureStrength.Value }));
-        y += S(27);
-        _pictureFill = Filling();
-        Caption("Outline", y += S(27), "px");
+        _pictureFill = Filling("Only up to the load", S(168));
+        _saveTip.SetToolTip(_pictureFill, "In color only up to the load, like a gauge, and gray above it");
+        Caption("Outline", y += S(29), "px");
         _pictureOutline = Put(Number(0, PictureLook.MaxOutline), x + S(100), y, S(56), S(24));
         _pictureOutline.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { Outline = (int)_pictureOutline.Value }));
         Caption("Glow", y += S(29));
@@ -157,6 +169,8 @@ internal sealed partial class AppearanceForm
         _glowStrength = Put(Number(1, 100), x + S(244), y, S(56), S(24));
         _glowStrength.Increment = 5;
         _glowStrength.ValueChanged += (_, _) => Change(() => ChangePicture(p => p with { GlowStrength = (int)_glowStrength.Value }));
+        y += S(27);
+        AroundByLoad(0);
         _pictureReleased = Put(Check("Goes along when it's released"), x, y += S(27), w, S(22));
         _pictureReleased.CheckedChanged += (_, _) => Change(() => ChangePicture(p => p with { Released = _pictureReleased.Checked }));
         _saveTip.SetToolTip(_pictureReleased, "A part that's released into a window of its own has its picture there.");
@@ -169,9 +183,9 @@ internal sealed partial class AppearanceForm
 
         _making = Page.Model;
         y = S(38);
-        _model = Put(new ModelView((g, area) => _host.PaintPicture(g, area, PreviewedPart)) { BackColor = Back }, x, y, w, S(208));
+        _model = Put(new ModelView((g, area) => _host.PaintPicture(g, area, PreviewedPart)) { BackColor = Back }, x, y, w, S(206));
         _model.Turned += TurnByMouse;
-        Caption("Shown as", y += S(216));
+        Caption("Shown as", y += S(212));
         _pictureShape = Put(Combo(), x + S(100), y, w - S(100), S(24));
         _pictureShape.Items.AddRange(new object[] { "Flat picture", "3D model", "The picture in 3D" }); // as PictureShape
         _pictureShape.SelectedIndexChanged += (_, _) => Change(() => ChangePicture(p => p with { Shape = (PictureShape)_pictureShape.SelectedIndex }));
@@ -186,7 +200,9 @@ internal sealed partial class AppearanceForm
         };
         _saveTip.SetToolTip(_pickModelColor, "Pick the color: that's under HW image.");
         y += S(27);
-        _modelFill = Filling();
+        _modelFill = Filling("In color only up to the load, like a gauge", 0);
+        y += S(24);
+        AroundByLoad(1);
         PercentSlider Slider(string caption, int reach, int? standard, string unit, string tip, Func<PictureLook, int, PictureLook> change)
         {
             var slider = Put(new PercentSlider(_scale, _font, caption, reach) { BackColor = Back, Reach = reach, Standard = standard, Unit = unit, Precise = true }, x - S(8), y, w + S(8), S(28));
@@ -214,7 +230,7 @@ internal sealed partial class AppearanceForm
         _saveTip.SetToolTip(_straighten, "Back to how it was turned and spun to begin with");
         _sameModel = Put(new Button { Text = "Same as all pictures" }, x + S(168), y, S(132), S(27));
         _sameModel.Click += (_, _) => Change(BeSame);
-        _modelNote = Put(new Label { ForeColor = Text2 }, x, y + S(33), w, S(36));
+        _modelNote = Put(new Label { ForeColor = Text2 }, x, y + S(32), w, S(34));
         _making = Page.None;
         Disposed += (_, _) => _host.Previewed = null;
     }
@@ -244,7 +260,7 @@ internal sealed partial class AppearanceForm
         // The color of what's picked.
         for (int i = 0; i < _pickFor.Length; i++)
             _pickFor[i].BackColor = i == _pickingFor ? Accent : Field;
-        var picked = _pickingFor switch { 0 => look.Color == PictureColor.Fixed ? look.Tint : null, 1 => look.OutlineColor, _ => look.GlowColor };
+        var picked = _pickingFor switch { 0 => look.Color == PictureColor.Fixed ? look.Tint : null, 1 => look.OutlineByLoad ? null : look.OutlineColor, _ => look.GlowByLoad ? null : look.GlowColor };
         if (row.Name == ImageRow)
         {
             _picker.Color = picked ?? _look.PaletteFor(_host.Minimal).Cool;
@@ -266,6 +282,10 @@ internal sealed partial class AppearanceForm
         _pictureStrength.Enabled = look.Color != PictureColor.None;
         (_pictureOutline.Value, _pictureGlow.Value, _glowStrength.Value) = (look.Outline, look.Glow, look.GlowStrength);
         _glowStrength.Enabled = look.Glow > 0;
+        foreach (var box in _outlineByLoad)
+            (box.Checked, box.Enabled) = (look.OutlineByLoad, !live);
+        foreach (var box in _glowByLoad)
+            (box.Checked, box.Enabled) = (look.GlowByLoad, !live);
         _pictureReleased.Checked = look.Released;
         _pictureReleased.Visible &= part is null || Modules.With(part.Value) is not null;
         _pictureReleased.Text = part is null ? "Go along with released GPU, RAM and CPU" : "Goes along when it's released";
@@ -343,8 +363,8 @@ internal sealed partial class AppearanceForm
         {
             0 => p with { Tint = color, Color = color is not null ? PictureColor.Fixed : PictureColor.Temperature },
             // A color for something that's off turns it on.
-            1 => p with { OutlineColor = color, Outline = color is not null && p.Outline == 0 ? 2 : p.Outline },
-            _ => p with { GlowColor = color, Glow = color is not null && p.Glow == 0 ? 14 : p.Glow },
+            1 => p with { OutlineByLoad = p.OutlineByLoad && color is null, OutlineColor = color, Outline = color is not null && p.Outline == 0 ? 2 : p.Outline },
+            _ => p with { GlowByLoad = p.GlowByLoad && color is null, GlowColor = color, Glow = color is not null && p.Glow == 0 ? 14 : p.Glow },
         });
         _host.ShowLook();
         ShowSaveState();

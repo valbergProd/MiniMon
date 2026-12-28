@@ -233,5 +233,17 @@ internal static partial class Checks
         Check("one color stays the same, whatever it shows", Of(fixedOne, 20) == Color.Purple && Of(fixedOne, 95) == Color.Purple && Of(PictureLook.Default, 20) != Of(PictureLook.Default, 95));
         Check("what's around it takes the same, or the automatic one", Tint.AroundOf(new Level(95, 10), fixedOne, 50, 80, Palette.Dark) == Color.Purple && Of(PictureLook.Default with { Color = PictureColor.None }, 95) is null
             && Tint.AroundOf(new Level(95, 10), PictureLook.Default with { Color = PictureColor.None }, 50, 80, Palette.Dark).ToArgb() == Palette.Dark.Hot.ToArgb());
+
+        // By the load, each on its own: before a color of its own, and whatever the picture shows.
+        var (hot, cool) = (Palette.Dark.Hot.ToArgb(), Palette.Dark.Cool.ToArgb());
+        (int Outline, int Glow) Around(PictureLook its, int temp, int load) => Tint.AroundOf(Now(its, 10, 10, temp, load: null) with { Busy = load }) is var c ? (c.Outline.ToArgb(), c.Glow.ToArgb()) : default;
+        var each = PictureLook.Default with { OutlineColor = Color.Purple };
+        int purple = Color.Purple.ToArgb();
+        Check("the outline goes by the load if that's chosen", Around(each with { OutlineByLoad = true }, 95, 5) == (cool, hot) && Around(each with { OutlineByLoad = true }, 20, 99) == (hot, cool));
+        Check("so does the glow, on its own", Around(each with { GlowByLoad = true }, 95, 5) == (purple, cool) && Around(each with { GlowByLoad = true }, 20, 99) == (purple, hot) && Around(each, 95, 5) == (purple, hot));
+        Check("both do, also around a picture in one color", Around(fixedOne with { OutlineByLoad = true, GlowByLoad = true }, 50, 99) == (hot, hot));
+        Check("without a load it's as usual", Tint.AroundOf(Now(each with { OutlineByLoad = true, GlowByLoad = true }, 10, 10, 95)) is var usual && usual.Outline.ToArgb() == hot && usual.Glow.ToArgb() == hot);
+        var levels = new Levels(60, 20, 45, 50, 71, 9) { Drives = PerDrive<Level>.Of(i => new(40, 80 + i, true)), Activity = PerDrive<int?>.Of(i => i == 3 ? null : i * 10) };
+        Check("each part's load: memory by what's in use, drives by their activity, the motherboard by what's on it", Enum.GetValues<PicturePart>().Select(levels.Busy).SequenceEqual(new int?[] { 20, 50, 9, 0, 10, 20, null, 20 }));
     }
 }

@@ -53,6 +53,9 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
     /// <summary>Null: the color of what it shows, as the picture has it.</summary>
     public Color? OutlineColor { get; init; }
 
+    /// <summary>It goes from cool to hot with the load instead, whatever the picture itself shows.</summary>
+    public bool OutlineByLoad { get; init; }
+
     /// <summary>How far it shines, in pixels at the standard size; 0 for not at all. With an outline, it begins outside that.</summary>
     public int Glow { get; init; }
 
@@ -61,6 +64,9 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
 
     /// <summary>Null as with <see cref="OutlineColor"/>.</summary>
     public Color? GlowColor { get; init; }
+
+    /// <summary>As <see cref="OutlineByLoad"/>.</summary>
+    public bool GlowByLoad { get; init; }
 
     public PictureShape Shape { get; init; }
 
@@ -97,7 +103,7 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
         static string Hex(Color? color) => color is Color c ? Look.ToHex(c) : "";
         string first = FormattableString.Invariant($"{Size}|{Color}|{Fill}|{Strength}|{Released}");
         return this == new PictureLook(Size, Color, Fill, Strength, Released) ? first
-            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}|{ByLoad}|{LoadSpeed}|{FillModel}");
+            : first + FormattableString.Invariant($"|{Hex(Tint)}|{Outline}|{Hex(OutlineColor)}|{Glow}|{GlowStrength}|{Hex(GlowColor)}|{Shape}|{Turn}|{Tilt}|{Roll}|{Speed}|{Random}|{ByLoad}|{LoadSpeed}|{FillModel}|{OutlineByLoad}|{GlowByLoad}");
     }
 
     public static PictureLook Parse(string value)
@@ -125,6 +131,8 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
             ByLoad = parts.Length > 17 && parts[17] == "True",
             LoadSpeed = Number(18, -MaxSpeed, MaxSpeed, Default.LoadSpeed),
             FillModel = parts.Length > 19 && parts[19] == "True",
+            OutlineByLoad = parts.Length > 20 && parts[20] == "True",
+            GlowByLoad = parts.Length > 21 && parts[21] == "True",
         };
     }
 }
@@ -157,7 +165,11 @@ internal readonly record struct ShownPicture(string Id, int Width, int Height)
 /// <summary>A picture in its place, and all that it looks like now.</summary>
 /// <param name="Area">Without the room around it.</param>
 /// <param name="Scale">How many pixels on the screen one at the standard size is.</param>
-internal sealed record PictureNow(PicturePart Part, Rectangle Area, ShownPicture Shown, PictureLook Look, Level Level, float Scale, int WarmFrom, int HotAbove, Palette Palette);
+internal sealed record PictureNow(PicturePart Part, Rectangle Area, ShownPicture Shown, PictureLook Look, Level Level, float Scale, int WarmFrom, int HotAbove, Palette Palette)
+{
+    /// <summary>How much the part has to do, in percent, for an outline or a glow that goes by that (see <see cref="Levels.Busy"/>).</summary>
+    public int? Busy { get; init; }
+}
 
 /// <summary>What draws the pictures, for a readout: that only knows where they go.</summary>
 internal interface IPicturePainter
@@ -235,12 +247,16 @@ internal readonly record struct Levels(int? GpuTemp, int? GpuLoad, int? RamTemp,
 {
     public PerDrive<Level> Drives { get; init; }
 
+    /// <summary>How much of the time each drive is busy.</summary>
+    public PerDrive<int?> Activity { get; init; }
+
     public static Levels Of(Readings r)
     {
         static int? Whole(float? value) => value is float v && float.IsFinite(v) ? (int)MathF.Round(v) : null;
         return new(Whole(r.GpuTemp), Whole(r.GpuLoad), Whole(r.RamTemp), Whole(r.RamLoad), Whole(r.CpuTemp), Whole(r.CpuLoad))
         {
             Drives = PerDrive<Level>.Of(i => new(Whole(r.Drives[i].Temp), Whole(r.Drives[i].Full), IsDrive: true)),
+            Activity = PerDrive<int?>.Of(i => Whole(r.Drives[i].Load)),
         };
     }
 
@@ -256,7 +272,16 @@ internal readonly record struct Levels(int? GpuTemp, int? GpuLoad, int? RamTemp,
     /// <summary>The same for something in 3D: there the motherboard goes by what's on it, the hotter and the busier of processor and graphics card.</summary>
     public Level Of(PicturePart part, bool isModel)
     {
-        static int? More(int? a, int? b) => a is int one && b is int other ? Math.Max(one, other) : a ?? b;
         return part == PicturePart.Board && isModel ? new(More(CpuTemp, GpuTemp), More(CpuLoad, GpuLoad)) : this[part];
     }
+
+    private static int? More(int? a, int? b) => a is int one && b is int other ? Math.Max(one, other) : a ?? b;
+
+    /// <summary>How much a part has to do, in percent: the memory by how full it is, a drive by its activity, the motherboard by the busier of processor and graphics card.</summary>
+    public int? Busy(PicturePart part) => part switch
+    {
+        PicturePart.Board => More(CpuLoad, GpuLoad),
+        >= PicturePart.Drive1 and < PicturePart.Board => Activity[part - PicturePart.Drive1],
+        _ => this[part].Load,
+    };
 }

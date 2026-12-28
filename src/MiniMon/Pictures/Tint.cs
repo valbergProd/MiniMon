@@ -61,6 +61,14 @@ internal static class Tint
     public static Color AroundOf(Level now, PictureLook look, int warmFrom, int hotAbove, Palette palette) =>
         ColorOf(now, look, warmFrom, hotAbove, palette) ?? ColorOf(now, PictureColor.Temperature, warmFrom, hotAbove, palette) ?? palette.Cool;
 
+    /// <summary>The colors of its outline and its glow, each by the load if that's chosen, else its own if it has one, else the automatic one.</summary>
+    public static (Color Outline, Color Glow) AroundOf(PictureNow now)
+    {
+        var usual = AroundOf(now.Level, now.Look, now.WarmFrom, now.HotAbove, now.Palette);
+        var byLoad = now.Busy is int busy ? ColorOf(busy, now.WarmFrom, now.HotAbove, now.Palette) : usual;
+        return (now.Look.OutlineByLoad ? byLoad : now.Look.OutlineColor ?? usual, now.Look.GlowByLoad ? byLoad : now.Look.GlowColor ?? usual);
+    }
+
     /// <summary>From one color to another the way they are in a rainbow: green gets to amber by yellow, not by the mud between the two. White and gray aren't in it: they're mixed.</summary>
     private static Color Toward(Color a, Color b, double share)
     {

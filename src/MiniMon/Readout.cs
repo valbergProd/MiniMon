@@ -1421,7 +1421,7 @@ internal sealed class Readout : IDisposable
                 continue;
             var its = new Rectangle(area.Location + (Size)origin, area.Size);
             its.Inflate(-pictures.AroundOf(part, PictureScale), -pictures.AroundOf(part, PictureScale));
-            yield return new PictureNow(part, its, pictures[part], _look.PictureOf(part), v.Levels.Of(part, pictures[part].IsModel), PictureScale, _look.WarmFrom, _look.HotAbove, palette);
+            yield return new PictureNow(part, its, pictures[part], _look.PictureOf(part), v.Levels.Of(part, pictures[part].IsModel), PictureScale, _look.WarmFrom, _look.HotAbove, palette) { Busy = v.Levels.Busy(part) };
         }
     }
 

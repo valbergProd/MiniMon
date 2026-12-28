@@ -132,9 +132,8 @@ internal sealed partial class HardwarePictures
             }
             else
             {
-                var color = Tint.AroundOf(now.Level, now.Look, now.WarmFrom, now.HotAbove, now.Palette);
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.DrawImage(ready.Surrounded(now.Look, now.Scale, reach, color), In(reach));
+                g.DrawImage(ready.Surrounded(now.Look, now.Scale, reach, Tint.AroundOf(now)), In(reach));
             }
         }
         g.Restore(state);
