@@ -610,7 +610,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         var board = new Look();
         board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, board));
         (snapshot, board.HardwareNamed, board.Board) = (board.Snapshot(), false, BoardLook.Default);
-        Check("the live motherboard is the first of the designs", ReadyMade.Names.First().Name == ReadyMade.WithBoard);
+        Check("those with pictures are the first of the designs", ReadyMade.Names.Take(2).Select(n => n.Name).SequenceEqual(new[] { ReadyMade.WithPictures, ReadyMade.WithBoard }));
         Check("and so has the live board", ReadyMade.Arrange(ReadyMade.WithBoard, board, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && board.Board.Live && board.Snapshot() == snapshot);
         // What the user has changed on it stays, whichever design comes in between.
         board.Board = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false);

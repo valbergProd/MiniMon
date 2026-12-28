@@ -58,7 +58,7 @@ Start with a finished design, or build your own from nothing. Whatever you can s
 
 ### Start with a finished design
 
-Right-click MiniMon, open **Profiles** and pick one: **Circuit** has [your PC on its own motherboard](#circuit), **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, **Panel** has a column for each, and **Hardware** has [pictures of your hardware](#pictures-of-your-hardware) as well. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
+Right-click MiniMon, open **Profiles** and pick one: **Hardware** has [pictures of your hardware](#pictures-of-your-hardware), **Circuit** has [your PC on its own motherboard](#circuit), **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, and **Panel** has a column for each. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
 
 ![Eight of the designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 

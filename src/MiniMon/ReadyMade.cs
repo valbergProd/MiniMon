@@ -34,6 +34,17 @@ internal static class ReadyMade
     // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else.
     private static readonly Design[] All =
     {
+        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Hardware, l =>
+        {
+            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
+            Crisp(l, accent: "#39414D");
+            foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
+                l.SetText(name, WholeName);
+            // Only what goes by temperature and load is in their colors, as the pictures are.
+            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
+                l[other] = Look.ParseColor("#DDE3EA");
+            NameAndShow(l);
+        }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
         new(WithBoard, "Your PC on its own motherboard: each part in its place, in the color of its temperature.\nThe busier they are, the faster the dots run between them.", 20, Board, l =>
         {
             Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#A7AFBC");
@@ -96,17 +107,6 @@ internal static class ReadyMade
             Crisp(l, accent: "#FF8000");
             l[LookColor.StatusOptimal] = Look.ParseColor("#2BF51A");
         }) { Rules = GridRules.Columns, Even = true, Hero = 190 },
-        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Hardware, l =>
-        {
-            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
-            Crisp(l, accent: "#39414D");
-            foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
-                l.SetText(name, WholeName);
-            // Only what goes by temperature and load is in their colors, as the pictures are.
-            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
-                l[other] = Look.ParseColor("#DDE3EA");
-            NameAndShow(l);
-        }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
     };
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
