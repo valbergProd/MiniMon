@@ -199,7 +199,7 @@ internal static class HardwareParts
         if (raw.Laptop || isSoldered)
             (family, use) = (HardwarePart.Short, "laptop");
         if (isSoldered || most.Brand.Length == 0)
-            return new(PicturePart.Ram, PictureKind.Memory, key, name.Length > 0 ? name : $"{most.Type} memory", [], family, count);
+            return new(PicturePart.Ram, PictureKind.Memory, key, name.Length > 0 ? name : most.Type.Length > 0 ? $"{most.Type} memory" : "Memory", [], family, count);
 
         var (line, sure) = raw.Laptop ? ("", 0) : LineOf(most); // the letters in the part number are for desktops' modules
         var words = new List<string>();
@@ -210,7 +210,8 @@ internal static class HardwareParts
             words.Add($"{line} {most.Type} {use} memory");
         bool isExact = words.Count > 0 && (sure == 2 || words[0].EndsWith(number, StringComparison.Ordinal));
         words.Add($"{most.Brand} {most.Type} {use} memory"); // of the same brand: that's alike at least
-        return new(PicturePart.Ram, PictureKind.Memory, key, line.Length > 0 ? $"{line} {most.Type}" : name, [.. words.Distinct()], family, count, IsExact: isExact);
+        // Not every PC says which kind it has, a virtual one for example: Safe closes the gap that leaves.
+        return new(PicturePart.Ram, PictureKind.Memory, key, line.Length > 0 ? Safe($"{line} {most.Type}") : name, [.. words.Select(Safe).Distinct()], family, count, IsExact: isExact);
     }
 
     /// <summary>The product line, from the letters in the part number, or "", and how sure that is: 2 when the letters say so, 1 when it's only what the brand mostly sells.</summary>

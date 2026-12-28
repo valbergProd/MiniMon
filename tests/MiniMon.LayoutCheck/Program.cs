@@ -368,8 +368,13 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     // It has these itself.
     bool IsOnBoard(GridItem item) => item is GridItem.GpuTemp or GridItem.GpuTop or GridItem.GpuLoad or GridItem.GpuMemory or GridItem.GpuFree or GridItem.RamTemp or GridItem.RamTop or GridItem.RamMemory or GridItem.RamFree
         or GridItem.CpuTemp or GridItem.CpuTop or GridItem.CpuLoad or GridItem.NetDown or GridItem.NetUp or GridItem.GpuFan || Drives.Has(item);
-    foreach (var (name, _) in ReadyMade.Names)
+    // MiniMon standard's font comes with Office and not with Windows. So it's tried in the font that stands in as well,
+    // and in a font that isn't there: the server that builds releases has neither, and Windows then picks one itself.
+    foreach (var (name, font) in ReadyMade.Names.SelectMany(n => n.Name == ReadyMade.Standard ? new[] { null, ReadyMade.Narrow, "Not a font" } : new string?[] { null }, (n, f) => (n.Name, f)))
     {
+        ReadyMade.Slim = font; // null: what this PC has
+        if (font is not null)
+            Console.WriteLine($"  {name} in {font}");
         bool live = name == ReadyMade.WithBoard;
         var mine = new Look { WarmFrom = 61 };
         mine.SetName(LookColor.GpuLabel, new NameLook(true, true, "My card"));
@@ -399,7 +404,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         look.SetName(LookColor.GpuLabel, called); // while it's in use
         look.SetName(LookColor.CpuLabel, brief);
         Check($"{name}: names given in it", Named(Next(name, look), called, look.HardwareNamed ? hardware : memory, brief) && Named(Next("Crisp", look), called, memory, brief));
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null) // the server that builds releases doesn't have all of Windows' fonts
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null && font != "Not a font") // the server that builds releases doesn't have all of Windows' fonts
             Check($"{name}: its font is here", new FontFamily(look.Text.Font).Name == look.Text.Font);
         var behind = look[LookColor.GridFill] ?? look[LookColor.Background]!.Value;
         Color Seen(LookColor color) => look.InEffect(color, minimal: true)!.Value; // its own, or the standard one where it has none

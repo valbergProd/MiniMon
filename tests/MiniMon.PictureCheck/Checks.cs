@@ -93,6 +93,7 @@ internal static partial class Checks
             Check($"{what}: {name}", part.Name == name, part.Name);
             Check($"{what}: {name} is a {kind} like {family}", part.Kind == kind && part.Family == family, $"{part.Kind}, {part.Family}");
             Check($"{what}: {name} is searched for by its words", part.Words.SequenceEqual(words), string.Join(" | ", part.Words));
+            Check($"{what}: {name} has nothing odd in its words", part.Words.All(w => w == HardwareParts.Safe(w)), string.Join(" | ", part.Words));
         }
 
         // A card that's known by its number down to the model, and another of the same maker.
@@ -128,6 +129,11 @@ internal static partial class Checks
         Is("laptop without a name", nameless[0], PictureKind.Laptop, "GeForce RTX 3060 Laptop", "laptop", "RTX 3060 laptop");
         Is("laptop without a name", nameless[1], PictureKind.Memory, "Samsung M471A1K43DB1-CWE", HardwarePart.Short, "Samsung DDR4 laptop memory");
         Is("a module of no brand", HardwareParts.Of(Pc("", 0, 0, "", [new("", "", "DDR4", 2, 8192)]))[1], PictureKind.Memory, "DDR4 memory", "DDR4");
+        // A virtual machine's memory doesn't say which kind it is, and that leaves no gap in its words.
+        Is("memory of no kind", HardwareParts.Of(Pc("", 0, 0, "", [new("Microsoft", "None", "", 2, 8192)]))[1], PictureKind.Memory, "Microsoft None", "DDR4", "Microsoft desktop memory");
+        Is("memory of no kind, in a known line", HardwareParts.Of(Pc("", 0, 0, "", [new("Corsair", "CMK32GX4M2B3200C16", "", 2, 16384)]))[1], PictureKind.Memory, "Corsair Vengeance LPX", "DDR4",
+            "Corsair CMK32GX4M2B3200C16", "Corsair Vengeance LPX desktop memory", "Corsair desktop memory");
+        Is("a module of no brand and no kind", HardwareParts.Of(Pc("", 0, 0, "", [new("", "", "", 2, 8192)]))[1], PictureKind.Memory, "Memory", "DDR4");
         foreach (var (part, isExact) in new[] { (exact[0], true), (exact[1], true), (other[0], false), (other[1], false), (unknown[0], false), (built[1], true), (laptop[0], true), (nameless[0], false), (nameless[1], false) })
             Check($"{part.Name}: {(isExact ? "that's what is searched for" : "it's only something like it that can be searched for")}", part.IsExact == isExact);
         // Below its picture in the ready-made design: what's on its box, or what the driver says if nobody knows whose it is, or it isn't a card.
@@ -817,7 +823,9 @@ internal static partial class Checks
                 Check($"eight parts at {scale * 100} %: each has its row", boxes.Count == 8 && boxes.Count(b => b.Text == "SN750 SE SSD") == 4);
                 Check($"eight parts at {scale * 100} %: all can be scrolled to, none is cut off beside the scroll bar", list.DisplayRectangle.Height >= boxes.Max(b => b.Bottom) - boxes.Min(b => b.Top) && !list.HorizontalScroll.Visible
                     && list.Controls.Cast<Control>().All(c => c.Right <= list.ClientSize.Width), $"{list.ClientSize}, {list.DisplayRectangle}, {list.Controls.Cast<Control>().Max(c => c.Right)}");
-                Check($"eight parts at {scale * 100} %: what's below the rows is below them", AllOf<Button>(window).Where(b => b.Text is "Close" or "Delete found pictures").All(b => b.Top >= list.Bottom && b.Bottom <= window.ClientSize.Height));
+                // A screen too low for one row and what's below it, as the server's at 300 %: Windows makes no window higher than the screen, and the buttons are cut off.
+                bool hasRoom = 336 * scale + 45 <= Screen.PrimaryScreen.WorkingArea.Height;
+                Check($"eight parts at {scale * 100} %: what's below the rows is below them", !hasRoom || AllOf<Button>(window).Where(b => b.Text is "Close" or "Delete found pictures").All(b => b.Top >= list.Bottom && b.Bottom <= window.ClientSize.Height));
             }
         }
         Forget();

@@ -35,7 +35,8 @@ internal static class ReadyMade
         public int Hero { get; init; } = 100;
     }
 
-    private const string Heavy = "Arial Black", Narrow = "Bahnschrift SemiCondensed";
+    private const string Heavy = "Arial Black";
+    internal const string Narrow = "Bahnschrift SemiCondensed";
 
     // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else. MiniMon standard is the exception: it's as it was made in Appearance.
     private static readonly Design[] All =
@@ -531,15 +532,18 @@ internal static class ReadyMade
     /// </summary>
     private static void FromLines(Look look, string lines)
     {
-        _slim ??= IsHere("Arial Narrow") ? "Arial Narrow" : Narrow;
+        Slim ??= IsHere("Arial Narrow") ? "Arial Narrow" : Narrow;
         foreach (var line in lines.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            var parts = line.Replace("Arial Narrow", _slim).Split('=', 2);
+            var parts = line.Replace("Arial Narrow", Slim).Split('=', 2);
             look.Load(parts[0], parts[1]);
         }
+        // The font that stands in has less room behind a download: pulled as far, the upload's arrow would be on its text.
+        if (Slim != "Arial Narrow")
+            look.NetworkApart += 3;
     }
 
-    private static string? _slim; // for that
+    internal static string? Slim; // for that. A check sets it, to try the design in each font on any PC
 
     private static bool IsHere(string font)
     {
