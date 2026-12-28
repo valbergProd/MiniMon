@@ -167,6 +167,15 @@ internal sealed class AppSettings
     /// <summary>What the user has chosen for one product, by its key (see <see cref="HardwarePart"/>). Stored as "Picture.key=id|words".</summary>
     public Dictionary<string, PictureChoice> PictureChoices { get; } = new();
 
+    /// <summary>What the motherboard's sensors have told so far. Stored as "Board.Seen".</summary>
+    public BoardSeen BoardSeen { get; set; } = BoardSeen.Nothing;
+
+    /// <summary>What the user calls their fans, by the sensors' names; "" for one that isn't shown. Stored as "Board.Fan.name".</summary>
+    public Dictionary<string, string> FanNames { get; } = new();
+
+    /// <summary>Where the user has put something on the live motherboard, by its picture and what it is. That goes with the PC, not with the look. Stored as "Board.At.picture.spot".</summary>
+    public Dictionary<string, BoardPlace> BoardPlaces { get; } = new();
+
     private static string FilePath => PathFor("MiniMon");
 
     /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
@@ -255,6 +264,9 @@ internal sealed class AppSettings
                     case "Pictures" when bool.TryParse(parts[1], out var pics): settings.PicturesOn = pics; break;
                     case var picture when picture.StartsWith("Picture.", StringComparison.Ordinal) && parts[1].Split('|', 2) is [var id, var words]:
                         settings.PictureChoices[picture[8..]] = new PictureChoice(id, HardwareParts.Safe(words)); break;
+                    case "Board.Seen": settings.BoardSeen = BoardSeen.Parse(parts[1]); break;
+                    case var fan when fan.StartsWith("Board.Fan.", StringComparison.Ordinal): settings.FanNames[fan[10..]] = parts[1]; break;
+                    case var place when place.StartsWith("Board.At.", StringComparison.Ordinal) && BoardPlace.Parse(parts[1]) is BoardPlace at: settings.BoardPlaces[place[9..]] = at; break;
                     case "SnapModules" when bool.TryParse(parts[1], out var sm): settings.SnapModules = sm; break;
                     case "Fahrenheit" when bool.TryParse(parts[1], out var fh): settings.Fahrenheit = fh; break;
                     case "Locked" when bool.TryParse(parts[1], out var locked): settings.Locked = locked; break;
@@ -337,6 +349,10 @@ internal sealed class AppSettings
                 lines.Add($"SkipUpdate={SkipUpdate}");
             lines.Add($"Pictures={PicturesOn}");
             lines.AddRange(PictureChoices.OrderBy(c => c.Key).Select(c => $"Picture.{c.Key}={c.Value.Id}|{c.Value.Words}"));
+            if (BoardSeen != BoardSeen.Nothing)
+                lines.Add($"Board.Seen={BoardSeen.Save()}");
+            lines.AddRange(FanNames.OrderBy(f => f.Key).Select(f => $"Board.Fan.{f.Key}={f.Value}"));
+            lines.AddRange(BoardPlaces.OrderBy(p => p.Key).Select(p => $"Board.At.{p.Key}={p.Value.Save()}"));
             if (LogFolder is not null)
                 lines.Add($"LogFolder={LogFolder}");
             lines.Add($"TrayIcon={TrayIcon}");

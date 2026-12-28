@@ -118,7 +118,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _alerts = new SoundAlerts(_settings, Sounds.Play);
         _settings.Look.BackgroundHidden = _settings.Transparency >= AppSettings.MaxTransparency;
         _graphHover = new GraphHover(this, p => _readout!.GraphsAt(p - (Size)_readoutOrigin)
-            .Select(graph => (graph.What, new Rectangle(graph.Area.Location + (Size)_readoutOrigin, graph.Area.Size))).ToList(), _history, _settings.Look, HardwareOf) { Hint = CpuTempHint };
+            .Select(graph => (graph.What, new Rectangle(graph.Area.Location + (Size)_readoutOrigin, graph.Area.Size))).ToList(), _history, _settings.Look, HardwareOf) { Hint = p => BoardHint(p) ?? CpuTempHint(p) };
         _peakHours = _settings.PeakHours;
 
         Text = "MiniMon";
@@ -226,6 +226,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         LayoutReadout();
 
         _fpsTimer.Tick += (_, _) => TickFps();
+        _boardTimer.Tick += (_, _) => MoveBoard();
         UpdateWanted();
         UpdateFps();
     }
@@ -449,6 +450,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var pictures = new ToolStripMenuItem("Hardware pictures…") { ToolTipText = "The photos MiniMon has found of your hardware: pick others,\nuse your own, or turn them off." };
         pictures.Click += (_, _) => ShowPictures();
 
+        var board = new ToolStripMenuItem("Live board…") { ToolTipText = "Move each part to where it sits on your motherboard,\nchoose what's shown on it, and name your fans." };
+        board.Click += (_, _) => ShowBoard();
+        _boardItems.Add(board);
+
         var profiles = new ToolStripMenuItem("Profiles");
         FillProfiles(profiles); // it needs something in it to open at all
         profiles.DropDownOpening += (_, _) => FillProfiles(profiles);
@@ -472,7 +477,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return BuildCpuTempItems().Concat(new ToolStripItem?[]
         {
             // how it looks
-            profiles, pictures, Advanced(appearance),
+            profiles, pictures, board, Advanced(appearance),
             new ToolStripSeparator(),
             // what's shown
             readings, Advanced(nerdy), Advanced(topTemp), showFps, showStatus, processes, unit,
@@ -491,6 +496,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     private readonly List<ToolStripItem> _advancedItems = new();
+    private readonly List<ToolStripItem> _boardItems = new();
     private readonly List<ToolStripMenuItem> _advancedChecks = new();
 
     /// <summary>Settings → Advanced MiniMon: the whole menu, or just the basics. What's been set up stays as it is.</summary>
@@ -553,6 +559,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         foreach (var item in _showFpsItems) item.Checked = _settings.ShowFps;
         foreach (var sync in _overlayItems) sync();
         foreach (var item in _lockItems) item.Checked = _settings.Locked;
+        foreach (var item in _boardItems) item.Available = IsLive;
         foreach (var item in _showPeaksItems) item.Checked = _settings.ShowPeaks;
         foreach (var (item, hours) in _peakItems) item.Checked = hours == _settings.PeakHours;
     }
@@ -577,7 +584,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     internal double TextOpacity => 1 - _settings.TextTransparency / 100.0;
 
     /// <summary>Whether anything is see-through: then the window is drawn by <see cref="DrawSeeThrough"/>. The classic design is always solid.</summary>
-    private bool SeeThrough => _minimal && (_settings.Transparency > 0 || _settings.TextTransparency > 0 || !Chrome.Fills(_settings.Look, _minimal, _scale));
+    private bool SeeThrough => _minimal && (_settings.Transparency > 0 || _settings.TextTransparency > 0 || !Chrome.Fills(_settings.Look, _minimal, _scale) || BoardMoves);
 
     /// <summary>Makes the window's background and text as see-through as chosen.</summary>
     private void ApplyTransparency()
@@ -591,8 +598,12 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             ApplyDwmFrame();
         if (SeeThrough)
             DrawSeeThrough();
-        else if (changed)
-            Invalidate(invalidateChildren: true);
+        else
+        {
+            _surface.Moving = null;
+            if (changed)
+                Invalidate(invalidateChildren: true);
+        }
         WatchBehind();
         RefreshModules();
     }
@@ -630,7 +641,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         var layers = new (double, Action<Graphics>)[] { (1, g => { PaintBacking(g); PaintBoxes(g); }), (TextOpacity, PaintTextAndList), (1, PaintGearAndFrame) };
         if (TextOpacity >= 1) // all the same: one layer will do
             layers = new (double, Action<Graphics>)[] { (1, g => { PaintBacking(g); PaintBoxes(g); PaintTextAndList(g); PaintGearAndFrame(g); }) };
+        _surface.Moving = BoardMoves ? DrawBoardMotion : null;
         _surface.Show(Handle, ClientSize, background, Palette.Background, BackgroundOpacity, radius, layers);
+        UpdateBoardMotion();
     }
 
     /// <summary>Something changed in a see-through window, which Windows doesn't ask to be painted: draw it soon.</summary>
@@ -1075,6 +1088,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         if (_started)
             Rearrange();
         UpdateWantedDrives();
+        UpdateBoard();
         if (IsHandleCreated)
             BeginInvoke(UpdateNeedForPictures); // once this is done: a search that begins says so at once, and the window is measured again then
         _ways = Way.All(ReadoutContents, _settings.Look, _scale, _scale * MinZoom, IsInWindow);
@@ -1109,10 +1123,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         Names = new(NameOf(LookColor.GpuLabel), NameOf(LookColor.RamLabel), NameOf(LookColor.CpuLabel))
         {
             Drives = DrivesShown == 0 ? default : PerDrive<string?>.Of(i => i < Drives.All.Count ? NameOf(Drives.At(LookColor.Drive1Label, i)) : null),
-            Board = HasBox(GridItem.BoardName) || HasBox(GridItem.BoardPicture) ? NameOf(LookColor.BoardLabel) : null,
+            Board = HasBox(GridItem.BoardName) || HasBox(GridItem.BoardPicture) ? NameOf(LookColor.BoardLabel) ?? (IsLive ? "Motherboard" : null) : null,
         },
         // Only then is it found out what's in the PC, which takes a moment.
-        Pictures = HasPictures ? _pictures.Shown(_settings.Look.Pictures.Size) : null,
+        Pictures = !HasPictures ? null : _pictures.Shown(_settings.Look.Pictures.Size) is var pictures && IsLive ? pictures with { Board = PlanOfBoard(_settings.Look.Board).Shown, IsLive = true } : pictures,
     };
 
     /// <summary>What to call the GPU, RAM or CPU, if not just that; or a drive ("SSD C:") or the motherboard, if there is one.</summary>
@@ -1603,6 +1617,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     string? IAppearanceHost.HardwareName(LookColor label, bool brief) => HardwareName(label, brief);
     bool IAppearanceHost.IsShown(GridItem item) => IsShown(item);
     void IAppearanceHost.ChoosePictures() => ShowPictures();
+    void IAppearanceHost.ArrangeBoard() => ShowBoard();
     void IAppearanceHost.ShowLook() => ApplyLook();
     IEnumerable<(LookColor What, bool Divided)> IAppearanceHost.DividerPlaces =>
         _modules.Values.Where(m => m.Visible).Select(m => m.Values).OfType<Readout>().Prepend(_readout).SelectMany(r => r.OnLine().Skip(1)).Select(t => (t.What, t.Divided));
@@ -2351,6 +2366,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             context?.Dispose();
             _gearMenu.Dispose();
             _readout.Dispose();
+            _boardTimer.Dispose();
+            _board.Dispose();
             _pictures.Dispose();
             _surface.Dispose();
             _menuFont.Dispose();
@@ -2378,6 +2395,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     }
 
     // ---- sensor thread ---------------------------------------------------------------------
+
+    private bool _settled; // the start is over
 
     private void PollLoop()
     {
@@ -2419,6 +2438,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             using (var self = Process.GetCurrentProcess())
                 SetProcessWorkingSetSize(self.Handle, -1, -1);
 
+            _settled = true;
             var waitFor = new WaitHandle[] { _stop, _wake };
             do
             {
@@ -2460,12 +2480,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         reader.WantedExtras = (Reading)_wantedExtras;
         reader.WantedDrives = _wantedDrives;
+        reader.WantsBoard = _wantsBoard && _settled; // it takes a moment to open them
         Readings r;
         try { r = reader.Read(); }
         catch { r = default; }
 #if HEAT_TEST
         r = HeatTest.Apply(r); // tests\MiniMon.HeatCheck only: temperatures from a file
 #endif
+        _knowsBoard = reader.KnowsBoard;
         var hot = overheat.Update(r);
         var highest = peaks.Record(r, _peakHours);
         Publish(View.From(r, highest) with { Status = _status.Update(r, overheated: hot.Count > 0), GpuName = reader.GpuName }, r, highest, hot, rows);
@@ -2490,6 +2512,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                     RedrawModules(onlyGraphs: true);
                     LookForTemperatures(view, opened);
                     Apply(view);
+                    LookAtBoard(readings);
+                    BoardChanged();
                     ApplyOverheat(hot);
                     if (rows is not null && _processesOpen)
                         _processPanel.SetRows(rows);
@@ -2645,6 +2669,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         _readout.PaintBoxes(g, _readoutOrigin, _minimal, Behind);
         _readout.PaintPictures(g, _readoutOrigin, _view, Palette, _pictures);
+        PaintBoard(g);
         _readout.PaintGraphs(g, _readoutOrigin, _history, Palette, _minimal, _graphHover.Mark, Behind);
     }
 

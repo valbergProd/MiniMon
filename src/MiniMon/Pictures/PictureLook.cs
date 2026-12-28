@@ -45,12 +45,15 @@ internal readonly record struct PictureLook(int Size, PictureColor Color, bool F
 /// <summary>A picture that's shown: which one, and its proportions.</summary>
 internal readonly record struct ShownPicture(string Id, int Width, int Height)
 {
+    /// <summary>How large it is at 100%, if that isn't by the room all of them get: 1 for as many pixels as it has. The live motherboard needs more.</summary>
+    public float Zoom { get; init; }
+
     /// <summary>How large it is where 100 percent is this many pixels.</summary>
     public Size At(float scale)
     {
         if (Width <= 0 || Height <= 0)
             return Size.Empty;
-        double zoom = Math.Min(PictureLook.Width / (double)Width, PictureLook.Height / (double)Height) * scale;
+        double zoom = (Zoom > 0 ? Zoom : Math.Min(PictureLook.Width / (double)Width, PictureLook.Height / (double)Height)) * scale;
         return new Size(Math.Max(1, (int)Math.Round(Width * zoom)), Math.Max(1, (int)Math.Round(Height * zoom)));
     }
 }
@@ -67,6 +70,9 @@ internal sealed record PictureSet(ShownPicture Gpu, ShownPicture Ram, ShownPictu
     /// <summary>One that isn't there takes no room.</summary>
     public PerDrive<ShownPicture> Drives { get; init; }
     public ShownPicture Board { get; init; }
+
+    /// <summary>The motherboard's is a live one (see <see cref="BoardLook"/>): the window draws that itself.</summary>
+    public bool IsLive { get; init; }
 
     public ShownPicture this[PicturePart part] => part switch
     {

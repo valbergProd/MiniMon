@@ -118,7 +118,32 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         Board = ShownOf(PicturePart.Board),
     };
 
-    private void Forget() => (_shown, _found, _named) = (null, null, null);
+    private void Forget() => (_shown, _found, _named, _fromAbove) = (null, null, null, null);
+
+    /// <summary>
+    /// The motherboard's picture for the live one, and its size: the picture the user has chosen, or else the best that was taken from
+    /// straight above, or a drawing. There's one even if the PC doesn't say which motherboard it has.
+    /// </summary>
+    public (ShownPicture Picture, string Family) BoardFromAbove
+    {
+        get
+        {
+            if (_fromAbove is { } ready)
+                return ready;
+            var part = this[PicturePart.Board] ?? HardwareParts.AnyBoard;
+            string chosen = ChoiceOf(part).Id;
+            var shown = ShownOf(PicturePart.Board);
+            var all = ChoicesOf(part);
+            if (shown.Width <= 0 || chosen != Drawing && !(chosen.Length > 0 && shown.Id == chosen))
+                shown = all.Select(p => (p.Id, Pixels: Source(p.Id))).Where(p => p.Pixels is not null && BoardPlan.IsFromAbove(p.Pixels))
+                    .Select(p => new ShownPicture(p.Id, p.Pixels!.Width, p.Pixels.Height)).FirstOrDefault();
+            if (shown.Width <= 0)
+                shown = new(Drawings.IdOf(part), Drawings.SizeOf(part).Width, Drawings.SizeOf(part).Height);
+            return (_fromAbove = (shown, part.Family)).Value;
+        }
+    }
+
+    private (ShownPicture, string)? _fromAbove;
 
     // ---- What the user wants -----------------------------------------------------------------
 
@@ -184,7 +209,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         else
             _settings.PictureChoices[part.Key] = choice;
         _settings.Save();
-        _shown = null;
+        (_shown, _fromAbove) = (null, null);
         Changed?.Invoke();
     }
 
@@ -357,7 +382,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
     {
         if (_sources.TryGetValue(id, out var kept) && kept.TryGetTarget(out var pixels))
             return pixels;
-        pixels = PictureStore.IsId(id) ? _store.Load(id) : Parts.FirstOrDefault(p => Drawings.IdOf(p) == id) is { } part ? Drawings.Draw(part) : null;
+        pixels = PictureStore.IsId(id) ? _store.Load(id) : Parts.Append(HardwareParts.AnyBoard).Append(HardwareParts.AnyChip).FirstOrDefault(p => Drawings.IdOf(p) == id) is { } part ? Drawings.Draw(part) : null;
         if (pixels is not null)
             _sources[id] = new WeakReference<Pixels>(pixels);
         return pixels;
@@ -396,10 +421,7 @@ internal sealed class HardwarePictures : IPicturePainter, IDisposable
         }
         ready.Used = Environment.TickCount64;
 
-        int? by = look.Color switch { PictureColor.None => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
-        if (now.IsDrive && (look.Color == PictureColor.Load ? now.Load is not null : now.Temp is null))
-            (warmFrom, hotAbove) = (hotAbove, View.FullFrom(hotAbove)); // it's by how full it is
-        Color? color = by is int value ? Tint.ColorOf(value, warmFrom, hotAbove, palette) : null;
+        var color = Tint.ColorOf(now, look.Color, warmFrom, hotAbove, palette);
         const int steps = 4; // to a row of pixels
         int level = look.Fill && now.Load is int full ? (int)Math.Round(Math.Clamp(full, 0, 100) / 100.0 * area.Height * steps) : area.Height * steps;
         var wanted = (color?.ToArgb(), look.Strength, level);

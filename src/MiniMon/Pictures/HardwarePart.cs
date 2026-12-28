@@ -16,6 +16,9 @@ internal sealed record HardwarePart(PicturePart Part, PictureKind Kind, string K
     /// <summary>What laptops' memory looks like (<see cref="Family"/>).</summary>
     internal const string Short = "SO-DIMM";
 
+    /// <summary>The memory slots, in the firmware's order: 1 for one that has a module in it, 0 for an empty one. "" if it doesn't say.</summary>
+    public string Slots { get; init; } = "";
+
     /// <summary>What the product is called in all its sizes: they look the same.</summary>
     public string Model => Kind == PictureKind.Drive ? DriveModels.WithoutSize(Name) : Name;
 }

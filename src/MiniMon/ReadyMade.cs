@@ -22,6 +22,9 @@ internal static class ReadyMade
         /// <summary>Whether it has pictures of the hardware.</summary>
         public bool Pictures { get; init; }
 
+        /// <summary>Whether it's the live motherboard.</summary>
+        public bool Live { get; init; }
+
         /// <summary>The size of the first value of each component, in percent.</summary>
         public int Hero { get; init; } = 100;
     }
@@ -94,6 +97,16 @@ internal static class ReadyMade
                 l[other] = Look.ParseColor("#DDE3EA");
             NameAndShow(l);
         }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
+        new(WithBoard, "Your PC on its own motherboard: each part in its place, in the color of its temperature.\nThe busier they are, the faster the dots run between them.", 20, Board, l =>
+        {
+            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#A7AFBC");
+            Crisp(l, accent: "#39414D");
+            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
+                l[other] = Look.ParseColor("#DDE3EA");
+            foreach (var network in new[] { LookColor.NetDown, LookColor.NetUp })
+                l[network] = Look.ParseColor("#8FC7FF"); // the fans are in this, too
+            OnBoard(l);
+        }) { Live = true },
     };
 
     public static IEnumerable<(string Name, string About)> Names => All.Select(d => (d.Name, d.About));
@@ -112,7 +125,7 @@ internal static class ReadyMade
         {
             var parts = line.Split('=', 2);
             bool message = parts[0].StartsWith("Look.Status", StringComparison.Ordinal) && parts[0] != "Look.StatusLabel";
-            if (message || parts[0] is "Look.WarmFrom" or "Look.HotAbove" || parts[0].StartsWith("Look.Format.", StringComparison.Ordinal))
+            if (message || parts[0] is "Look.WarmFrom" or "Look.HotAbove" or "Look.Board" || parts[0].StartsWith("Look.Format.", StringComparison.Ordinal))
                 look.Load(parts[0], parts[1]);
         }
         design?.Make(look);
@@ -125,6 +138,9 @@ internal static class ReadyMade
     /// <summary>The one that shows what the pictures of the hardware can do.</summary>
     public const string WithPictures = "Showcase";
 
+    /// <summary>The one with the live motherboard.</summary>
+    public const string WithBoard = "Live board";
+
     /// <summary>For what the hardware is called: a whole name would be too wide in the heavy font.</summary>
     private static readonly TextLook WholeName = TextLook.Default with { Size = 105 };
 
@@ -132,6 +148,14 @@ internal static class ReadyMade
     {
         look.HardwareNamed = true;
         look.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+        look.Board = look.Board with { Live = false }; // there it's a picture among the others
+    }
+
+    private static void OnBoard(Look look)
+    {
+        look.HardwareNamed = true;
+        look.Pictures = new PictureLook(100, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+        look.Board = look.Board with { Live = true };
     }
 
     /// <summary>Whether one of them has pictures of the hardware.</summary>
@@ -143,14 +167,16 @@ internal static class ReadyMade
     {
         if (Array.Find(All, d => d.Name == name) is not Design design)
             return false; // of another version of MiniMon
-        string Now() => $"{look.Grid.Key} {look.FontsKey} {look.HardwareNamed} {look.Pictures}";
+        string Now() => $"{look.Grid.Key} {look.FontsKey} {look.HardwareNamed} {look.Pictures} {look.Board}";
         string before = Now();
         if (design.Pictures)
             NameAndShow(look); // a MiniMon before 2.0 that was used in between has dropped these: it doesn't know them
+        if (design.Live)
+            OnBoard(look);
         var shown = new Shown(isShown, look.Messages.Max(m => m.Length));
         look.Grid.Use(design.Layout(shown));
         (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced, look.Grid.Rules, look.Grid.Flow) = (design.Even, design.Tiles, design.Even || design.Balanced, design.Rules, design.Pictures);
-        look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(isShown));
+        look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(b => isShown(b) && !(design.Live && b is GridItem.NetDown or GridItem.NetUp or GridItem.GpuFan)));
         if (design.Hero != 100)
         {
             foreach (var temperature in new[] { LookColor.GpuTemp, LookColor.RamTemp, LookColor.CpuTemp })
@@ -178,6 +204,8 @@ internal static class ReadyMade
             if (design.Pictures && isShown(GridItem.BoardName))
                 look.SetText(LookColor.BoardLabel, WholeName);
         }
+        if (design.Live)
+            look.SetText(LookColor.BoardLabel, WholeName);
         return Now() != before;
     }
 
@@ -200,6 +228,24 @@ internal static class ReadyMade
             var card = _card.Sized(S(39), S(39) * _card.Height / _card.Width);
             using var colored = Tint.Of(card, Tint.Tones.Of(card), look[LookColor.Low]!.Value, look.Pictures.Strength / 100.0).ToBitmap();
             g.DrawImageUnscaled(colored, (picture.Width - card.Width) / 2, (picture.Height - card.Height) / 2);
+            return picture;
+        }
+        if (design.Live)
+        {
+            // The board, and on it a processor, memory and a card.
+            using (var board = new SolidBrush(Color.FromArgb(0x2B, 0x33, 0x40)))
+            using (var its = Chrome.Rounded(new RectangleF(S(12), S(0.5f), S(22), picture.Height - S(1)), S(2)))
+                g.FillPath(board, its);
+            void Part(string color, float x, float y, float width, float height)
+            {
+                using var brush = new SolidBrush(Look.ParseColor(color)!.Value);
+                g.FillRectangle(brush, S(12 + x), S(0.5f + y), S(width), S(height));
+            }
+            Part("#8FC7FF", 10, 5, 5, 1);
+            Part("#FFB648", 5, 3, 5, 5);
+            Part("#3DDC97", 15, 2.5f, 1.5f, 7);
+            Part("#3DDC97", 17.5f, 2.5f, 1.5f, 7);
+            Part("#FFB648", 2, 12, 13, 5);
             return picture;
         }
         using var shape = Chrome.Rounded(area, look.Rounded ? S(5) : 0);
@@ -310,6 +356,9 @@ internal static class ReadyMade
             .Concat(rows.Select(r => string.Join('|', r)))
             .Append($"{parts.Count}:{(gap >= 0 ? "" : shown.Box(GridItem.Status, GridItem.Fps))}"));
     }
+
+    /// <summary>The live motherboard, which has the readings, with what it's called above it, and the status message below.</summary>
+    private static string Board(Shown shown) => Rows(new[] { shown.Box(GridItem.BoardName), nameof(GridItem.BoardPicture), shown.Box(GridItem.Status, GridItem.Fps) });
 
     /// <summary>
     /// A column for each part: its picture, its name, its first value large, and the others below that. Up to four are side by side;

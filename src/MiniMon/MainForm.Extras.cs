@@ -51,7 +51,7 @@ internal sealed partial class MainForm
     }
 
     /// <summary>With a frame setup only what's in a box is seen: gives those of these that are shown one.</summary>
-    private void GiveRoom(params GridItem[] items) => _settings.Look.Grid.MakeRoomFor(items.Where(IsShown));
+    private void GiveRoom(params GridItem[] items) => _settings.Look.Grid.MakeRoomFor(items.Where(i => IsShown(i) && !IsOnBoard(i)));
 
     private void ExtrasChanged()
     {
@@ -62,7 +62,7 @@ internal sealed partial class MainForm
     }
 
     private void UpdateWanted() =>
-        _wantedExtras = (int)OverlaysInUse.Aggregate(_settings.Nerdy, (all, overlay) => all | overlay.Readings & Reading.Extra);
+        _wantedExtras = (int)OverlaysInUse.Aggregate(_settings.Nerdy | (IsLive ? BoardExtras : 0), (all, overlay) => all | overlay.Readings & Reading.Extra);
 
     /// <summary>Whether single frames are of interest: for the 1% low, or a graph of FPS or frame times.</summary>
     private bool FramesShown => (_settings.Nerdy & Extras.FromFrames) != 0

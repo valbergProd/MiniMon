@@ -44,6 +44,15 @@ internal static class Tint
         return Toward(palette.Cool, palette.Warm, Math.Max(0, value - warmFrom + before) / (double)before);
     }
 
+    /// <summary>The color for what a part shows, if it gets one.</summary>
+    public static Color? ColorOf(Level now, PictureColor from, int warmFrom, int hotAbove, Palette palette)
+    {
+        int? by = from switch { PictureColor.None => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
+        if (now.IsDrive && (from == PictureColor.Load ? now.Load is not null : now.Temp is null))
+            (warmFrom, hotAbove) = (hotAbove, View.FullFrom(hotAbove)); // it's by how full it is
+        return by is int value ? ColorOf(value, warmFrom, hotAbove, palette) : null;
+    }
+
     /// <summary>From one color to another the way they are in a rainbow: green gets to amber by yellow, not by the mud between the two. White and gray aren't in it: they're mixed.</summary>
     private static Color Toward(Color a, Color b, double share)
     {

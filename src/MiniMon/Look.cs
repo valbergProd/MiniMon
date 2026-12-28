@@ -484,6 +484,9 @@ internal sealed class Look
     /// <summary>How the pictures of the hardware look, if the boxes have any.</summary>
     public PictureLook Pictures { get; set; } = PictureLook.Default;
 
+    /// <summary>How the motherboard's picture looks, if the boxes have it.</summary>
+    public BoardLook Board { get; set; } = BoardLook.Default;
+
     public GraphLook Graphs { get; set; } = GraphLook.Default;
 
     /// <summary>The style of a value's graph: its own, or else the one of all graphs. Memory used and free share theirs.</summary>
@@ -617,6 +620,7 @@ internal sealed class Look
         HardwareNamed = false;
         Grid.Reset();
         Pictures = PictureLook.Default;
+        Board = BoardLook.Default;
         Graphs = GraphLook.Default;
         _graphStyles.Clear();
         _formats.Clear();
@@ -784,6 +788,11 @@ internal sealed class Look
             Pictures = PictureLook.Parse(value);
             return;
         }
+        if (key == "Look.Board")
+        {
+            Board = BoardLook.Parse(value);
+            return;
+        }
         bool before = key.StartsWith("Look.NameBefore.", StringComparison.Ordinal);
         if (before || key.StartsWith("Look.Name.", StringComparison.Ordinal))
         {
@@ -929,6 +938,8 @@ internal sealed class Look
             yield return line;
         if (Pictures != PictureLook.Default)
             yield return $"Look.Pictures={Pictures.Save()}";
+        if (Board != BoardLook.Default)
+            yield return $"Look.Board={Board.Save()}";
         if (StatusLabel != StatusLabel.Default)
             yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)

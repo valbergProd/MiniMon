@@ -15,7 +15,7 @@ internal sealed partial class MainForm
     private bool HasPictures => Enum.GetValues<GridItem>().Any(i => PictureSet.PartOf(i) is not null && HasBox(i));
 
     /// <summary>The drives that have something in the frame setup, a bit each.</summary>
-    private int DrivesShown => Enum.GetValues<GridItem>().Where(i => Drives.Has(i) && HasBox(i)).Aggregate(0, (all, i) => all | 1 << Drives.Of(i));
+    private int DrivesShown => IsLive ? (1 << Drives.All.Count) - 1 : Enum.GetValues<GridItem>().Where(i => Drives.Has(i) && HasBox(i)).Aggregate(0, (all, i) => all | 1 << Drives.Of(i));
 
     private volatile int _wantedDrives; // the same for the sensor thread, which reads only these
 
@@ -46,7 +46,7 @@ internal sealed partial class MainForm
     // ---- the window ------------------------------------------------------------------------
 
     /// <summary>Settings → Hardware pictures.</summary>
-    private void ShowPictures()
+    internal void ShowPictures()
     {
         if (_picturesForm is not null)
         {

@@ -56,12 +56,17 @@ internal sealed partial class MainForm
     /// <summary>Why there's no CPU temperature, where the user can do something about it.</summary>
     private enum Needs { Nothing, Rights, Driver }
 
-    private Needs? _toGetCpuTemp;
+    private Needs? _toGetSensors;
 
-    private Needs CpuTempNeeds => !IsMissing(GridItem.CpuTemp) || !IsShown(GridItem.CpuTemp) ? Needs.Nothing
-        : _toGetCpuTemp ??= !SensorReader.HasDriver ? Needs.Driver
+    private Needs CpuTempNeeds => !IsMissing(GridItem.CpuTemp) || !IsShown(GridItem.CpuTemp) ? Needs.Nothing : SensorNeeds;
+
+    /// <summary>What the CPU's temperature needs, and the motherboard's own sensors with it.</summary>
+    private Needs SensorNeeds => _toGetSensors ??= !SensorReader.HasDriver ? Needs.Driver
         : OrdinaryRights.IsElevated ? Needs.Nothing // it has all it could have: this processor doesn't tell
         : OrdinaryRights.CanRise ? Needs.Rights : Needs.Driver;
+
+    /// <summary>What it's called in the menu to get them.</summary>
+    private string SensorsText => !LacksSensors ? "Show the CPU temperature…" : CpuTempNeeds == Needs.Nothing ? "Show all fans…" : "Show the CPU temperature and all fans…";
 
     /// <summary>First in the menu, while there's no CPU temperature: starts MiniMon again as administrator, or says what's needed. With the line below it.</summary>
     private IEnumerable<ToolStripItem> BuildCpuTempItems()
@@ -70,19 +75,14 @@ internal sealed partial class MainForm
         var line = new ToolStripSeparator();
         void Sync()
         {
-            _toGetCpuTemp = null; // the driver may have been installed since the last time
-            item.Visible = line.Visible = CpuTempNeeds != Needs.Nothing;
-            item.ToolTipText = CpuTempNeeds == Needs.Rights
-                ? "Windows only lets programs with administrator rights read it.\nMiniMon starts again with those: answer Yes when Windows asks."
-                : "It needs a driver, PawnIO, and MiniMon to run as administrator.\nThis opens the page that says how.";
+            _toGetSensors = null; // the driver may have been installed since the last time
+            item.Visible = line.Visible = CpuTempNeeds != Needs.Nothing || LacksSensors;
+            item.Text = SensorsText;
+            item.ToolTipText = SensorNeeds == Needs.Rights
+                ? "Windows only lets programs with administrator rights read that.\nMiniMon starts again with those: answer Yes when Windows asks."
+                : "That needs a driver, PawnIO, and MiniMon to run as administrator.\nThis opens the page that says how.";
         }
-        item.Click += (_, _) =>
-        {
-            if (CpuTempNeeds == Needs.Rights)
-                StartElevated();
-            else
-                Updates.Open("https://github.com/valbergProd/MiniMon#cpu-and-ram-temperatures");
-        };
+        item.Click += (_, _) => GetSensors();
         item.OwnerChanged += (_, _) =>
         {
             if (item.Owner is ToolStripDropDown menu)
@@ -90,6 +90,14 @@ internal sealed partial class MainForm
         };
         item.Visible = line.Visible = false;
         return new ToolStripItem[] { item, line };
+    }
+
+    internal void GetSensors()
+    {
+        if (SensorNeeds == Needs.Rights)
+            StartElevated();
+        else
+            Updates.Open("https://github.com/valbergProd/MiniMon#cpu-and-ram-temperatures");
     }
 
     /// <summary>MiniMon again, with an administrator's rights: Windows asks the user first. This one closes when the other is there, which waits for it.</summary>
@@ -109,5 +117,7 @@ internal sealed partial class MainForm
 
     /// <summary>What to say where the CPU's temperature would be, if it can be had.</summary>
     private string? CpuTempHint(Point p) => CpuTempNeeds != Needs.Nothing && _readout.IsAt(p - (Size)_readoutOrigin, LookColor.CpuLabel, PicturePart.Cpu)
-        ? "No CPU temperature: Windows only lets programs with administrator rights read it.\nRight-click and choose \"Show the CPU temperature\"." : null;
+        ? NoCpuTemp : null;
+
+    private string NoCpuTemp => $"No CPU temperature: Windows only lets programs with administrator rights read it.\nRight-click and choose \"{SensorsText.TrimEnd('…')}\".";
 }

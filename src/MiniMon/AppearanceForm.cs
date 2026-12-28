@@ -41,6 +41,9 @@ internal interface IAppearanceHost
     /// <summary>Settings → Hardware pictures: which ones they are.</summary>
     void ChoosePictures();
 
+    /// <summary>Settings → Live board: what's where on it.</summary>
+    void ArrangeBoard();
+
     /// <summary>Which of the extra values are shown.</summary>
     Reading Extra { get; set; }
 
@@ -165,7 +168,7 @@ internal sealed class AppearanceForm : Form
     private readonly List<(CheckBox Box, GridItem Picture)> _pictures = new();
     private readonly NumericUpDown _pictureSize, _pictureStrength;
     private readonly ComboBox _pictureColor;
-    private readonly CheckBox _pictureFill, _pictureFlow, _pictureReleased;
+    private readonly CheckBox _pictureFill, _pictureFlow, _pictureReleased, _boardLive;
     private readonly ComboBox _divider;
     private readonly NumericUpDown _dividerWidth, _dividerHeight;
     private readonly CheckBox _dividerFollows;
@@ -598,7 +601,22 @@ internal sealed class AppearanceForm : Form
         _saveTip.SetToolTip(_pictureFlow, "As many side by side as gives the largest pictures and text: all on one line in a wide window,\nbelow each other in a narrow one. Unchecked, they stay where Frame setup has them.");
         _pictureReleased = Put(Check("Also in released windows of the GPU, RAM and CPU"), x, y += S(26), w, S(22));
         _pictureReleased.CheckedChanged += (_, _) => ChangePictures(p => p with { Released = _pictureReleased.Checked });
+        _boardLive = Put(Check("Live motherboard: the parts on it, in their places"), x, y += S(26), w, S(22));
+        _boardLive.CheckedChanged += (_, _) => Change(() =>
+        {
+            _look.Board = _look.Board with { Live = _boardLive.Checked };
+            if (!_boardLive.Checked)
+                return;
+            _look.Grid.SetPicture(GridItem.BoardPicture, true); // that's where it is
+            _look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(_host.IsShown)); // it may be a new setup
+        });
+        _saveTip.SetToolTip(_boardLive, "Instead of just the motherboard's picture: each part on it in its color, with lines between them,\nthe network and the fans. The ready-made profile \"Live board\" is a design with nothing else.");
         var choose = Put(new Button { Text = "Choose the pictures…" }, x, y += S(34), S(150), S(27));
+        var arrange = Put(new Button { Text = "Live board…" }, x + S(158), y, S(100), S(27));
+        arrange.Click += (_, _) => host.ArrangeBoard();
+        _boardLive.CheckedChanged += (_, _) => arrange.Enabled = _boardLive.Checked;
+        arrange.Enabled = false;
+        _saveTip.SetToolTip(arrange, "Move each part to where it sits on your motherboard,\nchoose what's shown on it, and name your fans.");
         choose.Click += (_, _) => host.ChoosePictures();
         _saveTip.SetToolTip(choose, "MiniMon gets photos of your hardware from the internet.\nPick others, use your own, or turn that off.");
         Put(new Label { Text = "Low, medium and high have the colors and limits under Automatic colors. To move a picture to another box, use Frame setup → Edit boxes.", ForeColor = Text2 }, x, y + S(38), w, S(54));
@@ -1613,6 +1631,7 @@ internal sealed class AppearanceForm : Form
         _pictureColor.SelectedIndex = (int)pictures.Color;
         (_pictureFill.Checked, _pictureReleased.Checked) = (pictures.Fill, pictures.Released);
         _pictureFlow.Checked = grid.Flow;
+        _boardLive.Checked = _look.Board.Live && grid.On && grid.BoxOf(GridItem.BoardPicture) is not null;
         _pictureFlow.Enabled = grid.On && _pictures.Count(p => p.Box.Checked) > 1;
         _pictureStrength.Enabled = pictures.Color != PictureColor.None;
         var graphs = _look.Graphs;

@@ -15,6 +15,9 @@ internal sealed record RawHardware(string Gpu, uint Vendor, uint Device, uint Bo
 
     /// <summary>The motherboard, as <see cref="HardwareNames.Board"/>.</summary>
     public string? MainBoard { get; init; }
+
+    /// <summary>As <see cref="HardwarePart.Slots"/>.</summary>
+    public string Slots { get; init; } = "";
 }
 
 /// <summary>Finds out what's in the PC, as exactly as a picture needs. It reads product names only: no serial numbers, and nothing leaves the PC here.</summary>
@@ -27,7 +30,7 @@ internal static class HardwareParts
     public static List<HardwarePart> Of(RawHardware raw)
     {
         var cpu = Processor(raw);
-        return [Graphics(raw, cpu), Memory(raw), cpu, .. raw.Drives.Take(Drives.Most).Select(DriveOf), .. raw.MainBoard is { } board ? new[] { BoardOf(board) } : []];
+        return [Graphics(raw, cpu), Memory(raw) with { Slots = raw.Slots }, cpu, .. raw.Drives.Take(Drives.Most).Select(DriveOf), .. raw.MainBoard is { } board ? new[] { BoardOf(board) } : []];
     }
 
     // ---- Graphics ----------------------------------------------------------------------------
@@ -282,6 +285,12 @@ internal static class HardwareParts
     /// <summary>How large it is, which is what it looks like: there are three sizes that nearly all have.</summary>
     internal const string Atx = "ATX", MicroAtx = "Micro-ATX", MiniItx = "Mini-ITX";
 
+    /// <summary>For a PC that doesn't say which one it has.</summary>
+    internal static readonly HardwarePart AnyBoard = new(PicturePart.Board, PictureKind.Motherboard, "board", "Motherboard", [], Atx, IsExact: false);
+
+    /// <summary>A graphics chip that's soldered to the board: a laptop's, which has no photo of its own.</summary>
+    internal static readonly HardwarePart AnyChip = new(PicturePart.Gpu, PictureKind.Processor, "chip", "Graphics chip", [], "chip", IsExact: false);
+
     private static HardwarePart BoardOf(string board)
     {
         string name = Safe(board), chipset = HardwareNames.ChipsetOf(name), maker = name.Split(' ')[0];
@@ -324,6 +333,7 @@ internal static class HardwareParts
         {
             Drives = Drives.All,
             MainBoard = HardwareNames.Board,
+            Slots = string.Concat(firmware.Where(f => f.Kind == 17 && f.Data.Length >= 0x1B).Select(f => f.Word(0x0C) == 0 ? '0' : '1')),
         };
     }
 

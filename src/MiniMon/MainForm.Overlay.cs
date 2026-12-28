@@ -373,6 +373,7 @@ internal sealed partial class MainForm
         public string? HardwareName(LookColor label, bool brief) => HardwareNames.Of(label, _main._settings.GpuName, brief);
         public bool IsShown(GridItem item) => Use.Setup.Has(item);
         public void ChoosePictures() { } // it has none
+        public void ArrangeBoard() { }
         public Reading Extra
         {
             get => Use.Setup.Readings & Reading.Extra;

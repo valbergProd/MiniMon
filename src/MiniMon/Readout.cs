@@ -1376,7 +1376,8 @@ internal sealed class Readout : IDisposable
     public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter)
     {
         foreach (var (part, area) in _pictures)
-            painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
+            if (part != PicturePart.Board || !Contents.Pictures!.IsLive)
+                painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>

@@ -14,6 +14,7 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 
 - **Photos of your own hardware:** MiniMon finds your graphics card, memory, processor, drives and motherboard on the internet, makes the photos' background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
 - **Showcase:** a finished design with those photos and the names of your hardware. Right-click MiniMon → **Profiles** → **Showcase**. Drag the window's edges, and the photos rearrange themselves: all on one line, in rows, or below each other.
+- **Live board:** another finished design, with your whole PC on its own motherboard. Dots run between the parts, faster the busier they are, and your fans turn at their real speed. [More](#the-live-board)
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
 
 ![The Showcase design while a game runs: pictures of the graphics card, the memory, the processor, an SSD, a hard disk and the motherboard, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/showcase.png)
@@ -57,7 +58,7 @@ Start with a finished design, or build your own from nothing. Whatever you can s
 
 ### Start with a finished design
 
-Right-click MiniMon, open **Profiles** and pick one: **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, **Panel** has a column for each, and **Showcase** has [pictures of your hardware](#pictures-of-your-hardware) as well. That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
+Right-click MiniMon, open **Profiles** and pick one: **Crisp**, **Mono**, **Ice**, **Redline**, **Paper** and **Clear** are one line each, **Stack** has a row for each component, **Panel** has a column for each, **Showcase** has [pictures of your hardware](#pictures-of-your-hardware) as well, and **Live board** has [your PC on its motherboard](#the-live-board). That's all the setup there is. Show or hide a reading, and the design arranges itself around what's left.
 
 ![Eight of the designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 
@@ -97,6 +98,21 @@ Pick the **Showcase** design, and MiniMon gets photos of your hardware from the 
 - **In your own design, too:** under **Hardware pictures** in **Appearance…**, choose which ones you want, how large, and how they're colored.
 
 MiniMon only searches once you show pictures, and what it sends is the names of your parts. [What exactly, to whom, and how to turn it off](#hardware-pictures)
+
+### The live board
+
+Pick the **Live board** design, and you see your whole PC on its own motherboard, at work.
+
+![The Live board design while a game runs: a motherboard with a processor in red, two memory modules, a graphics card and an SSD on it, and a hard disk beside it, each with its temperature. Lines with dots run between them, network traffic comes in at the left, and four fans with their speeds are at the right](docs/live-board.png)
+
+- **Every part in its place:** the processor, the memory, the graphics card and up to four drives, each in the color of its temperature and up to its load. The memory is in the slots that yours is in.
+- **See what's busy:** the more a part has to do, the faster the dots run to it. At the sockets on the left is what the network brings in and sends out.
+- **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need.
+- **The board's own temperatures:** the chipset's and the power stage's (VRM), if yours has sensors for them.
+- **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Live board…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
+- **In your own design, too:** check **Live motherboard** under **Hardware pictures** in **Appearance…**.
+
+The motherboard's fans and its own temperatures need the same as [the processor's temperature](#cpu-and-ram-temperatures). Without that, there's just the graphics card's fan. The board is the photo of your motherboard if that was taken straight from above, or else a drawing of one its size. It only moves while it can be seen, which takes about 2% of one processor core.
 
 ### Take it apart
 
@@ -169,7 +185,7 @@ Or without installing: [download `MiniMon.exe`](https://github.com/valbergProd/M
 
 ## CPU and RAM temperatures
 
-Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver. The installer can set up both. Without it:
+Windows only lets programs read CPU and memory-module temperatures with administrator rights and a hardware-access driver. The same goes for the motherboard's fans and its own temperatures, which are on the [live board](#the-live-board). The installer can set up both. Without it:
 
 1. Install [PawnIO](https://pawnio.eu/), the driver MiniMon's sensor library uses. MiniMon itself never installs drivers.
 2. Run MiniMon as administrator: right-click it → **Show the CPU temperature…**, or right-click `MiniMon.exe` → *Run as administrator*.
@@ -241,7 +257,7 @@ Under **All text → Dividers** in **Appearance…**, choose what's between the 
 - **One text:** every reading, name and message can have its own font, weight, italics, size (50–200%) and outline, or none. GPU and CPU load are in italics unless you turn that off. **Written as** is how a value is written: with or without decimals, its unit, and for memory GB or percent. **Frame…** opens a small window for a frame around that text only: thickness, color (a standard gray unless you pick one), rounded corners, and how much larger or smaller than the text it is on each side. **Reset** brings back the text's standard look.
 - **Hardware names:** show the name of the hardware itself instead of GPU, RAM or CPU (under its **Name**), such as *NVIDIA GeForce RTX 4090*. **Shorten** makes it *RTX 4090*, or you can write your own. In **Showcase** a graphics card has the name of its model, if MiniMon knows it, such as *ASUS TUF Gaming GeForce RTX 4090 OG OC*. Uncheck **Show the name** to have just the values.
 - **Frame setup:** puts the text in a grid of boxes. Start from a ready-made setup, then use **Edit boxes…** to choose the rows and columns, what goes in each box, and how wide it is. You can also change the lines, fill color, padding, gap, corners and alignment.
-- **Hardware pictures,** under **Window**: which parts have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. **Rearrange them when I resize the window** puts as many side by side as gives the largest pictures and text, as in **Showcase**. A drive's or the motherboard's picture brings its name and readings along. Released windows of the GPU, RAM and CPU can have their picture, too. They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
+- **Hardware pictures,** under **Window**: which parts have one, and how large. Whether they're colored by temperature, by load or not at all, how strongly, and whether only up to the load, like a gauge. **Rearrange them when I resize the window** puts as many side by side as gives the largest pictures and text, as in **Showcase**. A drive's or the motherboard's picture brings its name and readings along. Released windows of the GPU, RAM and CPU can have their picture, too. **Live motherboard** turns the motherboard's picture into a [live board](#the-live-board). They're boxes in the frame setup, so **Edit boxes…** puts them where you like. See [Hardware pictures](#hardware-pictures).
 - **Drives and motherboard:** each drive in your PC is in the list as **SSD C:**, **HDD D:** and so on, with its temperature, its activity (how much of the time it's busy) and its used and free space. They're shown where you give them a box: check their picture under **Hardware pictures**, or use **Edit boxes…**. Their space is colored by how full the drive is: low up to the **High above** limit, high from halfway between that and full. That's from 80% and 90%, unless you've changed the limit.
 - **Graphs and modules:** see [below](#graphs-and-modules).
 - **Profiles:** **Save as…** keeps the whole look under a name, transparency included. Switch between profiles here or with **Profiles** in Settings. **Save to profile** saves to the one that's selected, without asking; so does **Save** while one is in use. **Export…** writes the look to a JSON or config (.ini) file you can share, and **Import…** adds such files to your profiles.
@@ -292,8 +308,9 @@ A module is a part of MiniMon in a window of its own:
 - **Game overlay:** MiniMon's values over your game: what it shows, which corner, what it looks like, and a profile for each game. Off by default. See [The game overlay](#the-game-overlay).
 - **Game sessions…:** which games to record, and how they ran.
 - **Appearance…:** the design, and your own colors, font, outline and more.
-- **Profiles:** the nine designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
+- **Profiles:** the ten designs MiniMon comes with, MiniMon's standard look, and the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
 - **Hardware pictures…:** which photos of your hardware MiniMon shows, and whether it gets any from the internet. See [Hardware pictures](#hardware-pictures).
+- **Live board…:** where each part is on your motherboard, what's shown on it, and what your fans are called. It's in the menu while MiniMon shows a [live board](#the-live-board).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.
@@ -437,7 +454,7 @@ MiniMon is meant to run while you play:
 - NVIDIA temperature and memory come straight from the driver (NVML) instead of polling every sensor on the card; GPU load is one read of Windows' engine counters (under 1 ms).
 - Sensors are read on one low-priority background thread, and the window only repaints when a value changes.
 - Hardware that isn't needed is never polled. Memory-module temperatures are read every 10 seconds, since the bus they share with RGB software (such as Corsair iCUE) shouldn't be kept busy.
-- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed.
+- Typically under 0.5% of one CPU core and about 25–40 MB of memory, also with pictures of your hardware. A picture is only colored again when its reading has changed. What moves on the [live board](#the-live-board) takes about 2% of one core, and only while it can be seen.
 - The FPS counter only runs while **Show FPS** or the overlay is on, or a game session is being recorded. Windows filters its events down to one or two per frame before they reach MiniMon; with a 170 FPS app in front, all of MiniMon used about 0.6% of one CPU core.
 
 </details>
@@ -461,6 +478,7 @@ MiniMon is meant to run while you play:
 - **Your drives and your motherboard:** up to four drives with their name, temperature, activity, and used and free space, and the motherboard with its name. **Showcase** has them, and any look can: check them under **Hardware pictures**, or put them in boxes yourself.
 - **Showcase,** a new finished design: a photo of each part of your PC, its name and its readings. What there's no photo of, MiniMon draws itself.
 - **Pictures in any shape:** drag the edges of a window with **Showcase**, and its parts rearrange themselves: all on one line, in rows, or below each other. A look of your own can do that too: see **Hardware pictures** in **Appearance…**.
+- **Live board,** another new finished design: your PC on its own motherboard. Each part is in its place, in the color of its temperature, with lines and moving dots between them, what the network does, your fans at their real speed, and the temperatures of the chipset and the power stage. **Live board…** in the right-click menu is for dragging the parts to where yours are, naming the fans, and choosing what's shown.
 - **Show the CPU temperature…** is first in the right-click menu if MiniMon could show it, but runs without administrator rights: it starts again with them. As long as there's no temperature, **Showcase** shows the load large instead.
 - **SSD temperature from more drives:** some NVMe drives, such as Kingston's KC3000, don't answer when Windows asks how warm they are. MiniMon now gets it from their own health report. A hard disk that's asleep is left asleep.
 - **Tidier names:** a processor called *AMD Ryzen 5 2600 Six-Core* or *AMD FX -8350 Eight-Core* before is now *AMD Ryzen 5 2600* and *AMD FX-8350*.

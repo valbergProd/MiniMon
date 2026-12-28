@@ -17,6 +17,13 @@ internal sealed class LayeredSurface : IDisposable
     private float[] _a = Array.Empty<float>(), _r = Array.Empty<float>(), _g = Array.Empty<float>(), _b = Array.Empty<float>();
     private IntPtr _dc, _dib, _previous, _bits;
 
+    /// <summary>Draws what moves over the finished picture (premultiplied pixels, row by row), and says where: see <see cref="Move"/>.</summary>
+    public Action<int[], Size, List<Rectangle>>? Moving { get; set; }
+
+    private int[] _shown = Array.Empty<int>(); // the finished picture with that on it
+    private readonly List<Rectangle> _touched = new(), _before = new(); // where that is now, and where it was
+    private IntPtr _update; // what Windows is told each time, in memory of its own
+
     /// <summary>Which pixels a layer has drawn something in, row by row; the others show what's behind the window.</summary>
     public bool[] Drawn { get; private set; } = Array.Empty<bool>();
 
@@ -87,13 +94,59 @@ internal sealed class LayeredSurface : IDisposable
         for (int i = 0; i < _black.Length; i++)
             _black[i] = Pack(_a[i], _r[i], _g[i], _b[i]);
 
-        Marshal.Copy(_black, 0, _bits, _black.Length);
+        _touched.Clear();
+        if (Moving is not null)
+        {
+            if (_shown.Length != _black.Length)
+                _shown = new int[_black.Length];
+            Array.Copy(_black, _shown, _black.Length);
+            Moving(_shown, size, _touched);
+        }
+        Marshal.Copy(Moving is null ? _black : _shown, 0, _bits, _black.Length);
         var screen = GetDC(IntPtr.Zero);
         var newSize = new Native(size.Width, size.Height);
         var origin = new Native(0, 0);
         var blend = new Blend { SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
         UpdateLayeredWindow(window, screen, IntPtr.Zero, ref newSize, _dc, ref origin, 0, ref blend, 2 /* ULW_ALPHA */);
         ReleaseDC(IntPtr.Zero, screen);
+    }
+
+    /// <summary>
+    /// Another step of what moves, over the picture as it was shown last. It's done many times a second, so only where that was and is now
+    /// is drawn and handed to Windows, and nothing else of the window is.
+    /// </summary>
+    public void Move(IntPtr window)
+    {
+        if (Moving is null || _size.IsEmpty || _shown.Length != _black.Length)
+            return;
+        (int width, var whole) = (_size.Width, new Rectangle(Point.Empty, _size));
+        _before.Clear();
+        _before.AddRange(_touched);
+        foreach (var r in _before)
+            for (int y = r.Top; y < r.Bottom; y++)
+                Array.Copy(_black, y * width + r.Left, _shown, y * width + r.Left, r.Width);
+        _touched.Clear();
+        Moving(_shown, _size, _touched);
+        var all = Rectangle.Empty;
+        foreach (var r in _before.Concat(_touched))
+        {
+            all = all.IsEmpty ? r : Rectangle.Union(all, r);
+            for (int y = r.Top; y < r.Bottom; y++)
+                Marshal.Copy(_shown, y * width + r.Left, _bits + (y * width + r.Left) * 4, r.Width);
+        }
+        all.Intersect(whole);
+        if (all.IsEmpty)
+            return;
+
+        if (_update == IntPtr.Zero)
+            _update = Marshal.AllocHGlobal(64);
+        IntPtr size = _update, origin = _update + 8, blend = _update + 16, dirty = _update + 24;
+        Marshal.StructureToPtr(new Native(_size.Width, _size.Height), size, false);
+        Marshal.StructureToPtr(new Native(0, 0), origin, false);
+        Marshal.StructureToPtr(new Blend { SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ }, blend, false);
+        Marshal.Copy(new[] { all.Left, all.Top, all.Right, all.Bottom }, 0, dirty, 4);
+        var update = new Update { Length = Marshal.SizeOf<Update>(), Size = size, SourceDc = _dc, SourcePoint = origin, Blend = blend, Flags = 2 /* ULW_ALPHA */, Dirty = dirty };
+        UpdateLayeredWindowIndirect(window, ref update);
     }
 
     private static int Pack(double a, double r, double g, double b)
@@ -143,6 +196,11 @@ internal sealed class LayeredSurface : IDisposable
         _onBlack?.Dispose();
         _onWhite?.Dispose();
         _onBlack = _onWhite = null;
+        _touched.Clear();
+        _shown = Array.Empty<int>();
+        if (_update != IntPtr.Zero)
+            Marshal.FreeHGlobal(_update);
+        _update = IntPtr.Zero;
         if (_dc != IntPtr.Zero)
         {
             SelectObject(_dc, _previous);
@@ -162,6 +220,17 @@ internal sealed class LayeredSurface : IDisposable
     private struct Blend { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct Update
+    {
+        public int Length;
+        public IntPtr ScreenDc, Position, Size, SourceDc, SourcePoint;
+        public int ColorKey;
+        public IntPtr Blend;
+        public int Flags;
+        public IntPtr Dirty;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct BitmapInfoHeader
     {
         public int Size, Width, Height;
@@ -172,6 +241,9 @@ internal sealed class LayeredSurface : IDisposable
     [DllImport("user32.dll")]
     private static extern bool UpdateLayeredWindow(IntPtr window, IntPtr screenDc, IntPtr position, ref Native size,
         IntPtr sourceDc, ref Native sourcePoint, int colorKey, ref Blend blend, int flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UpdateLayeredWindowIndirect(IntPtr window, ref Update update);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr window);

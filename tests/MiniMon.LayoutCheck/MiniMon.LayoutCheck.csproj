@@ -21,6 +21,8 @@
     <Compile Include="..\..\src\MiniMon\Drives.cs" Link="Drives.cs" />
     <Compile Include="..\..\src\MiniMon\Look.cs" Link="Look.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\PictureLook.cs" Link="PictureLook.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\BoardLook.cs" Link="BoardLook.cs" />
+    <Compile Include="..\..\src\MiniMon\BoardSensors.cs" Link="BoardSensors.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\HardwarePart.cs" Link="HardwarePart.cs" />
     <Compile Include="..\..\src\MiniMon\HardwareNames.cs" Link="HardwareNames.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\DriveModels.cs" Link="DriveModels.cs" />

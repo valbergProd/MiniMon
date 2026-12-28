@@ -11,7 +11,7 @@ using MiniMon;
 namespace PictureCheck;
 
 /// <summary>Exit code 0 = all is well. See the project file for what it's about. With a folder as its argument, it leaves the cut-outs there to look at.</summary>
-internal static class Checks
+internal static partial class Checks
 {
     private static bool _ok = true, _helperStarts;
     private static int _count;
@@ -51,7 +51,7 @@ internal static class Checks
             using var server = new Server();
             foreach (var (name, check) in new (string, Action)[]
             {
-                ("what's in a PC", Parts), ("this PC", ThisPc), ("a card's model", Models), ("free photos", FreePhotos), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("cutting out", () => CutOuts(look)),
+                ("what's in a PC", Parts), ("this PC", ThisPc), ("a card's model", Models), ("free photos", FreePhotos), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("the live board's places", Places), ("what's kept of it", Kept), ("what moves on it", Moving), ("the live board", LiveBoard), ("cutting out", () => CutOuts(look)),
                 ("the folder", () => Folder(work)), ("a search", () => Search(work, server)), ("in MiniMon", () => InMiniMon(work, server)), ("letting go", () => LettingGo(work)), ("closed off", () => ClosedOff(work, server, administrator)),
             })
             {

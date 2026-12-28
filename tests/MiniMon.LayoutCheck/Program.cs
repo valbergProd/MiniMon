@@ -345,7 +345,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
 
     // The profiles MiniMon comes with: with any readings nothing overlaps or sticks out, all can be read, and the user's own words stay.
-    // One has pictures: as MiniMon draws them, or found ones of any shape.
+    // One has pictures: as MiniMon draws them, or found ones of any shape. Another has the live motherboard, which is one large picture.
     ShownPicture DrawnOf(PicturePart part, PictureKind kind, string family, int count = 1)
     {
         var its = new HardwarePart(part, kind, "", "", [], family, count);
@@ -363,8 +363,14 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
             Drives = PerDrive<ShownPicture>.Of(i => i % 2 == 0 ? new("wide", 1000, 130) : new("high", 120, 900)), Board = new("small", 30, 24),
         },
     };
+    PictureSet LiveBoard(int width, int height) => new(default, default, default, 0) { Board = new("live", width, height) { Zoom = 0.46f }, IsLive = true };
+    var boards = new[] { LiveBoard(1480, 1262), LiveBoard(1270, 1024), LiveBoard(1756, 1024) };
+    // It has these itself.
+    bool IsOnBoard(GridItem item) => item is GridItem.GpuTemp or GridItem.GpuTop or GridItem.GpuLoad or GridItem.GpuMemory or GridItem.GpuFree or GridItem.RamTemp or GridItem.RamTop or GridItem.RamMemory or GridItem.RamFree
+        or GridItem.CpuTemp or GridItem.CpuTop or GridItem.CpuLoad or GridItem.NetDown or GridItem.NetUp or GridItem.GpuFan || Drives.Has(item);
     foreach (var (name, _) in ReadyMade.Names)
     {
+        bool live = name == ReadyMade.WithBoard;
         var mine = new Look { WarmFrom = 61 };
         mine.SetName(LookColor.GpuLabel, new NameLook(true, true, "My card"));
         mine.SetMessage(LookColor.StatusOptimal, "All | good");
@@ -380,7 +386,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         var hardware = new NameLook(true, false, "");
         bool Named(Look its, NameLook gpu, NameLook ram, NameLook cpu) => (its.NameOf(LookColor.GpuLabel), its.NameOf(LookColor.RamLabel), its.NameOf(LookColor.CpuLabel)) == (gpu, ram, cpu);
         var (card, memory) = (mine.NameOf(LookColor.GpuLabel), mine.NameOf(LookColor.RamLabel));
-        Check($"{name}: whose names", look.HardwareNamed == ReadyMade.HasPictures(name) && (look.HardwareNamed ? Named(look, hardware, hardware, hardware) : Named(look, card, memory, NameLook.Default)));
+        Check($"{name}: whose names", look.HardwareNamed == (ReadyMade.HasPictures(name) || live) && look.Board.Live == live && (look.HardwareNamed ? Named(look, hardware, hardware, hardware) : Named(look, card, memory, NameLook.Default)));
         Look Next(string? next, Look now)
         {
             var its = new Look();
@@ -401,8 +407,8 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         foreach (var some in new[] { Reading.All, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory), Reading.GpuTemp | Reading.CpuTemp, Reading.GpuLoad | Reading.CpuLoad, Reading.RamFree, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory | Reading.RamTemp), Reading.All | Reading.Extra })
         foreach (bool peaks in new[] { false, true })
         foreach (float scale in new[] { 1f, 1.5f })
-        foreach (var picture in ReadyMade.HasPictures(name) ? pictures : [null!])
-        foreach (int drives in ReadyMade.HasPictures(name) ? new[] { 0, 1, 2, 3, 4 } : [0]) // and a motherboard, if there are any
+        foreach (var picture in ReadyMade.HasPictures(name) ? pictures : live ? boards : [null!])
+        foreach (int drives in ReadyMade.HasPictures(name) ? new[] { 0, 1, 2, 3, 4 } : live ? [0, 2] : [0]) // and a motherboard, if there are any
         {
             var own = new Look();
             own.Restore(profile);
@@ -433,12 +439,12 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
             var fresh = new Look();
             fresh.Restore(ReadyMade.Profile(name, own, Shows));
             Check($"{name} with {some}, {drives} drives: as if it had been chosen now", fresh.FontsKey == own.FontsKey && fresh.Grid.Key == own.Grid.Key);
-            Check($"{name}, {drives} drives: their texts are like the graphics card's", Enumerable.Range(0, drives).All(i => own.TextOf(Drives.At(LookColor.Drive1Label, i)) == own.TextOf(LookColor.GpuLabel)
+            Check($"{name}, {drives} drives: their texts are like the graphics card's", live || Enumerable.Range(0, drives).All(i => own.TextOf(Drives.At(LookColor.Drive1Label, i)) == own.TextOf(LookColor.GpuLabel)
                 && own.TextOf(Drives.At(LookColor.Drive1Temp, i)) == own.TextOf(LookColor.GpuTemp) && own.TextOf(Drives.At(LookColor.Drive1Load, i)) == own.TextOf(LookColor.GpuLoad) with { Size = 100 })
                 && (drives == 0 || own.TextOf(LookColor.BoardLabel) == own.TextOf(LookColor.GpuLabel)));
             Check($"{name}, {drives} drives: nothing is saved for a drive that isn't there", !own.Save().Any(l => Enumerable.Range(drives, Drives.Most - drives).Any(i => l.Contains($"Text.Drive{i + 1}"))));
             foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Drives.Kind(i) != GridItem.Drive1Used && Shows(i)))
-                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == 1);
+                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == (live && IsOnBoard(item) ? 0 : 1));
             // Those with pictures show a load large where there's no temperature.
             Check($"{name} with {some}: what's large", new[] { (LookColor.GpuTemp, LookColor.GpuLoad, Reading.GpuTemp), (LookColor.CpuTemp, LookColor.CpuLoad, Reading.CpuTemp) }.All(p =>
                 !ReadyMade.HasPictures(name) || own.TextOf(p.Item2).Size == ((some & p.Item3) != 0 ? 100 : own.TextOf(p.Item1).Size) && own.TextOf(p.Item1).Size > 150));
@@ -448,13 +454,20 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 Names = own.HardwareNamed ? new PartNames("ASUS TUF Gaming GeForce RTX 4090 OG OC", "Corsair Vengeance RGB Pro SL DDR4", "Core i7-12700")
                 {
                     Drives = PerDrive<string?>.Of(i => i < drives ? new[] { "WD_BLACK SN750 SE 1TB", "Crucial MX500 1TB", "Seagate BarraCuda 4TB", "ADATA XPG GAMMIX S70 BLADE 1TB" }[i] : null),
-                    Board = drives > 0 ? "ASUS ROG STRIX B550-F GAMING (WI-FI)" : null,
+                    Board = drives > 0 ? "ASUS ROG STRIX B550-F GAMING (WI-FI)" : live ? "Motherboard" : null, // it's there even if Windows doesn't know which one it is
                 } : default,
             };
             using var readout = new Readout(scale, false, contents, own);
             var areas = readout.TextAreas;
             string which = $"{name} with {some}, top {peaks}, {drives} drives, {scale}";
-            if (picture is not null)
+            if (live)
+            {
+                var its = readout.PictureAreas;
+                Check($"{which}: one picture, as large as the look says, within the window and on nothing else", its.Count == 1 && its[0].Part == PicturePart.Board && its[0].Area.Size == picture!.Board.At(scale * own.TextSize / 100f * own.Pictures.Size / 100)
+                    && new Rectangle(Point.Empty, readout.Size).Contains(its[0].Area) && !areas.Any(a => a.IntersectsWith(its[0].Area)));
+                Check($"{which}: it stays one in any window", Way.All(contents, own, 1, 0.75f, _ => true).Count == 1);
+            }
+            else if (picture is not null)
             {
                 var its = readout.PictureAreas;
                 bool Any(Reading readings) => (some & readings) != 0;
@@ -514,6 +527,16 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         var (snapshot, was) = (its.Snapshot(), its.Pictures);
         (its.HardwareNamed, its.Pictures) = (false, PictureLook.Default);
         Check("Showcase has back what an older MiniMon dropped", ReadyMade.Arrange(ReadyMade.WithPictures, its, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && its.HardwareNamed && its.Pictures == was && its.Snapshot() == snapshot);
+        var board = new Look();
+        board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, board));
+        (snapshot, board.HardwareNamed, board.Board) = (board.Snapshot(), false, BoardLook.Default);
+        Check("and so has the live board", ReadyMade.Arrange(ReadyMade.WithBoard, board, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && board.Board.Live && board.Snapshot() == snapshot);
+        // What the user has changed on it stays, whichever design comes in between.
+        board.Board = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false);
+        var between = new Look();
+        between.Restore(ReadyMade.Profile("Crisp", board));
+        board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, between));
+        Check($"the live board as the user has it: {board.Board}", board.Board == new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false));
         // It's kept that the parts rearrange themselves, in a place where older ones see nothing they'd misread.
         var saved = new Look();
         foreach (var line in its.Save())

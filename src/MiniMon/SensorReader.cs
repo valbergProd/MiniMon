@@ -18,6 +18,9 @@ internal readonly record struct Readings(
     /// <summary>What the drives say that are shown somewhere.</summary>
     public PerDrive<DriveReading> Drives { get; init; }
 
+    /// <summary>What the motherboard's own sensors say, if the live one is shown; null if they aren't open (yet), or can't be.</summary>
+    public BoardReading? Board { get; init; }
+
     private static float? Percent(double? used, double? total) =>
         used is double u && total is double t && t > 0 ? (float)(u * 100.0 / t) : null;
 }
@@ -65,7 +68,10 @@ internal sealed class SensorReader : IDisposable
     private float? _hotSpot, _gpuMemTemp, _driveTemp;
     private readonly NetworkSpeed _network = new();
     private readonly DriveSensors _drives = new();
+    private BoardSensors? _board;
+    private bool _boardTried;
     private volatile int _wantedExtras, _wantedDrives;
+    private volatile bool _wantsBoard;
 
     /// <summary>Which of the extra values to read; only those shown somewhere are worth the time. Set from any thread.</summary>
     public Reading WantedExtras
@@ -80,6 +86,16 @@ internal sealed class SensorReader : IDisposable
         get => _wantedDrives;
         set => _wantedDrives = value;
     }
+
+    /// <summary>Whether to read the motherboard's own sensors, which only the live one shows. They're opened when they're first wanted. Set from any thread.</summary>
+    public bool WantsBoard
+    {
+        get => _wantsBoard;
+        set => _wantsBoard = value;
+    }
+
+    /// <summary>What there is to know about them is known: they've been opened, or can't be.</summary>
+    public bool KnowsBoard => _boardTried;
 
     /// <summary>The graphics card's name, once it's known.</summary>
     public string? GpuName => _gpuName;
@@ -243,7 +259,20 @@ internal sealed class SensorReader : IDisposable
         {
             Extra = ReadExtras(),
             Drives = _drives.Read(_wantedDrives),
+            Board = ReadBoard(),
         };
+    }
+
+    private BoardReading? ReadBoard()
+    {
+        if (!_wantsBoard)
+            return null; // They stay open for the next time: a look can be changed back and forth.
+        if (!_boardTried)
+        {
+            _boardTried = true;
+            _board = HasDriver && Environment.IsPrivilegedProcess ? BoardSensors.TryOpen() : null;
+        }
+        return _board?.Read();
     }
 
     private ExtraReadings ReadExtras()
@@ -355,6 +384,8 @@ internal sealed class SensorReader : IDisposable
         _nvml = null;
         _engineLoad?.Dispose();
         _engineLoad = null;
+        _board?.Dispose();
+        _board = null;
         Close(ref _computer);
         Close(ref _memoryComputer);
         Close(ref _gpuComputer);
