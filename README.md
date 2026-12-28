@@ -2,11 +2,14 @@
 
 # MiniMon
 
-**A tiny hardware monitor for Windows that looks exactly the way you want it to.**
+**A highly customizable hardware monitor for Windows that runs light.**
 
-![MiniMon as one see-through line over a night sky: GPU in blue, RAM in purple and CPU in yellow with their temperature, load and free memory, then the network speed and MEDIUM LOAD](docs/one-line.png)
+![MiniMon standard, the look MiniMon starts with, as one see-through line over a night sky: GPU in blue, RAM in purple and CPU in yellow with their temperature, load and free memory, then the network speed and MEDIUM LOAD](docs/standard.png)
 
-MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else, and uses next to no resources. Every number, color, font, graph and frame in it is yours to change. Or pick a finished design and change nothing at all.
+MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else. Above is **MiniMon standard**, the look it starts with.
+
+- **Highly customizable:** every number, color, font, graph and frame in it is yours to change. Or pick a finished design and change nothing at all.
+- **Runs light:** typically under 0.5% of one CPU core and about 25–40 MB of memory. [More](#why-its-so-light)
 
 **[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
 
@@ -18,6 +21,8 @@ MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a sm
 - **Your hardware in 3D:** models of your parts that you can turn to any angle, let spin, or let tumble at random, with an outline, a glow, or both. [More](#in-3d-with-a-glow)
 - **Five darker sounds** for the alerts: Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
 - **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
+
+![The Circuit design while a game runs, moving: dots run along the lines between the processor, the memory, the graphics card and the drives on a motherboard, faster to the busier ones, and four fans turn beside it](docs/circuit.gif)
 
 ![The Hardware design while a game runs: pictures of the graphics card, the memory, the processor, an SSD and a hard disk, each above its name and readings. The graphics card and the processor are red, the memory is amber and the drives are green, up to their load or to how full they are](docs/hardware.png)
 
@@ -104,9 +109,9 @@ MiniMon only searches once you show pictures, and what it sends is the names of 
 
 ### In 3D, with a glow
 
-Every picture can be a model instead, and have an outline and a glow, each part in its own way.
+Every picture can be a model instead, and have an outline and a glow, each part in its own way. Here it's the design **3D Models - Load rotation and load color**: each model turns faster the more its part has to do.
 
-![A window with 3D models of a graphics card, memory, a processor, an SSD and a hard disk, each turned another way, with an outline and a glow in the color of its temperature: red, amber and green](docs/models.png)
+![3D models of a graphics card, memory and a processor that turn, the busy graphics card fastest and the processor slowest, each with an outline and a glow in the color of its load: red, amber and green](docs/models.gif)
 
 - **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
 - **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
@@ -465,6 +470,7 @@ When a component goes above 90 °C, MiniMon grows to the side with a panel showi
 
 </details>
 
+<a id="why-its-so-light"></a>
 <details>
 <summary><b>Why it's so light</b></summary>
 
