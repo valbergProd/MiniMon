@@ -3,40 +3,80 @@ namespace MiniMon;
 /// <summary>
 /// A way to arrange what the MiniMon window shows: the table, one long line, or one of the others for
 /// windows of other shapes. The window gets the one with the largest text in the room there is. The same goes for
-/// a frame setup that arranges its parts for that (see <see cref="FrameSetup.Flow"/>).
+/// a frame setup that arranges its parts for that (see <see cref="FrameSetup.Flow"/>). With pictures, that one
+/// can also make do with less in a small window.
 /// </summary>
 /// <param name="Setup">The boxes that place the texts (only those of a frame setup are drawn); null for the table, the line, and the user's own frame setup as it is.</param>
 /// <param name="Favor">The usual ones are preferred: another must give clearly larger text.</param>
-/// <param name="Base">Its size at the standard text size, and at the smallest.</param>
-internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float Favor, Size Base, Size Smallest)
+internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float Favor)
 {
     public const string Table = "table", Line = "line";
 
+    // Measured when they're needed: in most windows, those with less in them never are.
+    private Lazy<Size> _base = new(), _smallest = new();
+
+    /// <summary>Its size at the standard text size.</summary>
+    public Size Base => _base.Value;
+
+    /// <summary>Its size at the smallest.</summary>
+    public Size Smallest => _smallest.Value;
+
+    /// <summary>What it makes do with; null if everything is there.</summary>
+    public Sparing? Less { get; init; }
+
+    /// <summary>The smallest its text can be, to the standard size.</summary>
+    public float LeastZoom { get; init; }
+
     /// <summary>How much larger than the standard the text can be in an area.</summary>
-    public float ZoomIn(Size area) => Math.Min(area.Width / (float)Base.Width, area.Height / (float)Base.Height);
+    public float ZoomIn(Size area) => Math.Min(ZoomFor(area.Width, Base.Width, Smallest.Width), ZoomFor(area.Height, Base.Height, Smallest.Height));
 
-    public static Way BestIn(IReadOnlyList<Way> ways, Size area) => ways.MaxBy(w => w.ZoomIn(area) * w.Favor)!;
+    /// <summary>Where the texts stop getting smaller before the pictures do, it's between the two sizes that were measured.</summary>
+    private float ZoomFor(int room, int standard, int smallest) => Less is null || room >= standard || smallest >= standard ? room / (float)standard
+        : LeastZoom + (1 - LeastZoom) * (room - smallest) / (standard - smallest);
 
-    public Readout Make(float scale, Contents contents, Look look) => new(scale, OneLine, contents, look, Setup);
+    private bool FitsIn(Size area) => Smallest.Width <= area.Width && Smallest.Height <= area.Height;
 
-    /// <summary>The ways there are, measured. With a frame setup there's just that, the first, and its parts arranged differently if it does that.</summary>
+    /// <summary>The one with the largest text, among those with the most in them that there's room for.</summary>
+    public static Way BestIn(IReadOnlyList<Way> ways, Size area)
+    {
+        var most = (ways.FirstOrDefault(w => w.FitsIn(area)) ?? ways[^1]).Less;
+        return ways.Where(w => w.Less == most).MaxBy(w => w.ZoomIn(area) * w.Favor)!;
+    }
+
+    /// <summary>Those with the least in them: with none of the others can a window be smaller.</summary>
+    public static IEnumerable<Way> WithLeast(IReadOnlyList<Way> ways) => ways.Where(w => w.Less == ways[^1].Less);
+
+    public Readout Make(float scale, Contents contents, Look look) => new(scale, OneLine, contents, look, Setup, less: Less);
+
+    /// <summary>The ways there are, and their sizes. With a frame setup there's just that, the first, and its parts arranged differently if it does that.</summary>
     /// <param name="isShown">Whether something is shown in the window: not hidden, nor released from it.</param>
     public static List<Way> All(Contents contents, Look look, float scale, float smallestScale, Func<GridItem, bool> isShown)
     {
         var ways = new List<Way>();
-        void Add(string name, bool oneLine, FrameSetup? setup, float favor)
+        void Add(string name, bool oneLine, FrameSetup? setup, float favor, Sparing? less = null)
         {
-            var way = new Way(name, oneLine, setup, favor, default, default);
-            Size SizeAt(float s)
+            float smallest = less is null ? smallestScale : scale * less.LeastZoom;
+            var way = new Way($"{name}{less?.Name}", oneLine, setup, favor) { Less = less, LeastZoom = smallest / scale };
+            Lazy<Size> At(float s) => new(() =>
             {
                 using var readout = way.Make(s, contents, look);
                 return readout.Size;
-            }
-            ways.Add(way with { Base = SizeAt(scale), Smallest = SizeAt(smallestScale) });
+            });
+            ways.Add(way with { _base = At(scale), _smallest = At(smallest) });
         }
         Add(Table, oneLine: false, null, 1);
         foreach (var (name, setup) in look.Grid.Flowed(isShown))
             Add(name, oneLine: false, setup, 1);
+        foreach (var less in Sparing.Of(look, contents, isShown).Select(l => l with { LeastText = smallestScale }))
+        {
+            // As it is itself, it would have an empty place for a part that's left out.
+            bool asItIs = !less.LeavesOutPart;
+            var flowed = look.Grid.Flowed(item => isShown(item) && !less.LeavesOut(item), all: !asItIs).ToList();
+            if (asItIs || flowed.Count == 0)
+                Add(Table, oneLine: false, null, 1, less);
+            foreach (var (name, setup) in flowed)
+                Add(name, oneLine: false, setup, 1, less);
+        }
         if (look.Grid.On)
             return ways;
         Add(Line, oneLine: true, null, 1);
@@ -55,9 +95,9 @@ internal sealed record Way(string Name, bool OneLine, FrameSetup? Setup, float F
             if (found < 0)
                 found = ways.FindIndex(w => w.Name == "single");
             if (found >= 0)
-                return new Way(ways[found].Name, false, FrameSetup.Arrangement(ways[found].Boxes, GridAlign.Left), 1, default, default);
+                return new Way(ways[found].Name, false, FrameSetup.Arrangement(ways[found].Boxes, GridAlign.Left), 1);
         }
-        return new Way(name == Table ? Table : Line, name == Line, null, 1, default, default);
+        return new Way(name == Table ? Table : Line, name == Line, null, 1);
     }
 
     /// <summary>One component: its name, the short values (temperature and load) and the long ones (memory).</summary>

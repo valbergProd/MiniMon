@@ -902,11 +902,20 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         UpdateTab();
     }
 
-    /// <summary>Opens or closes the list; the window grows or shrinks by exactly its height, downward or (see <see cref="BelongsAbove"/>) upward.</summary>
+    /// <summary>How narrow the window can be with the list open.</summary>
+    private int WithList => S(220);
+    private int? _widthWithoutList; // what it was, if the list made it wider
+
+    /// <summary>Opens or closes the list; the window grows or shrinks by exactly its height, downward or (see <see cref="BelongsAbove"/>) upward. A very narrow one is wider while it's open.</summary>
     private void SetProcessListOpen(bool open)
     {
         if (open == _processesOpen || !ProcessesEnabled)
             return;
+        int widest = WithList + _heatLeft + _heatRight;
+        if (open)
+            _widthWithoutList = Width < widest ? Width : null;
+        if (open && Width < widest)
+            Bounds = Resized(new Size(widest, Height));
         if (open)
             _listAbove = BelongsAbove(Bounds);
         _processesOpen = open;
@@ -917,6 +926,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         else
             _processPanel.Clear();
         ResizeHeightBy(open ? ProcessPanelHeight : -ProcessPanelHeight);
+        if (!open && _widthWithoutList is int before && Width == widest)
+            Bounds = Resized(new Size(before, Height));
         UpdateTab();
     }
 
@@ -1069,13 +1080,14 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     /// <summary>
     /// The smallest window: as narrow and as low as any way to arrange the texts allows. Not both at
-    /// once; see <see cref="KeepReadable"/>. However few readings are shown, the process list and the
-    /// classic title line need some width.
+    /// once; see <see cref="KeepReadable"/>. However few readings are shown, the process list, while
+    /// it's open, and the classic title line need some width.
     /// </summary>
     private void UpdateMinimumSize()
     {
-        var client = ClientSizeFor(new Size(_ways.Min(w => w.Smallest.Width), _ways.Min(w => w.Smallest.Height)));
-        int narrowest = _heatLeft + _heatRight + (ProcessesEnabled || !_minimal ? S(220) : S(90));
+        var least = Way.WithLeast(_ways).Select(w => w.Smallest).ToList();
+        var client = ClientSizeFor(new Size(least.Min(s => s.Width), least.Min(s => s.Height)));
+        int narrowest = _heatLeft + _heatRight + (_processesOpen || !_minimal ? WithList : S(90));
         MinimumSize = SizeFromClientSize(new Size(Math.Max(client.Width, narrowest), client.Height));
     }
 
@@ -1296,13 +1308,13 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         else if (TallEnough(Width) is int needed)
             Height = needed;
         else
-            Size = SmallestWindow(_ways[0]);
+            Size = SmallestWindow(_ways[^1].Less is null ? _ways[0] : Way.WithLeast(_ways).MinBy(w => w.Smallest.Width)!); // a column stays one
     }
 
     /// <summary>How tall a window that wide must be to have room for the texts, in any of the ways; null if it's too narrow for all.</summary>
     private int? TallEnough(int width)
     {
-        var fitting = _ways.Select(SmallestWindow).Where(s => s.Width <= width).ToList();
+        var fitting = Way.WithLeast(_ways).Select(SmallestWindow).Where(s => s.Width <= width).ToList();
         return fitting.Count > 0 ? fitting.Min(s => s.Height) : null;
     }
 
@@ -1313,7 +1325,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// </summary>
     private void KeepReadable(ref RECT window, int edge)
     {
-        if (TallEnough(window.Right - window.Left) is not int height || window.Bottom - window.Top >= height)
+        if (TallEnough(Math.Max(window.Right - window.Left, MinimumSize.Width)) is not int height || window.Bottom - window.Top >= height)
             return;
         if (edge is WMSZ_TOP or WMSZ_TOPLEFT or WMSZ_TOPRIGHT)
             window.Top = window.Bottom - height;
@@ -2585,7 +2597,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             MeasureReadouts();
         // What was moved from its place stays there among the rest, until the user resizes the window.
         var way = (_settings.Look.MovesKey.Length > 0 || _movedScale is not null ? _ways.Find(w => w.Name == _settings.Arranged) : null) ?? Way.BestIn(_ways, area.Size);
-        float target = _scale * Math.Max(MinZoom, way.ZoomIn(area.Size));
+        float target = _scale * Math.Max(way.LeastZoom, way.ZoomIn(area.Size));
         if (_readout.IsEmpty || way.Base.Width <= 1)
             target = _readoutScale; // all released: nothing to fit
         // The window was made for this text size: rounding in the zoom shouldn't make it another.

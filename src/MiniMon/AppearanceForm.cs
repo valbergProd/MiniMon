@@ -598,7 +598,7 @@ internal sealed class AppearanceForm : Form
         _pictureFill.CheckedChanged += (_, _) => ChangePictures(p => p with { Fill = _pictureFill.Checked });
         _pictureFlow = Put(Check("Rearrange them when I resize the window"), x, y += S(26), w, S(22));
         _pictureFlow.CheckedChanged += (_, _) => Change(() => _look.Grid.Flow = _pictureFlow.Checked);
-        _saveTip.SetToolTip(_pictureFlow, "As many side by side as gives the largest pictures and text: all on one line in a wide window,\nbelow each other in a narrow one. Unchecked, they stay where Frame setup has them.");
+        _saveTip.SetToolTip(_pictureFlow, "As many side by side as gives the largest pictures and text: all on one line in a wide window,\nbelow each other in a narrow one. In a small one, the names go first, then all but the main value of each part.\nUnchecked, they stay where Frame setup has them.");
         _pictureReleased = Put(Check("Also in released windows of the GPU, RAM and CPU"), x, y += S(26), w, S(22));
         _pictureReleased.CheckedChanged += (_, _) => ChangePictures(p => p with { Released = _pictureReleased.Checked });
         _boardLive = Put(Check("Live motherboard: the parts on it, in their places"), x, y += S(26), w, S(22));

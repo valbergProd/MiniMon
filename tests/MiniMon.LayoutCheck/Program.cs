@@ -465,7 +465,14 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 var its = readout.PictureAreas;
                 Check($"{which}: one picture, as large as the look says, within the window and on nothing else", its.Count == 1 && its[0].Part == PicturePart.Board && its[0].Area.Size == picture!.Board.At(scale * own.TextSize / 100f * own.Pictures.Size / 100)
                     && new Rectangle(Point.Empty, readout.Size).Contains(its[0].Area) && !areas.Any(a => a.IntersectsWith(its[0].Area)));
-                Check($"{which}: it stays one in any window", Way.All(contents, own, 1, 0.75f, _ => true).Count == 1);
+                var sizes = Way.All(contents, own, 1, 0.75f, _ => true);
+                Check($"{which}: it stays one in any window, and in a small one nothing goes", sizes.Count == 2 && sizes.All(w => w.Setup is null) && sizes[0].Less is null && sizes[1].Less is { Without: 0 });
+                using var small = sizes[1].Make(sizes[1].LeastZoom, contents, own);
+                using var smallest = sizes[0].Make(sizes[0].LeastZoom, contents, own);
+                var (smallTexts, board) = (small.TextAreas, small.PictureAreas.Single().Area);
+                Check($"{which}: it gets small ({small.Size}, before {smallest.Size})", sizes[1].Smallest == small.Size && small.Size.Width * small.Size.Height < smallest.Size.Width * smallest.Size.Height * 0.55f && Math.Abs(board.Width / (float)board.Height - its[0].Area.Width / (float)its[0].Area.Height) < 0.02f);
+                Check($"{which}: all is there then, large enough, and nothing overlaps", smallTexts.Count == areas.Count && smallTexts.Min(a => a.Height) >= smallest.TextAreas.Min(a => a.Height) && smallTexts.Append(board).All(new Rectangle(Point.Empty, small.Size).Contains)
+                    && !smallTexts.Any(board.IntersectsWith) && !smallTexts.Where((a, i) => smallTexts.Take(i).Any(b => Rectangle.Intersect(a, b) is { Width: > 1, Height: > 3 })).Any());
             }
             else if (picture is not null)
             {
@@ -492,24 +499,26 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 continue;
             int count = readout.PictureAreas.Count;
             bool IsThere(GridItem item) => PictureSet.PartOf(item) is not null || Shows(item);
-            var ways = Way.All(contents, own, 1, 0.75f, IsThere);
-            Check($"{which}: {string.Join(", ", ways.Select(w => w.Name))}", ways.Select(w => w.Name).Distinct().Count() == ways.Count
+            var all = Way.All(contents, own, 1, 0.75f, IsThere);
+            CheckSmall(which, all, contents, own, count);
+            var ways = all.Where(w => w.Less is null).ToList();
+            Check($"{which}: {string.Join(", ", ways.Select(w => w.Name))}", all.Select(w => w.Name).Distinct().Count() == all.Count
                 && ways.Count == Enumerable.Range(1, Math.Max(count, 1)).Select(lines => (count + lines - 1) / lines).Distinct().Count());
             var texts = own.Grid.Rows > 0 ? Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).SelectMany(b => b.Items).Where(IsThere).Order().ToList() : [];
             foreach (var way in ways.Skip(1))
             {
                 using var other = way.Make(1, contents, own);
-                var (its, all) = (other.PictureAreas, other.TextAreas);
+                var (its, texts1) = (other.PictureAreas, other.TextAreas);
                 int lines = way.Name == "parts in a column" ? count : int.Parse(way.Name["parts in ".Length..]);
-                var onEach = its.GroupBy(p => all.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).Select(g => g.Count()).ToList();
+                var onEach = its.GroupBy(p => texts1.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).Select(g => g.Count()).ToList();
                 Check($"{which}, {way.Name}: {string.Join(" + ", onEach)}", its.Count == count && onEach.Count == lines && onEach.SkipLast(1).All(n => n == (count + lines - 1) / lines) && onEach[^1] <= onEach[0]);
-                Check($"{which}, {way.Name}: the parts are in their order", its.OrderBy(p => all.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).ThenBy(p => p.Area.Left).Select(p => p.Part)
+                Check($"{which}, {way.Name}: the parts are in their order", its.OrderBy(p => texts1.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).ThenBy(p => p.Area.Left).Select(p => p.Part)
                     .SequenceEqual(readout.PictureAreas.OrderBy(p => areas.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / 20).ThenBy(p => p.Area.Left).Select(p => p.Part)));
-                Check($"{which}, {way.Name}: everything is there, once", all.Count == areas.Count && Enumerable.Range(0, way.Setup!.Rows).SelectMany(way.Setup.Boxes).SelectMany(b => b.Items).Order().SequenceEqual(texts));
-                Check($"{which}, {way.Name}: each picture is right above its name, and on nothing else", its.All(p => all.Any(a => a.Top >= p.Area.Bottom && a.Top - p.Area.Bottom < 30 && Math.Abs(a.Left + a.Right - p.Area.Left - p.Area.Right) <= 4)
-                    && !all.Any(a => a.IntersectsWith(p.Area)) && its.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
-                Check($"{which}, {way.Name}: within the window, and nothing overlaps", all.Concat(its.Select(p => p.Area)).All(new Rectangle(Point.Empty, other.Size).Contains)
-                    && !all.Where((a, i) => all.Take(i).Any(b => Rectangle.Intersect(a, b) is { Width: > 1, Height: > 3 })).Any());
+                Check($"{which}, {way.Name}: everything is there, once", texts1.Count == areas.Count && Enumerable.Range(0, way.Setup!.Rows).SelectMany(way.Setup.Boxes).SelectMany(b => b.Items).Order().SequenceEqual(texts));
+                Check($"{which}, {way.Name}: each picture is right above its name, and on nothing else", its.All(p => texts1.Any(a => a.Top >= p.Area.Bottom && a.Top - p.Area.Bottom < 30 && Math.Abs(a.Left + a.Right - p.Area.Left - p.Area.Right) <= 4)
+                    && !texts1.Any(a => a.IntersectsWith(p.Area)) && its.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
+                Check($"{which}, {way.Name}: within the window, and nothing overlaps", texts1.Concat(its.Select(p => p.Area)).All(new Rectangle(Point.Empty, other.Size).Contains)
+                    && !texts1.Where((a, i) => texts1.Take(i).Any(b => Rectangle.Intersect(a, b) is { Width: > 1, Height: > 3 })).Any());
             }
             if (count > 1)
             {
@@ -518,6 +527,70 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 Check($"{which}: as it is in the window it asks for", Way.BestIn(ways, readout.Size).Name == Way.Table);
             }
         }
+    }
+
+    // In a small window it makes do with less: first without names, then with one value for each part, and at last with nothing else.
+    void CheckSmall(string which, List<Way> all, Contents contents, Look own, int count)
+    {
+        var levels = all.GroupBy(w => w.Less).ToList();
+        Check($"{which}: without pictures there's nothing to do without", count > 0 || levels.Count == 1);
+        if (count == 0)
+            return;
+        Check($"{which}: {string.Join(", ", levels.Select(l => l.Key?.Name ?? "all"))}", levels.Count == 4 && levels[0].Key is null && levels.Skip(1).All(l => l.Key is not null));
+        using var most = levels[0].First().Make(0.75f, contents, own);
+        int least = most.TextAreas.Min(a => a.Height), parts = most.PictureAreas.Count(p => p.Part != PicturePart.Board);
+        for (int level = 1; level < levels.Count; level++)
+        {
+            var (its, before) = (levels[level].ToList(), levels[level - 1].ToList());
+            int pictured = level == 1 ? count : parts;
+            Check($"{which}: {string.Join(", ", its.Select(w => w.Name))}", its.Count == Enumerable.Range(1, pictured).Select(lines => (pictured + lines - 1) / lines).Distinct().Count());
+            foreach (var way in its)
+            {
+                foreach (float zoom in new[] { way.LeastZoom, (way.LeastZoom + 1) / 2, 1 })
+                {
+                    using var readout = way.Make(zoom, contents, own);
+                    var (pictures, texts) = (readout.PictureAreas, readout.TextAreas);
+                    string where = $"{which},{way.Name} at {zoom}";
+                    Check($"{where}: {pictures.Count} pictures", pictures.Count == pictured && pictures.Select(p => p.Part).Distinct().Count() == pictures.Count);
+                    Check($"{where}: within the window, and nothing overlaps", texts.Concat(pictures.Select(p => p.Area)).All(new Rectangle(Point.Empty, readout.Size).Contains)
+                        && !texts.Where((a, i) => texts.Take(i).Any(b => Rectangle.Intersect(a, b) is { Width: > 1, Height: > 3 })).Any()
+                        && pictures.All(p => !texts.Any(p.Area.IntersectsWith) && pictures.All(o => o == p || !o.Area.IntersectsWith(p.Area))));
+                    Check($"{where}: each picture but the motherboard's has a value right below it", pictures.Where(p => p.Part != PicturePart.Board).All(p => texts.Any(a => a.Top >= p.Area.Bottom && a.Top - p.Area.Bottom < 30 && a.Left < p.Area.Right && a.Right > p.Area.Left)));
+                    Check($"{where}: its texts can be read ({texts.Min(a => a.Height)} px high)", texts.Min(a => a.Height) >= least);
+                    if (level == 3)
+                        Check($"{where}: one value for each", texts.Count == parts);
+                }
+                // The text's size for an area is about right: then it's found in a few steps.
+                var between = new Size((way.Smallest.Width + way.Base.Width) / 2, (way.Smallest.Height + way.Base.Height) / 2);
+                using var fitted = way.Make(way.ZoomIn(between) * 0.94f, contents, own);
+                Check($"{which},{way.Name}: {fitted.Size} in {between}", fitted.Size.Width <= between.Width && fitted.Size.Height <= between.Height && fitted.Size.Height > between.Height * 0.8f);
+                Check($"{which},{way.Name}: it's shown in the smallest window it goes into", Way.BestIn(all, way.Smallest).Less == way.Less || all.TakeWhile(w => w.Less != way.Less).Any(w => w.Smallest.Width <= way.Smallest.Width && w.Smallest.Height <= way.Smallest.Height));
+            }
+            var (now, was) = (its.Select(w => w.Smallest).ToList(), before.Select(w => w.Smallest).ToList());
+            Check($"{which},{its[0].Name}: smaller than what has more ({string.Join(" ", now)}, before {string.Join(" ", was)})", now.Min(s => s.Width) <= was.Min(s => s.Width) && now.Min(s => s.Height) < was.Min(s => s.Height) && Area(its) < Area(before));
+        }
+        static int Area(IEnumerable<Way> ways) => ways.Min(w => w.Smallest.Width * w.Smallest.Height);
+        Check($"{which}: a lot smaller ({Area(levels[^1])} of {Area(levels[0])} pixels)", Area(levels[^1]) < Area(levels[0]) / 4 && Area(levels[1]) < Area(levels[0]) / 2);
+        Check($"{which}: everything as long as there's room for it", levels[0].All(w => Way.BestIn(all, w.Smallest).Less is null) && Way.BestIn(all, new Size(3000, 2000)).Less is null);
+        Check($"{which}: the least in the smallest window", Way.BestIn(all, new Size(20, 20)).Less == levels[^1].Key && Way.WithLeast(all).SequenceEqual(levels[^1]));
+    }
+
+    // What stands for a part on its own is the value that the user has made the largest, or its temperature.
+    {
+        var its = new Look();
+        its.Restore(ReadyMade.Profile(ReadyMade.WithPictures, its));
+        var contents = Contents.Everything with { Pictures = new PictureSet(new("g", 300, 130), new("r", 300, 130), new("c", 100, 110), 150) };
+        Sparing Least() => Sparing.Of(its, contents, i => !Extras.Has(i) && !FrameSetup.IsOther(i) || i <= GridItem.CpuPicture && PictureSet.PartOf(i) is not null).Last();
+        bool Keeps(params GridItem[] items) => items.All(i => !Least().LeavesOut(i));
+        Check("small: the temperatures stay", Keeps(GridItem.GpuTemp, GridItem.RamTemp, GridItem.CpuTemp, GridItem.GpuPicture) && !Keeps(GridItem.GpuLoad) && !Keeps(GridItem.CpuLoad) && !Keeps(GridItem.RamFree) && !Keeps(GridItem.GpuName));
+        its.SetText(LookColor.GpuLoad, TextLook.Default with { Size = 300 });
+        Check("small: or what's larger", Keeps(GridItem.GpuLoad, GridItem.RamTemp) && !Keeps(GridItem.GpuTemp));
+        contents = contents with { Pictures = contents.Pictures with { Gpu = default } };
+        Check("small: without a picture, it keeps its name", Keeps(GridItem.GpuName, GridItem.GpuLoad) && !Keeps(GridItem.CpuName));
+        Check("small: every value can stand for its part", Enum.GetValues<GridItem>().Where(i => FrameSetup.PartOf(i) is not null && Look.NameIn(i) is null && PictureSet.PartOf(i) is null && !i.ToString().EndsWith("Top"))
+            .All(i => Sparing.MainText(i)?.ToString() == i.ToString()));
+        its.Grid.Flow = false;
+        Check("small: not where the user has placed the parts to stay", !Sparing.Of(its, contents, _ => true).Any());
     }
 
     // A MiniMon before 2.0, started in between, drops the settings it doesn't know. Showcase has them again at the next start.

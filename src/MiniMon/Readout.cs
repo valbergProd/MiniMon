@@ -368,7 +368,11 @@ internal sealed class Readout : IDisposable
     /// <summary>Whether this is the one-line layout.</summary>
     public bool OneLine { get; }
 
+    /// <summary>What was asked for.</summary>
     public Contents Contents { get; }
+
+    private readonly Contents _shown; // what's there of it (see Sparing)
+    private readonly float _leastText; // no text gets smaller than at this scale
 
     /// <summary>The fonts it was laid out with (see <see cref="Look.FontsKey"/>).</summary>
     public string FontsKey { get; }
@@ -404,7 +408,7 @@ internal sealed class Readout : IDisposable
     /// <summary>The same, and the graphs that go with them, with what each is moved with.</summary>
     internal IReadOnlyList<(Part? Part, Rectangle Area)> PlacesByPart => _labels.Select(l => Look.MovedWith(l.What)).Concat(_cells.Select(c => Look.MovedWith(c.Cell.What)))
         .Concat(new Part?[] { Part.Status, Part.Status }).Zip(TextAreas)
-        .Concat(_graphs.Where(_ => Contents.Graphs.Place is GraphPlace.Behind or GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below).Select(g => (Look.MovedWith(g.What), g.Area))).ToList();
+        .Concat(_graphs.Where(_ => _shown.Graphs.Place is GraphPlace.Behind or GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below).Select(g => (Look.MovedWith(g.What), g.Area))).ToList();
 
     /// <summary>Where the pictures of the hardware are.</summary>
     internal IReadOnlyList<(PicturePart Part, Rectangle Area)> PictureAreas => _pictures;
@@ -419,12 +423,15 @@ internal sealed class Readout : IDisposable
 
     /// <param name="arrangement">Boxes to place the texts by, instead of the user's frame setup. They're only drawn if they're those of the user's (see <see cref="FrameSetup.Flow"/>).</param>
     /// <param name="useGrid">Whether the user's frame setup is used, where no arrangement is given: the MiniMon window's is, a module's not.</param>
-    public Readout(float scale, bool oneLine, Contents contents, Look? look = null, FrameSetup? arrangement = null, bool useGrid = true)
+    /// <param name="less">What it makes do with in a small window.</param>
+    public Readout(float scale, bool oneLine, Contents contents, Look? look = null, FrameSetup? arrangement = null, bool useGrid = true, Sparing? less = null)
     {
         _scale = scale;
         _look = look ?? Plain;
         OneLine = oneLine;
         Contents = contents;
+        _shown = contents = less?.Of(contents) ?? contents;
+        _leastText = less?.LeastText ?? 0;
         FontsKey = _look.FontsKey;
         GridKey = _look.Grid.Key;
         TextSize = _look.TextSize;
@@ -514,7 +521,7 @@ internal sealed class Readout : IDisposable
         // First what goes, then the moving: it's decided by where everything was.
         var cells = _cells.Select(c => Goes(c.Cell.What, c.Left, c.Y)).ToList();
         var labels = _labels.Select(l => Goes(l.What, l.X, l.Y)).ToList();
-        var graphs = _graphs.Select(g => Contents.Graphs.Place == GraphPlace.Row ? !aside && !alone && g.Area.Top > from.Y : _cells.FindIndex(c => c.Cell.What == g.What) is >= 0 and var owner && cells[owner]).ToList();
+        var graphs = _graphs.Select(g => _shown.Graphs.Place == GraphPlace.Row ? !aside && !alone && g.Area.Top > from.Y : _cells.FindIndex(c => c.Cell.What == g.What) is >= 0 and var owner && cells[owner]).ToList();
         bool message = _status is Point s && Goes(StatusText, s.X, s.Y);
         int right = aside ? by : 0, lower = aside ? 0 : by, widest = size.Width, lowest = size.Height;
         for (int i = 0; i < cells.Count; i++)
@@ -585,7 +592,7 @@ internal sealed class Readout : IDisposable
             Needs(cell.Cell.What, cell.Left, cell.Right, cell.Y);
         }
         // A graph that goes with its number goes along; those behind a whole row or box stay with that.
-        for (int i = 0; i < _graphs.Count && Contents.Graphs.Place != GraphPlace.Row; i++)
+        for (int i = 0; i < _graphs.Count && _shown.Graphs.Place != GraphPlace.Row; i++)
         {
             if (By(Look.MovedWith(_graphs[i].What)) is var by && by.IsEmpty)
                 continue;
@@ -648,7 +655,10 @@ internal sealed class Readout : IDisposable
         if (_faces.TryGetValue(key, out var face))
             return face;
         // 12px bold Tahoma, the standard, reads well on the gray.
-        var font = MakeFont(new TextStyle(key.Font, key.Bold), key.Italic, 12f * _scale * key.Size / 100);
+        float px = 12f * _scale * key.Size / 100;
+        if (_leastText > _scale)
+            px = Math.Max(px, 12f * _leastText * Math.Min(key.Size, _look.TextSize) / 100);
+        var font = MakeFont(new TextStyle(key.Font, key.Bold), key.Italic, px);
         char widest = "0123456789".MaxBy(d => TextRenderer.MeasureText(new string(d, 8), font, Size.Empty, TextFormatFlags.NoPadding).Width);
         int ascent = (int)Math.Round(font.Size * font.FontFamily.GetCellAscent(font.Style) / font.FontFamily.GetEmHeight(font.Style));
         return _faces[key] = new Face(font, widest, ascent);
@@ -685,7 +695,7 @@ internal sealed class Readout : IDisposable
     private int SlotFor(LookColor what, bool large)
     {
         int room = RoomFor(what, ValueFormat.Widest(what, _look.FormatOf(what), large));
-        return Contents.Graphs is { Place: GraphPlace.Above or GraphPlace.Below } graphs && graphs.Has(what) ? Math.Max(room, S(graphs.Width)) : room;
+        return _shown.Graphs is { Place: GraphPlace.Above or GraphPlace.Below } graphs && graphs.Has(what) ? Math.Max(room, S(graphs.Width)) : room;
     }
 
     /// <summary>A row of texts, possibly of different sizes, standing on one line, with the room their graphs need above and below.</summary>
@@ -698,10 +708,10 @@ internal sealed class Readout : IDisposable
         // Texts with a frame of their own need the room for it above and below.
         int above = all.Max(t => FrameRoom(t).Top), below = all.Max(t => FrameRoom(t).Bottom);
         int ascent = above + faces.Max(f => f.Ascent), height = ascent + faces.Max(f => f.Below) + below;
-        if (!all.Any(Contents.Graphs.Has))
+        if (!all.Any(_shown.Graphs.Has))
             return new Band(top, 0, height, 0, ascent);
-        int tall = Contents.Graphs.Height, extra = Math.Max(0, S(tall) - height);
-        return Contents.Graphs.Place switch
+        int tall = _shown.Graphs.Height, extra = Math.Max(0, S(tall) - height);
+        return _shown.Graphs.Place switch
         {
             GraphPlace.Above => new Band(top, S(tall > 0 ? tall : 10) + S(2), height, 0, ascent),
             GraphPlace.Below => new Band(top, 0, height, S(tall > 0 ? tall : 10) + S(2), ascent),
@@ -745,7 +755,7 @@ internal sealed class Readout : IDisposable
         get
         {
             var label = _look.StatusLabel;
-            if (!label.On || _message is null || Contents.WordAway || Contents.IsWord)
+            if (!label.On || _message is null || _shown.WordAway || _shown.IsWord)
                 return null;
             int width = WidthOf(LookColor.StatusWord, label.Text);
             var (face, its, frame) = (FaceOf(LookColor.StatusWord), FaceOf(StatusText), _look.FrameOf(StatusText));
@@ -756,30 +766,30 @@ internal sealed class Readout : IDisposable
 
     // ---- layout ----------------------------------------------------------------------------
 
-    private LookColor StatusText => Contents.IsWord ? LookColor.StatusWord : Message;
+    private LookColor StatusText => _shown.IsWord ? LookColor.StatusWord : Message;
 
     /// <summary>Which status message it is now, also where only the word that goes with it is shown.</summary>
-    private LookColor Message => LookColor.StatusOptimal + Math.Max(0, Contents.Status - Status.Optimal);
+    private LookColor Message => LookColor.StatusOptimal + Math.Max(0, _shown.Status - Status.Optimal);
 
     private Color StatusColor(LookColor what, bool minimal, Palette palette) =>
         (what == LookColor.StatusWord ? _look[what] : null) ?? _look.InEffect(Message, minimal) ?? palette.Normal;
 
     /// <summary>The room a value needs for a graph beside it.</summary>
     private int GraphRoom(LookColor what) =>
-        Contents.Graphs is { Place: GraphPlace.Beside or GraphPlace.Before } graphs && graphs.Has(what) ? S(6) + S(graphs.Width) : 0;
+        _shown.Graphs is { Place: GraphPlace.Beside or GraphPlace.Before } graphs && graphs.Has(what) ? S(6) + S(graphs.Width) : 0;
 
     /// <summary>The part of that before the value.</summary>
-    private int GraphRoomBefore(LookColor what) => Contents.Graphs.Place == GraphPlace.Before ? GraphRoom(what) : 0;
+    private int GraphRoomBefore(LookColor what) => _shown.Graphs.Place == GraphPlace.Before ? GraphRoom(what) : 0;
 
     /// <summary>Places a value, and its graph if it has one.</summary>
     private void Place(Cell cell, int left, int right, Band row)
     {
         int top = TopOf(cell.What, row);
         _cells.Add((cell, left, right, top));
-        if (!Contents.Graphs.Has(cell.What))
+        if (!_shown.Graphs.Has(cell.What))
             return;
-        int width = S(Contents.Graphs.Width), height = Contents.Graphs.Height > 0 ? S(Contents.Graphs.Height) : row.Text - 2;
-        switch (Contents.Graphs.Place)
+        int width = S(_shown.Graphs.Width), height = _shown.Graphs.Height > 0 ? S(_shown.Graphs.Height) : row.Text - 2;
+        switch (_shown.Graphs.Place)
         {
             case GraphPlace.Behind:
                 _graphs.Add((cell.What, new Rectangle(left, top, right - left, FaceOf(cell.What).Font.Height)));
@@ -805,8 +815,8 @@ internal sealed class Readout : IDisposable
     /// <summary>The graphs behind a whole row, if that's where they are.</summary>
     private void PlaceRowGraphs(IEnumerable<LookColor> values, Rectangle area)
     {
-        if (Contents.Graphs.Place == GraphPlace.Row)
-            _graphs.AddRange(values.Where(Contents.Graphs.Has).Select(what => (what, area)));
+        if (_shown.Graphs.Place == GraphPlace.Row)
+            _graphs.AddRange(values.Where(_shown.Graphs.Has).Select(what => (what, area)));
     }
 
     /// <summary>Graphs along an edge: they get room of their own there.</summary>
@@ -815,8 +825,8 @@ internal sealed class Readout : IDisposable
         int count = _edgeGraphs.Count, gap = S(4);
         if (count == 0)
             return size;
-        var place = Contents.Graphs.Place;
-        int width = S(Contents.Graphs.Width), height = S(Contents.Graphs.Height);
+        var place = _shown.Graphs.Place;
+        int width = S(_shown.Graphs.Width), height = S(_shown.Graphs.Height);
         if (place is GraphPlace.Top or GraphPlace.Bottom)
         {
             if (height == 0)
@@ -1018,7 +1028,7 @@ internal sealed class Readout : IDisposable
                 return;
             var room = FrameRoom(cell.What);
             int left = x + gap + GraphRoomBefore(cell.What) + room.Left;
-            x = left + SlotFor(cell.What, Contents.LargeMemory);
+            x = left + SlotFor(cell.What, _shown.LargeMemory);
             Place(cell, left, x, row);
             x += room.Right + GraphRoom(cell.What) - GraphRoomBefore(cell.What);
         }
@@ -1065,7 +1075,7 @@ internal sealed class Readout : IDisposable
             bool divided = IsDivided(what, StartsGroup(i));
             int gap = Gap(14) + wider, apart = 0;
             if (what == LookColor.NetUp && i > 0 && _extras[i - 1].What == LookColor.NetDown)
-                apart = Math.Max(Apart, -(divided ? 0 : gap) - SlotFor(what, Contents.LargeMemory)); // they can't change places
+                apart = Math.Max(Apart, -(divided ? 0 : gap) - SlotFor(what, _shown.LargeMemory)); // they can't change places
             if (divided)
                 x += apart / 2; // a divider stays in the middle
             int before = Before(what, StartsGroup(i), gap);
@@ -1134,7 +1144,7 @@ internal sealed class Readout : IDisposable
             if (PictureSet.PartOf(item) is PicturePart part)
             {
                 // It goes with its values: without any, it would show nothing.
-                var its = component is null || !Contents.Has(item) || Contents.Pictures is not { } pictures ? Size.Empty : pictures[part].At(_scale * _look.TextSize / 100 * pictures.Size / 100);
+                var its = component is null || !_shown.Has(item) || _shown.Pictures is not { } pictures ? Size.Empty : pictures[part].At(_scale * _look.TextSize / 100 * pictures.Size / 100);
                 return its.IsEmpty ? null : new Placed(default, null, null, its.Width) { Picture = (part, its) };
             }
             var cell = Drives.Kind(item) switch
@@ -1150,7 +1160,7 @@ internal sealed class Readout : IDisposable
             };
             int Framed(LookColor what, int width) => FrameRoom(what) is var room ? room.Left + width + room.Right : width;
             if (cell is not null)
-                return new Placed(cell.What, cell, null, Framed(cell.What, SlotFor(cell.What, Contents.LargeMemory)) + GraphRoom(cell.What));
+                return new Placed(cell.What, cell, null, Framed(cell.What, SlotFor(cell.What, _shown.LargeMemory)) + GraphRoom(cell.What));
             if (Look.NameIn(item) is not null && component is { Named: true })
                 return new Placed(component.What, null, component, Framed(component.What, WidthOf(component.What, component.Label)));
             if (item == GridItem.Status && _message is not null)
@@ -1321,7 +1331,7 @@ internal sealed class Readout : IDisposable
                     if (i.Picture is var (its, size))
                         _pictures.Add((its, new Rectangle(new Point(left, y + lead + more / 2 + (tall - size.Height) / (high > 0 ? 2 : 1)), size)));
                     else if (i.Value is not null)
-                        Place(i.Value, inside + before, inside + before + SlotFor(i.What, Contents.LargeMemory), row);
+                        Place(i.Value, inside + before, inside + before + SlotFor(i.What, _shown.LargeMemory), row);
                     else if (i.Name is not null)
                         _labels.Add((i.Name.Label, i.What, i.Name.Color, inside, TopOf(i.What, row)));
                     else
@@ -1376,15 +1386,15 @@ internal sealed class Readout : IDisposable
     public void PaintPictures(Graphics g, Point origin, View v, Palette palette, IPicturePainter painter)
     {
         foreach (var (part, area) in _pictures)
-            if (part != PicturePart.Board || !Contents.Pictures!.IsLive)
-                painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), Contents.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
+            if (part != PicturePart.Board || !_shown.Pictures!.IsLive)
+                painter.Paint(g, new Rectangle(area.Location + (Size)origin, area.Size), _shown.Pictures![part], _look.Pictures, v.Levels[part], _look.WarmFrom, _look.HotAbove, palette);
     }
 
     /// <summary>Draws the graphs, which go below the readings.</summary>
     public void PaintGraphs(Graphics g, Point origin, GraphHistory history, Palette palette, bool minimal, GraphMark? mark, Backdrop? behindWindow = null)
     {
         var colors = _look.GraphColors(palette, minimal);
-        bool behind = Contents.Graphs.Place is GraphPlace.Behind or GraphPlace.Row;
+        bool behind = _shown.Graphs.Place is GraphPlace.Behind or GraphPlace.Row;
         foreach (var (what, area) in _graphs)
         {
             var place = new Rectangle(area.X + origin.X, area.Y + origin.Y, area.Width, area.Height);
@@ -1399,8 +1409,8 @@ internal sealed class Readout : IDisposable
     public (bool Wider, bool Taller) GraphEdgeAt(Point p)
     {
         int near = Math.Max(3, S(3));
-        bool wide = Contents.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.LeftSide or GraphPlace.RightSide;
-        bool tall = Contents.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.Top or GraphPlace.Bottom;
+        bool wide = _shown.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.LeftSide or GraphPlace.RightSide;
+        bool tall = _shown.Graphs.Place is GraphPlace.Beside or GraphPlace.Before or GraphPlace.Above or GraphPlace.Below or GraphPlace.Top or GraphPlace.Bottom;
         foreach (var (_, r) in _graphs)
         {
             bool atRight = wide && Math.Abs(p.X - r.Right) <= near && p.Y >= r.Top - near && p.Y <= r.Bottom + near;

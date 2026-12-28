@@ -41,6 +41,7 @@
     <Compile Include="..\..\src\MiniMon\ValueFormat.cs" Link="ValueFormat.cs" />
     <Compile Include="..\..\src\MiniMon\Updates.cs" Link="Updates.cs" />
     <Compile Include="..\..\src\MiniMon\DotNet.cs" Link="DotNet.cs" />
+    <Compile Include="..\..\src\MiniMon\Sparing.cs" Link="Sparing.cs" />
     <Compile Include="..\..\src\MiniMon\Ways.cs" Link="Ways.cs" />
     <Compile Include="..\..\src\MiniMon\Backdrop.cs" Link="Backdrop.cs" />
     <Compile Include="..\..\src\MiniMon\LayeredSurface.cs" Link="LayeredSurface.cs" />

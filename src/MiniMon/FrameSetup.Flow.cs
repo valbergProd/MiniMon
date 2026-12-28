@@ -16,7 +16,7 @@ internal sealed partial class FrameSetup
     private sealed record Block(int Rows, int Columns, List<Filled> Boxes);
 
     /// <summary>The components first, then the motherboard and the drives. Null for what belongs to none.</summary>
-    private static int? PartOf(GridItem item) => item switch
+    internal static int? PartOf(GridItem item) => item switch
     {
         <= GridItem.GpuFree or GridItem.GpuPicture => 0,
         <= GridItem.RamFree or GridItem.RamPicture => 1,
@@ -27,15 +27,20 @@ internal sealed partial class FrameSetup
 
     /// <summary>The other ways to arrange the parts, if they're to be. There are none where they can't be told apart, such as with two of them in one box.</summary>
     /// <param name="isShown">Whether something is shown. A part with nothing to show takes no room.</param>
-    public IEnumerable<(string Name, FrameSetup Setup)> Flowed(Func<GridItem, bool> isShown)
+    /// <param name="all">Also the one that's as the setup itself is.</param>
+    public IEnumerable<(string Name, FrameSetup Setup)> Flowed(Func<GridItem, bool> isShown, bool all = false)
     {
         if (!On || !Flow || Sorted(isShown) is not var (parts, above, below))
             yield break;
         var tried = new HashSet<int>();
+        // What's in which box, row by row, and how wide that is: with nothing to show, it takes no room.
+        string Shown(FrameSetup setup) => string.Join('/', Enumerable.Range(0, setup.Rows).Select(r => setup.Boxes(r).ToList()).Where(row => row.Exists(b => b.Items.Any(isShown)))
+            .Select(row => string.Join('|', row.Select(b => $"{b.Span / (double)setup.Columns:0.000}:{string.Join(',', b.Items.Where(isShown))}"))));
+        string? asItIs = all ? null : Shown(this);
         for (int lines = 1; lines <= parts.Count; lines++)
         {
             int beside = (parts.Count + lines - 1) / lines;
-            if (tried.Add(beside) && InLinesOf(beside, parts, above, below) is { } setup && !setup.SaveBoxes().SequenceEqual(SaveBoxes()))
+            if (tried.Add(beside) && InLinesOf(beside, parts, above, below) is { } setup && Shown(setup) != asItIs)
                 yield return (beside == 1 ? "parts in a column" : $"parts in {lines}", setup);
         }
     }
