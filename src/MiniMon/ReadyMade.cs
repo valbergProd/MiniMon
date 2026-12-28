@@ -148,7 +148,7 @@ internal static class ReadyMade
     {
         look.HardwareNamed = true;
         look.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
-        look.Board = look.Board with { Live = false }; // there it's a picture among the others
+        look.Board = look.Board with { Live = false }; // if the user adds it, it's a picture among the others
     }
 
     private static void OnBoard(Look look)
@@ -191,7 +191,7 @@ internal static class ReadyMade
                 Load(LookColor.GpuLoad, !isShown(GridItem.GpuTemp));
                 Load(LookColor.CpuLoad, !isShown(GridItem.CpuTemp));
             }
-            // The drives and the motherboard look like the rest, also those the PC didn't have when this one was chosen.
+            // The drives look like the rest, also those the PC didn't have when this one was chosen, and so does the motherboard if the user adds it.
             for (int i = 0; i < Drives.Most && design.Pictures; i++)
             {
                 if (!isShown(Drives.At(GridItem.Drive1Name, i)))
@@ -285,10 +285,9 @@ internal static class ReadyMade
         Ram = new(GridItem.RamPicture, GridItem.RamName, GridItem.RamTemp, GridItem.RamTop, null, GridItem.RamMemory, GridItem.RamFree),
         Cpu = new(GridItem.CpuPicture, GridItem.CpuName, GridItem.CpuTemp, GridItem.CpuTop, GridItem.CpuLoad, null, null);
 
-    /// <summary>What only the one with pictures has: the drives, and the motherboard, which has no values.</summary>
+    /// <summary>What only the one with pictures has: the drives. The motherboard has no values, so it's only in the one that's about it.</summary>
     private static readonly Part[] Others = Enumerable.Range(0, Drives.Most)
-        .Select(i => new Part(Drives.At(GridItem.Drive1Picture, i), Drives.At(GridItem.Drive1Name, i), Drives.At(GridItem.Drive1Temp, i), null, Drives.At(GridItem.Drive1Load, i), null, Drives.At(GridItem.Drive1Free, i)))
-        .Append(new Part(GridItem.BoardPicture, GridItem.BoardName, null, null, null, null, null)).ToArray();
+        .Select(i => new Part(Drives.At(GridItem.Drive1Picture, i), Drives.At(GridItem.Drive1Name, i), Drives.At(GridItem.Drive1Temp, i), null, Drives.At(GridItem.Drive1Load, i), null, Drives.At(GridItem.Drive1Free, i))).ToArray();
 
     private const int RoomForMessage = 14; // letters, in a box among the values
 

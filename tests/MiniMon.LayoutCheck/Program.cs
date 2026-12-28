@@ -444,7 +444,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 && (drives == 0 || own.TextOf(LookColor.BoardLabel) == own.TextOf(LookColor.GpuLabel)));
             Check($"{name}, {drives} drives: nothing is saved for a drive that isn't there", !own.Save().Any(l => Enumerable.Range(drives, Drives.Most - drives).Any(i => l.Contains($"Text.Drive{i + 1}"))));
             foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Drives.Kind(i) != GridItem.Drive1Used && Shows(i)))
-                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == (live && IsOnBoard(item) ? 0 : 1));
+                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == ((live ? IsOnBoard(item) : item == GridItem.BoardName) ? 0 : 1)); // the motherboard has no values: it's only in the live one
             // Those with pictures show a load large where there's no temperature.
             Check($"{name} with {some}: what's large", new[] { (LookColor.GpuTemp, LookColor.GpuLoad, Reading.GpuTemp), (LookColor.CpuTemp, LookColor.CpuLoad, Reading.CpuTemp) }.All(p =>
                 !ReadyMade.HasPictures(name) || own.TextOf(p.Item2).Size == ((some & p.Item3) != 0 ? 100 : own.TextOf(p.Item1).Size) && own.TextOf(p.Item1).Size > 150));
@@ -479,7 +479,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 var its = readout.PictureAreas;
                 bool Any(Reading readings) => (some & readings) != 0;
                 var parts = new[] { (PicturePart.Gpu, Any(Reading.GpuTemp | Reading.GpuLoad | Reading.GpuMemory | Reading.GpuFree)), (PicturePart.Ram, Any(Reading.RamTemp | Reading.RamMemory | Reading.RamFree)), (PicturePart.Cpu, Any(Reading.CpuTemp | Reading.CpuLoad)) };
-                var others = Enumerable.Range(0, drives).Select(i => PicturePart.Drive1 + i).Concat(drives > 0 ? [PicturePart.Board] : Array.Empty<PicturePart>());
+                var others = Enumerable.Range(0, drives).Select(i => PicturePart.Drive1 + i);
                 Check($"{which}: a picture of each part that's shown", its.Select(p => p.Part).SequenceEqual(parts.Where(p => p.Item2).Select(p => p.Item1).Concat(others)));
                 // At most four are side by side, and as many below as above, or one fewer.
                 var lines = its.GroupBy(p => areas.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / (int)(20 * scale)).Select(g => g.Count()).ToList();
@@ -501,6 +501,14 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
             bool IsThere(GridItem item) => PictureSet.PartOf(item) is not null || Shows(item);
             var all = Way.All(contents, own, 1, 0.75f, IsThere);
             CheckSmall(which, all, contents, own, count);
+            if (count > 0 && drives > 0)
+            {
+                // The user can add the motherboard.
+                var more = new Look();
+                more.Restore(own.Snapshot());
+                more.Grid.SetPicture(GridItem.BoardPicture, true);
+                CheckSmall($"{which} and the motherboard", Way.All(contents, more, 1, 0.75f, IsThere), contents, more, count + 1, added: true);
+            }
             var ways = all.Where(w => w.Less is null).ToList();
             Check($"{which}: {string.Join(", ", ways.Select(w => w.Name))}", all.Select(w => w.Name).Distinct().Count() == all.Count
                 && ways.Count == Enumerable.Range(1, Math.Max(count, 1)).Select(lines => (count + lines - 1) / lines).Distinct().Count());
@@ -530,7 +538,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
     }
 
     // In a small window it makes do with less: first without names, then with one value for each part, and at last with nothing else.
-    void CheckSmall(string which, List<Way> all, Contents contents, Look own, int count)
+    void CheckSmall(string which, List<Way> all, Contents contents, Look own, int count, bool added = false)
     {
         var levels = all.GroupBy(w => w.Less).ToList();
         Check($"{which}: without pictures there's nothing to do without", count > 0 || levels.Count == 1);
@@ -543,7 +551,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         {
             var (its, before) = (levels[level].ToList(), levels[level - 1].ToList());
             int pictured = level == 1 ? count : parts;
-            Check($"{which}: {string.Join(", ", its.Select(w => w.Name))}", its.Count == Enumerable.Range(1, pictured).Select(lines => (pictured + lines - 1) / lines).Distinct().Count());
+            Check($"{which}: {string.Join(", ", its.Select(w => w.Name))}", its.Count - Enumerable.Range(1, pictured).Select(lines => (pictured + lines - 1) / lines).Distinct().Count() is int more && (more == 0 || more == 1 && added)); // a user's own arrangement is one more
             foreach (var way in its)
             {
                 foreach (float zoom in new[] { way.LeastZoom, (way.LeastZoom + 1) / 2, 1 })
@@ -920,6 +928,8 @@ for (int gray = 0; gray < 256; gray += 5)
         {
             var its = new Look();
             its.Restore(ReadyMade.Profile(ReadyMade.WithPictures, its, i => !Extras.Has(i) && PictureSet.PartOf(i) is null && !(Drives.Has(i) && Drives.Of(i) > 1)));
+            if (part == Part.Board)
+                its.Grid.SetPicture(GridItem.BoardPicture, true); // only there if the user adds it
             its.SetMove(part, move);
             return new Readout(1, false, Contents.Everything with { Pictures = new PictureSet(new("", 100, 50), new("", 100, 50), new("", 100, 50), its.Pictures.Size), Names = new PartNames("GPU", "RAM", "CPU") { Drives = new("SSD C:", "SSD D:", null, null), Board = "Motherboard" } }, its);
         }
