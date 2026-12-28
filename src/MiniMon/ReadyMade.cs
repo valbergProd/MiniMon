@@ -121,7 +121,7 @@ internal static class ReadyMade
     /// One of them, as a profile (see <see cref="Profiles"/>). The user's own names, messages, formats and temperature limits stay, except that the one
     /// with pictures shows what the hardware is called (see <see cref="Look.TakeNames"/>).
     /// </summary>
-    /// <param name="name">Null for how MiniMon looks from the start.</param>
+    /// <param name="name">Null for the plain look, which is none of them.</param>
     /// <param name="isShown">What there is to arrange; all but the extra values if it isn't said.</param>
     public static string Profile(string? name, Look current, Func<GridItem, bool>? isShown = null)
     {
@@ -150,11 +150,14 @@ internal static class ReadyMade
     /// <summary>The one with the hardware in 3D.</summary>
     public const string WithModels = "3D Models - Load rotation and load color";
 
-    /// <summary>The one that's a single crisp line. It was made as a look called "One line - crisp".</summary>
+    /// <summary>The one that's a single crisp line, and what a new MiniMon starts as (see <see cref="AppSettings.IsNew"/>). It was made as a look called "One line - crisp".</summary>
     public const string Standard = "MiniMon standard";
 
-    /// <summary>How MiniMon looks from the start: it's in the menu with these, though it's none of them (see <see cref="Profile"/>). It had the name of <see cref="Standard"/> there once.</summary>
-    public const string FromStart = "Plain", AboutFromStart = "How MiniMon looks from the start.";
+    /// <summary>
+    /// A look with nothing chosen in it, which Reset all in Appearance gives too: it's in the menu with these, though it's none of them (see <see cref="Profile"/>).
+    /// It was what a new MiniMon started as, and had the name of <see cref="Standard"/> there then.
+    /// </summary>
+    public const string Plain = "Plain", AboutPlain = "A solid background and plain text.\nReset all in Appearance brings this back, too.";
 
     /// <summary>How the text of one is arranged when it's chosen, if that's not up to the window (see <see cref="Way"/>).</summary>
     public static string? WayOf(string? name) => Array.Exists(All, d => d.Name == name && d.OneLine) ? Way.Line : null;
@@ -237,7 +240,7 @@ internal static class ReadyMade
     }
 
     /// <summary>A small picture of one for the menu: a number in its font and colors.</summary>
-    /// <param name="name">Null for how MiniMon looks from the start.</param>
+    /// <param name="name">Null for the plain look.</param>
     public static Bitmap Picture(string? name, float scale)
     {
         var design = name is null ? null : All.First(d => d.Name == name);

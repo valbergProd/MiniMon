@@ -638,10 +638,11 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         standard.Restore(ReadyMade.Profile(ReadyMade.Standard, standard));
         Check("MiniMon standard: no boxes, one line", !standard.Grid.On && ReadyMade.WayOf(ReadyMade.Standard) == Way.Line && ReadyMade.WayOf("Crisp") is null && ReadyMade.WayOf(null) is null
             && standard is { TextSize: 150, BorderWidth: 1 } && standard[LookColor.Border] == Color.FromArgb(0xFF, 0x80, 0x00));
-        // How MiniMon looks from the start is in the menu, too, and it's another than that one.
+        // The plain look is in the menu, too, and it's another than that one, which a new MiniMon starts as.
         using (var plain = ReadyMade.Picture(null, 1))
-            Check("the look from the start has a picture for the menu, too", plain.Size == new Size(46, 20) && plain.GetPixel(3, 3).ToArgb() == Palette.Dark.Background.ToArgb());
-        Check("and it's none of the designs", ReadyMade.Names.All(n => n.Name != ReadyMade.FromStart) && ReadyMade.Profile(null, new Look()) != ReadyMade.Profile(ReadyMade.Standard, new Look()));
+            Check("the plain look has a picture for the menu, too", plain.Size == new Size(46, 20) && plain.GetPixel(3, 3).ToArgb() == Palette.Dark.Background.ToArgb());
+        Check("and it's none of the designs", ReadyMade.Names.All(n => n.Name != ReadyMade.Plain) && ReadyMade.Profile(null, new Look()) != ReadyMade.Profile(ReadyMade.Standard, new Look()));
+        Check("a new MiniMon starts as a design that's there", ReadyMade.Names.Count(n => n.Name == ReadyMade.Standard) == 1);
         Check("and so has the live board", ReadyMade.Arrange(ReadyMade.WithBoard, board, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && board.Board.Live && board.Snapshot() == snapshot);
         // What the user has changed on it stays, whichever design comes in between.
         board.Board = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false);

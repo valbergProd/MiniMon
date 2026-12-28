@@ -1754,7 +1754,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     private const string MyLook = "My look";
 
-    /// <summary>Makes MiniMon look like one of the profiles it comes with, or as it does from the start (null).</summary>
+    /// <summary>Makes MiniMon look like one of the profiles it comes with, or plain (null).</summary>
     private void UseReadyMade(string? name)
     {
         KeepMyLook();
@@ -1823,7 +1823,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <returns>The profile it is now, or null if it isn't the user's, or can't be saved.</returns>
     private string? SavedMyLook()
     {
-        if (_settings.ReadyProfile is not null || IsStandardLook)
+        if (_settings.ReadyProfile is not null || IsPlain)
             return null;
         string look = CaptureProfile();
         try
@@ -1843,7 +1843,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         return null;
     }
 
-    private bool IsStandardLook => CaptureLook() == ReadyMade.Profile(null, _settings.Look);
+    private bool IsPlain => CaptureLook() == ReadyMade.Profile(null, _settings.Look);
 
     /// <summary>Settings → Profiles: those MiniMon comes with, and the saved ones as they are when the menu opens.</summary>
     private void FillProfiles(ToolStripMenuItem menu)
@@ -1864,10 +1864,10 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             item.Click += (_, _) => UseReadyMade(name);
             menu.DropDownItems.Add(item);
         }
-        var standard = new ToolStripMenuItem(ReadyMade.FromStart, ReadyMade.Picture(null, _scale))
+        var standard = new ToolStripMenuItem(ReadyMade.Plain, ReadyMade.Picture(null, _scale))
         {
-            ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = ReadyMade.AboutFromStart,
-            Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsStandardLook,
+            ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = ReadyMade.AboutPlain,
+            Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsPlain,
         };
         standard.Click += (_, _) => UseReadyMade(null);
         menu.DropDownItems.Add(standard);
@@ -2028,6 +2028,9 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         base.OnLoad(e);
         if (_startHeight > 0)
             Height = _startHeight;
+        // The first start here is as the design MiniMon standard, before there's anything to see. Whoever had MiniMon already keeps their look.
+        if (_settings.IsNew)
+            UseReadyMade(ReadyMade.Standard);
     }
 
     protected override CreateParams CreateParams

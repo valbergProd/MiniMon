@@ -107,6 +107,9 @@ internal sealed class AppSettings
     /// <summary>Which of the profiles MiniMon comes with is in use, if one is (see <see cref="ReadyMade"/>). Stored as "ReadyProfile".</summary>
     public string? ReadyProfile { get; set; }
 
+    /// <summary>There were no settings to read: MiniMon hasn't run here before, and starts as <see cref="ReadyMade.Standard"/>. Not stored.</summary>
+    public bool IsNew { get; private set; }
+
     /// <summary>How the text was arranged when something in it was moved from its place (see <see cref="Look.MoveOf"/>): that stays, or the rest would move too. Stored as "Arranged".</summary>
     public string? Arranged { get; set; }
 
@@ -191,7 +194,10 @@ internal sealed class AppSettings
         {
             var path = File.Exists(FilePath) ? FilePath : LegacyFilePath;
             if (!File.Exists(path))
+            {
+                settings.IsNew = true;
                 return settings;
+            }
 
             int? x = null, y = null, w = null, h = null;
             var oldCorner = FpsCorner.Off;
