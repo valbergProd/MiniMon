@@ -402,13 +402,17 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is null) // the server that builds releases doesn't have all of Windows' fonts
             Check($"{name}: its font is here", new FontFamily(look.Text.Font).Name == look.Text.Font);
         var behind = look[LookColor.GridFill] ?? look[LookColor.Background]!.Value;
+        Color Seen(LookColor color) => look.InEffect(color, minimal: true)!.Value; // its own, or the standard one where it has none
         foreach (var color in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel, LookColor.Low, LookColor.Medium, LookColor.High, LookColor.Fps, LookColor.StatusOptimal, LookColor.StatusMedium, LookColor.StatusHeavy, LookColor.StatusWarning })
-            Check($"{name}: {color} can be read, contrast {Look.Contrast(look[color]!.Value, behind):0.0}", Look.Contrast(look[color]!.Value, behind) >= 4.5);
+            Check($"{name}: {color} can be read, contrast {Look.Contrast(Seen(color), behind):0.0}", Look.Contrast(Seen(color), behind) >= 4.5);
+        using (var small = ReadyMade.Picture(name, 1.5f))
+            Check($"{name}: a picture for the menu", small.Size == new Size(69, 30));
+        bool models = name == ReadyMade.WithModels; // without the drives
         foreach (var some in new[] { Reading.All, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory), Reading.GpuTemp | Reading.CpuTemp, Reading.GpuLoad | Reading.CpuLoad, Reading.RamFree, Reading.All & ~(Reading.GpuMemory | Reading.RamMemory | Reading.RamTemp), Reading.All | Reading.Extra })
         foreach (bool peaks in new[] { false, true })
         foreach (float scale in new[] { 1f, 1.5f })
         foreach (var picture in ReadyMade.HasPictures(name) ? pictures : live ? boards : [null!])
-        foreach (int drives in ReadyMade.HasPictures(name) ? new[] { 0, 1, 2, 3, 4 } : live ? [0, 2] : [0]) // and a motherboard, if there are any
+        foreach (int drives in models ? [0, 2] : ReadyMade.HasPictures(name) ? new[] { 0, 1, 2, 3, 4 } : live ? [0, 2] : [0]) // and a motherboard, if there are any
         {
             var own = new Look();
             own.Restore(profile);
@@ -444,7 +448,8 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 && (drives == 0 || own.TextOf(LookColor.BoardLabel) == own.TextOf(LookColor.GpuLabel)));
             Check($"{name}, {drives} drives: nothing is saved for a drive that isn't there", !own.Save().Any(l => Enumerable.Range(drives, Drives.Most - drives).Any(i => l.Contains($"Text.Drive{i + 1}"))));
             foreach (var item in Enum.GetValues<GridItem>().Where(i => i is not (GridItem.GpuName or GridItem.RamName or GridItem.CpuName) && Drives.Kind(i) != GridItem.Drive1Used && Shows(i)))
-                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == ((live ? IsOnBoard(item) : item == GridItem.BoardName) ? 0 : 1)); // the motherboard has no values: it's only in the live one
+                Check($"{name} with {some}, top {peaks}, {drives} drives: {item} has one place", !own.Grid.On // one without boxes
+                    || Enumerable.Range(0, own.Grid.Rows).SelectMany(own.Grid.Boxes).Count(b => b.Items.Contains(item)) == ((live ? IsOnBoard(item) : item == GridItem.BoardName || models && Drives.Has(item)) ? 0 : 1)); // the motherboard has no values: it's only in the live one
             // Those with pictures show a load large where there's no temperature.
             Check($"{name} with {some}: what's large", new[] { (LookColor.GpuTemp, LookColor.GpuLoad, Reading.GpuTemp), (LookColor.CpuTemp, LookColor.CpuLoad, Reading.CpuTemp) }.All(p =>
                 !ReadyMade.HasPictures(name) || own.TextOf(p.Item2).Size == ((some & p.Item3) != 0 ? 100 : own.TextOf(p.Item1).Size) && own.TextOf(p.Item1).Size > 150));
@@ -479,7 +484,7 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
                 var its = readout.PictureAreas;
                 bool Any(Reading readings) => (some & readings) != 0;
                 var parts = new[] { (PicturePart.Gpu, Any(Reading.GpuTemp | Reading.GpuLoad | Reading.GpuMemory | Reading.GpuFree)), (PicturePart.Ram, Any(Reading.RamTemp | Reading.RamMemory | Reading.RamFree)), (PicturePart.Cpu, Any(Reading.CpuTemp | Reading.CpuLoad)) };
-                var others = Enumerable.Range(0, drives).Select(i => PicturePart.Drive1 + i);
+                var others = Enumerable.Range(0, models ? 0 : drives).Select(i => PicturePart.Drive1 + i);
                 Check($"{which}: a picture of each part that's shown", its.Select(p => p.Part).SequenceEqual(parts.Where(p => p.Item2).Select(p => p.Item1).Concat(others)));
                 // At most four are side by side, and as many below as above, or one fewer.
                 var lines = its.GroupBy(p => areas.Where(a => a.Top >= p.Area.Bottom).Min(a => a.Top) / (int)(20 * scale)).Select(g => g.Count()).ToList();
@@ -618,7 +623,23 @@ Check("every style has a name", GraphPainter.Names.Length == Enum.GetValues<Grap
         var board = new Look();
         board.Restore(ReadyMade.Profile(ReadyMade.WithBoard, board));
         (snapshot, board.HardwareNamed, board.Board) = (board.Snapshot(), false, BoardLook.Default);
-        Check("those with pictures are the first of the designs", ReadyMade.Names.Take(2).Select(n => n.Name).SequenceEqual(new[] { ReadyMade.WithPictures, ReadyMade.WithBoard }));
+        Check("those with pictures are the first of the designs", ReadyMade.Names.Take(3).Select(n => n.Name).SequenceEqual(new[] { ReadyMade.WithPictures, ReadyMade.WithBoard, ReadyMade.WithModels }));
+        // The one in 3D: models that turn by the load, the graphics card's with a thinner line, and all of that again as well.
+        var turning = new Look();
+        turning.Restore(ReadyMade.Profile(ReadyMade.WithModels, turning));
+        var (all3D, card3D, before3D) = (turning.Pictures, turning.PictureOf(PicturePart.Gpu), turning.Snapshot());
+        Check($"3D: models that turn by the load ({all3D.Save()})", all3D is { Shape: PictureShape.Model, ByLoad: true, OutlineByLoad: true, GlowByLoad: true, Outline: 2, Glow: 14, Size: 150 } && all3D.Moves
+            && card3D == all3D with { Outline = 1, Glow = 10 } && !turning.HasOwnPicture(PicturePart.Ram) && !turning.HasOwnPicture(PicturePart.Cpu));
+        (turning.HardwareNamed, turning.Pictures) = (false, PictureLook.Default);
+        turning.SetPicture(PicturePart.Gpu, null);
+        Check("3D has back what an older MiniMon dropped", ReadyMade.Arrange(ReadyMade.WithModels, turning, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && turning.Snapshot() == before3D);
+        // The one that's a line is one when it's chosen, whatever the window was like; the others are as the window has them.
+        var oneLine = new Look();
+        oneLine.Restore(ReadyMade.Profile("One line - crisp", oneLine));
+        Check("One line - crisp: no boxes, one line", !oneLine.Grid.On && ReadyMade.WayOf("One line - crisp") == Way.Line && ReadyMade.WayOf("Crisp") is null && ReadyMade.WayOf(null) is null
+            && oneLine is { TextSize: 150, BorderWidth: 1 } && oneLine[LookColor.Border] == Color.FromArgb(0xFF, 0x80, 0x00));
+        using (var standard = ReadyMade.Picture(null, 1))
+            Check("the standard look has a picture for the menu, too", standard.Size == new Size(46, 20) && standard.GetPixel(3, 3).ToArgb() == Palette.Dark.Background.ToArgb());
         Check("and so has the live board", ReadyMade.Arrange(ReadyMade.WithBoard, board, i => !Extras.Has(i) && !FrameSetup.IsOther(i)) && board.Board.Live && board.Snapshot() == snapshot);
         // What the user has changed on it stays, whichever design comes in between.
         board.Board = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false);

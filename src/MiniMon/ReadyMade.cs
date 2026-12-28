@@ -11,9 +11,15 @@ internal static class ReadyMade
 {
     /// <param name="About">A few words on it, for the menu.</param>
     /// <param name="Transparency">How see-through its background is, in percent: at least a little, as text and corners are smoothest then.</param>
-    /// <param name="Layout">Its boxes (see <see cref="FrameSetup.Use"/>), for what's shown.</param>
-    private sealed record Design(string Name, string About, int Transparency, Func<Shown, string> Layout, Action<Look> Make)
+    /// <param name="Layout">Its boxes (see <see cref="FrameSetup.Use"/>), for what's shown. Null if it has none: its text is in the usual line or table, which goes by what's shown itself.</param>
+    private sealed record Design(string Name, string About, int Transparency, Func<Shown, string>? Layout, Action<Look> Make)
     {
+        /// <summary>Without boxes, it's all on one line when it's chosen.</summary>
+        public bool OneLine { get; init; }
+
+        /// <summary>Whether its pictures are models in 3D that turn: of the graphics card, the memory and the processor, and not of the drives.</summary>
+        public bool Models { get; init; }
+
         public bool Even { get; init; }
         public bool Tiles { get; init; }
         public bool Balanced { get; init; }
@@ -31,19 +37,13 @@ internal static class ReadyMade
 
     private const string Heavy = "Arial Black", Narrow = "Bahnschrift SemiCondensed";
 
-    // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else.
+    // All of one family: heavy names, narrow numbers, one thin line in an accent color, and nothing else. One line - crisp is the exception: it's as it was made in Appearance.
     private static readonly Design[] All =
     {
-        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, Hardware, l =>
+        new(WithPictures, "Photos of your hardware, in the color of its temperature and up to its load.\nMiniMon gets them from the internet: see Hardware pictures.", 20, s => Hardware(s, drives: true), l =>
         {
-            Colors(l, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
-            Crisp(l, accent: "#39414D");
-            foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
-                l.SetText(name, WholeName);
-            // Only what goes by temperature and load is in their colors, as the pictures are.
-            foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
-                l[other] = Look.ParseColor("#DDE3EA");
-            NameAndShow(l);
+            AroundPictures(l);
+            NameAndShow(l, models: false);
         }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true },
         new(WithBoard, "Your PC on its own motherboard: each part in its place, in the color of its temperature.\nThe busier they are, the faster the dots run between them.", 20, Board, l =>
         {
@@ -55,6 +55,12 @@ internal static class ReadyMade
                 l[network] = Look.ParseColor("#8FC7FF"); // the fans are in this, too
             OnBoard(l);
         }) { Live = true },
+        new(WithModels, "Your graphics card, memory and processor in 3D. Each turns faster the more it has to do,\nwith an outline and a glow in the color of its load.", 20, s => Hardware(s, drives: false), l =>
+        {
+            AroundPictures(l);
+            NameAndShow(l, models: true);
+        }) { Rules = GridRules.Columns, Even = true, Hero = 190, Pictures = true, Models = true },
+        new("One line - crisp", "One large, see-through line with thin lines between its parts,\nand a color for each name.", 48, null, OneLineCrisp) { OneLine = true },
         new("Crisp", "One see-through line, with a color for each name.", 45, Line, l =>
         {
             Colors(l, background: "#000000", labels: "#07D6F0", low: "#F8F8F8", medium: "#FFB648", high: "#FF6A5A", quiet: "#A0A0A0");
@@ -141,13 +147,29 @@ internal static class ReadyMade
     /// <summary>The one with the live motherboard.</summary>
     public const string WithBoard = "Circuit";
 
+    /// <summary>The one with the hardware in 3D.</summary>
+    public const string WithModels = "3D Models - Load rotation and load color";
+
+    /// <summary>How MiniMon looks from the start: it's in the menu with these, though it's none of them (see <see cref="Profile"/>).</summary>
+    public const string Standard = "MiniMon standard", AboutStandard = "How MiniMon looks from the start.";
+
+    /// <summary>How the text of one is arranged when it's chosen, if that's not up to the window (see <see cref="Way"/>).</summary>
+    public static string? WayOf(string? name) => Array.Exists(All, d => d.Name == name && d.OneLine) ? Way.Line : null;
+
     /// <summary>For what the hardware is called: a whole name would be too wide in the heavy font.</summary>
     private static readonly TextLook WholeName = TextLook.Default with { Size = 105 };
 
-    private static void NameAndShow(Look look)
+    private static readonly PictureLook Photos = new(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+
+    /// <summary>Models that turn faster the more their part has to do, with an outline and a glow in the color of its load.</summary>
+    private static readonly PictureLook Turning = Photos with { Shape = PictureShape.Model, ByLoad = true, Outline = 2, OutlineByLoad = true, Glow = 14, GlowByLoad = true };
+
+    private static void NameAndShow(Look look, bool models)
     {
         look.HardwareNamed = true;
-        look.Pictures = new PictureLook(150, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+        look.Pictures = models ? Turning : Photos;
+        if (models)
+            look.SetPicture(PicturePart.Gpu, Turning with { Outline = 1, Glow = 10 }); // the largest of them: a thinner line is enough
         look.Board = look.Board with { Live = false }; // if the user adds it, it's a picture among the others
     }
 
@@ -167,14 +189,16 @@ internal static class ReadyMade
     {
         if (Array.Find(All, d => d.Name == name) is not Design design)
             return false; // of another version of MiniMon
-        string Now() => $"{look.Grid.Key} {look.FontsKey} {look.HardwareNamed} {look.Pictures} {look.Board}";
+        if (design.Layout is not { } layout)
+            return false; // there's nothing to arrange
+        string Now() => $"{look.Grid.Key} {look.FontsKey} {look.HardwareNamed} {look.Pictures} {look.PictureOf(PicturePart.Gpu)} {look.Board}";
         string before = Now();
         if (design.Pictures)
-            NameAndShow(look); // a MiniMon before 2.0 that was used in between has dropped these: it doesn't know them
+            NameAndShow(look, design.Models); // a MiniMon before 2.0 that was used in between has dropped these: it doesn't know them
         if (design.Live)
             OnBoard(look);
         var shown = new Shown(isShown, look.Messages.Max(m => m.Length));
-        look.Grid.Use(design.Layout(shown));
+        look.Grid.Use(layout(shown));
         (look.Grid.Even, look.Grid.Tiles, look.Grid.Balanced, look.Grid.Rules, look.Grid.Flow) = (design.Even, design.Tiles, design.Even || design.Balanced, design.Rules, design.Pictures);
         look.Grid.MakeRoomFor(Extras.All.Select(e => e.Box).Where(b => isShown(b) && !(design.Live && b is GridItem.NetDown or GridItem.NetUp or GridItem.GpuFan)));
         if (design.Hero != 100)
@@ -210,27 +234,46 @@ internal static class ReadyMade
     }
 
     /// <summary>A small picture of one for the menu: a number in its font and colors.</summary>
-    public static Bitmap Picture(string name, float scale)
+    /// <param name="name">Null for how MiniMon looks from the start.</param>
+    public static Bitmap Picture(string? name, float scale)
     {
-        var design = All.First(d => d.Name == name);
+        var design = name is null ? null : All.First(d => d.Name == name);
         var look = new Look();
-        design.Make(look);
+        design?.Make(look);
+        var palette = look.PaletteFor(minimal: true); // its own colors, and the standard ones where it has none
         int S(float px) => (int)Math.Round(px * scale);
         var picture = new Bitmap(S(46), S(20));
         using var g = Graphics.FromImage(picture);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var area = new RectangleF(0.5f, 0.5f, picture.Width - 1.5f, picture.Height - 1.5f);
-        bool clear = design.Transparency >= 100; // no background to show
-        if (design.Pictures)
+        bool clear = design?.Transparency >= 100; // no background to show
+        if (design is { Pictures: true })
         {
             _card ??= Drawings.Draw(new HardwarePart(PicturePart.Gpu, PictureKind.GraphicsCard, "", "", [], "2 fans"));
             var card = _card.Sized(S(39), S(39) * _card.Height / _card.Width);
-            using var colored = Tint.Of(card, Tint.Tones.Of(card), look[LookColor.Low]!.Value, look.Pictures.Strength / 100.0).ToBitmap();
-            g.DrawImageUnscaled(colored, (picture.Width - card.Width) / 2, (picture.Height - card.Height) / 2);
+            var (left, top) = ((picture.Width - card.Width) / 2, (picture.Height - card.Height) / 2);
+            using var colored = Tint.Of(card, Tint.Tones.Of(card), palette.Cool, look.Pictures.Strength / 100.0).ToBitmap();
+            if (!design.Models)
+            {
+                g.DrawImageUnscaled(colored, left, top);
+                return picture;
+            }
+            // Seen from a side, as something that turns, with a line around it in the color of a load.
+            using var around = Tint.Of(card, Tint.Tones.Of(card), palette.Warm, 1).ToBitmap();
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            using var turned = new Matrix(0.8f, -0.16f, 0, 1, left + card.Width * 0.1f, top + card.Width * 0.08f);
+            foreach (var (x, y) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+            {
+                g.Transform = turned;
+                g.TranslateTransform(x * scale, y * scale, MatrixOrder.Append);
+                g.DrawImage(around, 0, 0, card.Width, card.Height);
+            }
+            g.Transform = turned;
+            g.DrawImage(colored, 0, 0, card.Width, card.Height);
             return picture;
         }
-        if (design.Live)
+        if (design is { Live: true })
         {
             // The board, and on it a processor, memory and a card.
             using (var board = new SolidBrush(Color.FromArgb(0x2B, 0x33, 0x40)))
@@ -249,14 +292,14 @@ internal static class ReadyMade
             return picture;
         }
         using var shape = Chrome.Rounded(area, look.Rounded ? S(5) : 0);
-        using (var back = new SolidBrush(clear ? Color.Transparent : look[LookColor.Background]!.Value))
+        using (var back = new SolidBrush(clear ? Color.Transparent : palette.Background))
             g.FillPath(back, shape);
-        using (var edge = new Pen(look[LookColor.Border] ?? Look.Mix(look[LookColor.Background]!.Value, Color.Gray, 0.4)) { DashStyle = clear ? DashStyle.Dot : DashStyle.Solid })
+        using (var edge = new Pen(look[LookColor.Border] ?? Look.Mix(palette.Background, Color.Gray, 0.4)) { DashStyle = clear ? DashStyle.Dot : DashStyle.Solid })
             g.DrawPath(edge, shape);
-        using (var mark = new SolidBrush(look[LookColor.GpuLabel]!.Value))
+        using (var mark = new SolidBrush(palette.Gpu))
             g.FillEllipse(mark, S(6), picture.Height / 2f - S(2.5f), S(5), S(5));
         using var font = Readout.MakeFont(look.Text, italic: false, 11.5f * scale);
-        using var number = new SolidBrush(look[LookColor.Low]!.Value);
+        using var number = new SolidBrush(palette.Cool);
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap };
         g.DrawString("63°", font, number, new RectangleF(S(11), S(0.5f), picture.Width - S(11), picture.Height), middle);
         return picture;
@@ -363,9 +406,10 @@ internal static class ReadyMade
     /// A column for each part: its picture, its name, its first value large, and the others below that. Up to four are side by side;
     /// if there are more, they're in two groups, one below the other. The status message has a row of its own.
     /// </summary>
-    private static string Hardware(Shown shown)
+    /// <param name="drives">The drives are parts, too.</param>
+    private static string Hardware(Shown shown, bool drives)
     {
-        var parts = Parts(shown).Concat(Others.Where(p => shown.Has(p.Name) || shown.Has(p.Picture) || p.Values.Any(shown.Has))).ToList();
+        var parts = Parts(shown).Concat(Others.Where(p => drives && (shown.Has(p.Name) || shown.Has(p.Picture) || p.Values.Any(shown.Has)))).ToList();
         if (parts.Count == 0)
             return Rows(new[] { shown.Box(GridItem.Status, GridItem.Fps) });
         int most = parts.Count <= 4 ? parts.Count : (parts.Count + 1) / 2; // in the first group
@@ -458,6 +502,116 @@ internal static class ReadyMade
         foreach (var load in new[] { LookColor.GpuLoad, LookColor.CpuLoad })
             look.SetText(load, TextLook.Default with { Italic = false });
     }
+
+    /// <summary>What those with pictures of the hardware have in common, but for the pictures.</summary>
+    private static void AroundPictures(Look look)
+    {
+        Colors(look, background: "#0B0D11", labels: "#FFFFFF", low: "#3DDC97", medium: "#FFB648", high: "#FF5040", quiet: "#8B93A0");
+        Crisp(look, accent: "#39414D");
+        foreach (var name in new[] { LookColor.GpuLabel, LookColor.RamLabel, LookColor.CpuLabel })
+            look.SetText(name, WholeName);
+        // Only what goes by temperature and load is in their colors, as the pictures are.
+        foreach (var other in Extras.All.Where(e => !e.ByValue).Select(e => e.What).Append(LookColor.Fps))
+            look[other] = Look.ParseColor("#DDE3EA");
+    }
+
+    /// <summary>
+    /// One line - crisp, as it was made in Appearance: these are a profile's lines (see <see cref="Look.Save"/>), without what stays the user's own.
+    /// Its narrow font comes with Office and not with Windows: where it's missing, that of the other designs stands in.
+    /// </summary>
+    private static void OneLineCrisp(Look look)
+    {
+        _slim ??= IsHere("Arial Narrow") ? "Arial Narrow" : Narrow;
+        foreach (var line in OneLineCrispLines.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Replace("Arial Narrow", _slim).Split('=', 2);
+            look.Load(parts[0], parts[1]);
+        }
+    }
+
+    private static string? _slim; // for that
+
+    private static bool IsHere(string font)
+    {
+        try
+        {
+            using var family = new FontFamily(font);
+            return family.Name == font;
+        }
+        catch (ArgumentException) { return false; } // not installed
+    }
+
+    private const string OneLineCrispLines = """
+        Color.GpuLabel=#07D6F0
+        Color.GpuMemory=#F96502
+        Color.GpuFree=#F9F7F6
+        Color.RamLabel=#D418F9
+        Color.RamTemp=#D418F9
+        Color.RamMemory=#D418F9
+        Color.RamFree=#FBF9FC
+        Color.CpuLabel=#F9EB07
+        Color.Background=#000000
+        Color.Outline=#E9EBE9
+        Color.Border=#FF8000
+        Color.Arrow=#EC760A
+        Color.StatusOptimal=#12F905
+        Color.StatusMedium=#FFA900
+        Color.StatusHeavy=#F95127
+        Color.StatusWarning=#F70707
+        Color.Divider=#FF8000
+        Color.GpuHotSpot=#F96502
+        Color.GpuMemTemp=#F96502
+        Color.GpuPower=#F96502
+        Color.GpuClock=#F96502
+        Color.GpuMemClock=#F96502
+        Color.GpuFan=#F96502
+        Color.CpuPower=#F9EB07
+        Color.CpuClock=#F9EB07
+        Color.NetDown=#F2F6F2
+        Color.NetUp=#FAFAF7
+        Text.GpuLabel=Arial Black||110|||
+        Text.GpuTemp=||110|||
+        Text.GpuLoad=||110|||False
+        Text.GpuMemory=||110|0|#FF8A00|
+        Text.GpuFree=||110|||
+        Text.RamLabel=Arial Black||110|||
+        Text.RamFree=||110|||
+        Text.CpuLabel=Arial Black||110|0|#BAB1BD|
+        Text.CpuTemp=||110|||
+        Text.CpuLoad=||110|||False
+        Text.StatusOptimal=Arial Black||110|0|#1DFF00|True
+        Text.StatusMedium=Arial Black||110|||
+        Text.StatusHeavy=Arial Black||110|||
+        Text.StatusWarning=Arial Black|True|110|||True
+        Look.Part.Gpu=Arial Narrow||110|||
+        Look.Part.Ram=Arial Narrow||100|||
+        Look.StatusLabel=False|61|-26|Status:
+        Look.Spacing=83
+        Look.Divider=Line|1|21
+        Look.MoveGpu=0|1.333
+        Look.MoveRam=0|1.333
+        Look.MoveCpu=0|1.333
+        Look.MoveNetwork=4|0
+        Look.MoveStatus=0|1.333
+        Look.NetworkApart=-24
+        Look.TextSize=150
+        Look.Graphs=Off|Matrix|30|48|4|100|True|False|GpuTemp, GpuLoad, GpuMemory, RamTemp, RamMemory, CpuTemp, CpuLoad|12|True
+        Look.GraphStyle.GpuLoad=Flames
+        Look.GearMove=0|1
+        Look.Fixed=GpuFree,RamFree
+        Look.BackgroundEdges=0|-10|0|-4
+        Look.Font=Arial Narrow
+        Look.Bold=False
+        Look.Arrow=Triangle
+        Look.ArrowWidth=20
+        Look.ArrowHeight=6
+        Look.Gear=None
+        Look.GearSize=19
+        Look.Outline=0
+        Look.Shadow=False
+        Look.Border=1
+        Look.Rounded=False
+        """;
 
     /// <summary>A color of their own for the other two names; the first has that of all of them.</summary>
     private static void NameColors(Look look, string ram, string cpu)

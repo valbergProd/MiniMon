@@ -1196,11 +1196,13 @@ internal sealed partial class MainForm : Form, IAppearanceHost
 
     /// <summary>Another frame setup or size of all text: the window gets the size it needs, so the text isn't shrunk or stretched to fit.</summary>
     /// <param name="afresh">A frame setup's parts are arranged as they are to begin with, and not as they are now (see <see cref="FrameSetup.Flow"/>).</param>
-    private void FitToReadout(bool afresh = false)
+    /// <param name="inWay">How the text is arranged, if there's no frame setup and that's not to be as it was (see <see cref="Way"/>).</param>
+    private void FitToReadout(bool afresh = false, string? inWay = null)
     {
         var grid = _settings.Look.Grid;
         if (_readout.GridKey.Length == 0)
             _wayBeforeGrid = _way?.Name;
+        _wayBeforeGrid = inWay ?? _wayBeforeGrid;
         float scale = _fitScale ?? _readoutScale;
         _fitScale = scale;
         (_movedScale, _movedExtra, _settings.Arranged) = (null, null, null);
@@ -1750,7 +1752,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         _appearance?.FillIn();
     }
 
-    private const string StandardLook = "MiniMon standard", MyLook = "My look";
+    private const string MyLook = "My look";
 
     /// <summary>Makes MiniMon look like one of the profiles it comes with, or as it does from the start (null).</summary>
     private void UseReadyMade(string? name)
@@ -1762,7 +1764,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         string profile = ReadyMade.Profile(name, _settings.Look, ArrangedIn(name ?? ""));
         _settings.ReadyProfile = name; // not the last one any more: that would arrange this
         ApplyProfile(profile);
-        FitToReadout(afresh: true); // just large enough for it
+        FitToReadout(afresh: true, ReadyMade.WayOf(name)); // just large enough for it
         RememberWindow();
         _settings.Profile = null;
         KeepAppearance(inProfile: false, ready: name);
@@ -1862,11 +1864,17 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             item.Click += (_, _) => UseReadyMade(name);
             menu.DropDownItems.Add(item);
         }
-        menu.DropDownItems.Add(new ToolStripSeparator());
-        var standard = new ToolStripMenuItem(StandardLook) { ForeColor = menu.ForeColor, Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsStandardLook };
+        var standard = new ToolStripMenuItem(ReadyMade.Standard, ReadyMade.Picture(null, _scale))
+        {
+            ForeColor = menu.ForeColor, ImageScaling = ToolStripItemImageScaling.None, ToolTipText = ReadyMade.AboutStandard,
+            Checked = _settings.Profile is null && _settings.ReadyProfile is null && IsStandardLook,
+        };
         standard.Click += (_, _) => UseReadyMade(null);
         menu.DropDownItems.Add(standard);
-        foreach (var name in Profiles.OfWindow.Names())
+        var saved = Profiles.OfWindow.Names();
+        if (saved.Length > 0)
+            menu.DropDownItems.Add(new ToolStripSeparator()); // below it, the user's own
+        foreach (var name in saved)
         {
             var item = new ToolStripMenuItem(name.Replace("&", "&&")) { ForeColor = menu.ForeColor, Checked = name == _settings.Profile };
             item.Click += (_, _) =>
