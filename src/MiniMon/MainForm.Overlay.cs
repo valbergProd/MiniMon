@@ -253,6 +253,9 @@ internal sealed partial class MainForm
     /// <summary>Uses a profile for a game, or for all that don't have their own. Null for a game: as all others.</summary>
     private void UseOverlayProfile(string? program, string? name)
     {
+        // What's being changed in the overlay's Appearance and isn't saved would be gone with the overlay it's for: that's asked first.
+        if (_overlayHost is { } changing && changing.Use.Program == program && _overlayAppearance is { } open && !(program is null && name is null) && !open.MayLeave())
+            return;
         if (program is null)
         {
             if (name is null)
@@ -421,14 +424,15 @@ internal sealed partial class MainForm
             _main._settings.Save();
         }
 
-        public void Keep(bool inProfile)
+        public string? Keep(bool inProfile)
         {
+            string? problem = null;
             if ((inProfile || Use.Program is not null) && Use.Profile is string name)
             {
                 try { Profiles.OfOverlay.Save(name, Capture()); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it's as it is until MiniMon closes */ }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { problem = $"The profile \"{name}\" couldn't be saved: {e.Message}"; } // it's as it is until MiniMon closes
             }
-            _main._settings.Save();
+            return _main._settings.Save() ? problem : problem ?? $"MiniMon's settings couldn't be saved: {_main._settings.SaveProblem}";
         }
     }
 }

@@ -191,6 +191,15 @@ internal sealed class AppSettings
     /// <summary>Where the user has put something on the live motherboard, by its picture and what it is. That goes with the PC, not with the look. Stored as "Board.At.picture.spot".</summary>
     public Dictionary<string, BoardPlace> BoardPlaces { get; } = new();
 
+    /// <summary>
+    /// Why the settings couldn't be read though they're there, in Windows' words: in use, or without the rights to them. These are
+    /// the standard ones then, and <see cref="Save"/> writes nothing, or it would be in the place of the user's own.
+    /// </summary>
+    public string? Unread { get; private set; }
+
+    /// <summary>Why the last <see cref="Save"/> wrote nothing, in Windows' words; null if it did.</summary>
+    public string? SaveProblem { get; private set; }
+
     private static string FilePath => PathFor("MiniMon");
 
     /// <summary>Where the app kept its settings when it was called MiniTemp; read once if no MiniMon file exists yet.</summary>
@@ -204,7 +213,9 @@ internal sealed class AppSettings
         var settings = new AppSettings();
         try
         {
-            var path = File.Exists(FilePath) ? FilePath : LegacyFilePath;
+            // The one from before is all there is if the newest got lost on its way, or has nothing in it (see WholeFile).
+            bool isThere = File.Exists(FilePath), hasBefore = File.Exists(FilePath + WholeFile.Before);
+            var path = isThere && !(hasBefore && new FileInfo(FilePath).Length == 0) ? FilePath : hasBefore ? FilePath + WholeFile.Before : LegacyFilePath;
             if (!File.Exists(path))
             {
                 settings.IsNew = true;
@@ -216,7 +227,17 @@ internal sealed class AppSettings
             var oldCorner = FpsCorner.Off;
             settings.Advanced = true; // unless it says otherwise
             bool oldOverlay = true; // from before 1.8, when it was only the FPS in a corner
-            foreach (var line in File.ReadAllLines(path))
+            string[] lines;
+            try
+            {
+                lines = WholeFile.Read(path).Split('\n');
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                settings.Unread = e.Message;
+                return settings;
+            }
+            foreach (var line in lines)
             {
                 var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
                 if (parts.Length != 2)
@@ -320,11 +341,16 @@ internal sealed class AppSettings
         return settings;
     }
 
-    public void Save()
+    /// <returns>False if nothing was written (see <see cref="SaveProblem"/>). What was there is as it was then.</returns>
+    public bool Save()
     {
+        if (Unread is not null)
+        {
+            SaveProblem = Unread;
+            return false;
+        }
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var lines = new List<string>();
             if (Location is Point p)
             {
@@ -401,11 +427,15 @@ internal sealed class AppSettings
                 lines.Add($"GpuName={GpuName}");
             lines.AddRange(Look.Save());
             lines.AddRange(Look.SavePlaces());
-            File.WriteAllLines(FilePath, lines);
+            WholeFile.Write(FilePath, string.Concat(lines.Select(line => line + Environment.NewLine)));
+            SaveProblem = null;
+            return true;
         }
-        catch
+        catch (Exception e)
         {
             // Not being able to persist settings must never break the monitor.
+            SaveProblem = e.Message;
+            return false;
         }
     }
 }

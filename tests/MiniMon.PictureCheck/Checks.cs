@@ -53,7 +53,7 @@ internal static partial class Checks
             {
                 ("what's in a PC", Parts), ("this PC", ThisPc), ("a card's model", Models), ("free photos", FreePhotos), ("an answer", Answers), ("addresses", Addresses), ("colors", Colors), ("drawings", DrawAll), ("models", ModelsTurn), ("spinning", Spins), ("around a picture", Surrounds), ("the live board's places", Places), ("what's kept of it", Kept), ("what moves on it", Moving), ("the live board", LiveBoard), ("cutting out", () => CutOuts(look)),
                 ("ordinary rights", Rights), ("the folder", () => Folder(work)), ("a search", () => Search(work, server)), ("in MiniMon", () => InMiniMon(work, server)), ("letting go", () => LettingGo(work)), ("closed off", () => ClosedOff(work, server, administrator)),
-                ("a reading that's lost", LostReading),
+                ("a reading that's lost", LostReading), ("what's saved", () => Saving(work)),
             })
             {
                 var clock = Stopwatch.StartNew();

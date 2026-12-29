@@ -6,6 +6,15 @@ namespace PictureCheck;
 /// <summary>What must not get lost: the sessions of games, and what's saved of a look. And what must not be said without a reading to go by.</summary>
 internal static partial class Checks
 {
+    /// <summary>These write where MiniMon keeps its own. tools\run-tests.ps1 gives them a folder of their own; without it, they're left out.</summary>
+    private static bool WouldChangeSettings()
+    {
+        if (!Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft")))
+            return false;
+        Console.WriteLine("  Skipped: it would change your settings. tools\\run-tests.ps1 gives it some of its own.");
+        return true;
+    }
+
     // ---- A reading that goes missing ---------------------------------------------------------
 
     /// <summary>With made-up temperatures, and sounds that are only counted: nothing is shown and nothing is heard.</summary>
@@ -61,5 +70,69 @@ internal static partial class Checks
         Check("two that are too hot, in the order they got so: one cools down, the other has no reading", plain.Update(new(96, 10, null, null, 93, 10, 8000, 32000, null)) is [{ Label: "cpu" }, { Label: "gpu" }]
             && plain.Update(new(null, 10, null, null, 80, 10, 8000, 32000, null)) is [{ Label: "gpu", Temp: 96, Lost: true }]);
         Check("it's not too hot any more when a reading says so", plain.Update(new(70, 10, null, null, 80, 10, 8000, 32000, null)).Count == 0);
+    }
+
+    // ---- What's saved: any file, the settings, a profile --------------------------------------
+
+    private static void Saving(string work)
+    {
+        static bool Refuses(Action write)
+        {
+            try { write(); return false; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+        }
+        string file = Path.Combine(work, "whole", "a.txt"), before = file + ".bak", beside = file + ".new";
+        WholeFile.Write(file, "one");
+        Check("a first file: there, and nothing beside it", System.IO.File.ReadAllText(file) == "one" && Directory.GetFiles(Path.GetDirectoryName(file)!).Length == 1);
+        WholeFile.Write(file, "two");
+        Check("the next: in its place, with the one before beside it", System.IO.File.ReadAllText(file) == "two" && System.IO.File.ReadAllText(before) == "one" && !System.IO.File.Exists(beside));
+        System.IO.File.WriteAllText(beside, "half of th"); // what one that was interrupted leaves
+        WholeFile.Write(file, "three");
+        Check("half a file that was left beside it is no trouble", System.IO.File.ReadAllText(file) == "three" && System.IO.File.ReadAllText(before) == "two" && !System.IO.File.Exists(beside));
+        System.IO.File.SetAttributes(file, FileAttributes.ReadOnly);
+        Check("a file that mustn't be written to: it says so, and all is as it was", Refuses(() => WholeFile.Write(file, "four")) && System.IO.File.ReadAllText(file) == "three" && System.IO.File.ReadAllText(before) == "two" && !System.IO.File.Exists(beside));
+        System.IO.File.SetAttributes(file, FileAttributes.Normal);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Check("a file that's in use: the same", Refuses(() => WholeFile.Write(file, "five")) && !System.IO.File.Exists(beside));
+        Check("a file that was in use is as it was", System.IO.File.ReadAllText(file) == "three" && WholeFile.Read(file) == "three");
+
+        if (WouldChangeSettings())
+            return;
+        string own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon"), ini = Path.Combine(own, "settings.ini");
+        var settings = AppSettings.Load();
+        settings.HoverOver = false;
+        Check("the settings: saved, and read as they were", settings.Save() && settings.SaveProblem is null && AppSettings.Load() is { HoverOver: false, Unread: null });
+        settings.HoverOver = true;
+        Check("the settings: those from before are beside them", settings.Save() && System.IO.File.ReadAllText(ini + ".bak").Contains("HoverOver=False") && AppSettings.Load().HoverOver);
+        System.IO.File.Delete(ini);
+        Check("settings that are gone: those from before count, and MiniMon isn't new", AppSettings.Load() is { IsNew: false, HoverOver: false, Unread: null });
+        System.IO.File.WriteAllText(ini, "");
+        Check("settings with nothing in them: the same", AppSettings.Load() is { IsNew: false, HoverOver: false, Unread: null });
+        settings.Save();
+        var whole = System.IO.File.ReadAllBytes(ini);
+        using (new FileStream(ini, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var unread = AppSettings.Load();
+            unread.HoverOver = false;
+            Check("settings that are in use: MiniMon knows that it hasn't read them, and writes nothing in their place", unread is { Unread.Length: > 0, IsNew: false } && !unread.Save() && unread.SaveProblem is { Length: > 0 });
+        }
+        Check("settings that were in use are as they were", System.IO.File.ReadAllBytes(ini).SequenceEqual(whole) && AppSettings.Load().HoverOver);
+        System.IO.File.SetAttributes(ini, FileAttributes.ReadOnly);
+        settings.HoverOver = false;
+        Check("settings that mustn't be written to: saving says so", !settings.Save() && settings.SaveProblem is { Length: > 0 } && AppSettings.Load().HoverOver);
+        System.IO.File.SetAttributes(ini, FileAttributes.Normal);
+        Check("and when they may be again, they're written", settings.Save() && settings.SaveProblem is null && !AppSettings.Load().HoverOver);
+
+        const string name = "Check of saving";
+        string profile = Path.Combine(own, "profiles", name + ".ini");
+        var profiles = Profiles.OfWindow;
+        profiles.Save(name, "Look.TextSize=80");
+        profiles.Save(name, "Look.TextSize=90");
+        Check("a profile: as it was saved, the one before beside it, and once in the list", profiles.Load(name) == "Look.TextSize=90" && System.IO.File.ReadAllText(profile + ".bak") == "Look.TextSize=80" && profiles.Names().Count(n => n.StartsWith(name)) == 1);
+        System.IO.File.SetAttributes(profile, FileAttributes.ReadOnly);
+        Check("a profile that mustn't be written to: saving says so, and it's as it was", Refuses(() => profiles.Save(name, "Look.TextSize=100")) && profiles.Load(name) == "Look.TextSize=90");
+        System.IO.File.SetAttributes(profile, FileAttributes.Normal);
+        profiles.Delete(name);
+        Check("a profile that's deleted: nothing of it is left", !profiles.Exists(name) && Directory.GetFiles(Path.GetDirectoryName(profile)!, name + "*").Length == 0);
     }
 }

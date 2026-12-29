@@ -1690,20 +1690,34 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         SwitchTo(name, profile);
     }
 
-    void IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile);
+    // Saved, the look is the user's own from then on. Kept as it was, after changes that are dropped, it's still the ready-made one it was.
+    string? IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile, inProfile ? null : _settings.ReadyProfile);
 
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
     /// <param name="ready">The ready-made profile it's just been given, if that's what it is.</param>
-    private void KeepAppearance(bool inProfile, string? ready = null)
+    /// <returns>What couldn't be written, in words for the user; null if all of it was.</returns>
+    private string? KeepAppearance(bool inProfile, string? ready = null)
     {
+        string? before = _settings.ReadyProfile;
         _settings.ReadyProfile = ready;
         _settings.Minimal = _minimal;
         RememberPlaces();
-        _settings.Save();
+        if (!_settings.Save())
+        {
+            _settings.ReadyProfile = before; // nothing was kept, so it's what it was
+            return $"MiniMon's settings couldn't be saved: {_settings.SaveProblem}";
+        }
         if (!inProfile || _settings.Profile is not string name)
-            return;
-        try { Profiles.OfWindow.Save(name, CaptureProfile()); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it's in the settings anyway */ }
+            return null;
+        try
+        {
+            Profiles.OfWindow.Save(name, CaptureProfile());
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"The profile \"{name}\" couldn't be saved: {e.Message}"; // it's in the settings, but the profile is as it was
+        }
     }
 
     /// <summary>How MiniMon looks now: the design, the transparency and the look.</summary>
@@ -1786,6 +1800,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>Makes MiniMon look like one of the profiles it comes with, or plain (null).</summary>
     private void UseReadyMade(string? name)
     {
+        if (_appearance is { } changing && !changing.MayLeave())
+            return; // what's being changed in Appearance isn't saved, and the user would rather stay with it
         KeepMyLook();
         if (_settings.ReadyProfile is null)
             _ownScale = _fitScale ?? _readoutScale;
@@ -1911,6 +1927,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 string saved;
                 try { saved = Profiles.OfWindow.Load(name); }
                 catch (IOException) { return; } // deleted meanwhile
+                if (_appearance is { } changing && !changing.MayLeave())
+                    return;
                 KeepMyLook();
                 SwitchTo(name, saved);
                 _appearance?.ProfileChanged();
@@ -2326,6 +2344,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             RaiseToTopmost();
         }
+        if (_settings.Unread is string why)
+            BeginInvoke(() => MessageBox.Show(this, $"MiniMon couldn't read its settings: {why}\n\nIt shows its standard look for now, and keeps nothing of what you change. Your settings are as they were: close MiniMon and start it again.", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         else
         {
             TopMost = true;
