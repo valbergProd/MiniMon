@@ -30,9 +30,18 @@ internal sealed class PictureStore(string folder)
     private const uint Mark = 0x31504D4D; // "MMP1"
     private const int MostText = 512 * 1024;
 
+    /// <summary>
+    /// The pictures this one has read of in the list, or written: only those are its to remove. A file it knows nothing of may be
+    /// a picture of the user's own, from a list that was lost.
+    /// </summary>
+    private readonly HashSet<string> _known = new();
+
     public string Folder => folder;
 
     private string Index => Path.Combine(folder, "found.json");
+
+    /// <summary>The list as it was last written, for when the list itself is damaged or can't be read.</summary>
+    private string LastIndex => Index + WholeFile.Before;
     private string StatusFile => Path.Combine(folder, "status.json");
     private string FileOf(string id) => Path.Combine(folder, id + ".pixels");
 
@@ -50,10 +59,22 @@ internal sealed class PictureStore(string folder)
 
     public Dictionary<string, FoundPart> Read()
     {
+        var all = Read(Index, out bool whole);
+        // Damaged, in use or gone: the one that was written with it. If that's no better, what could be read counts.
+        if (!whole && Read(LastIndex, out bool same) is var last && same)
+            all = last;
+        _known.UnionWith(all.Values.SelectMany(p => p.Pictures).Select(p => p.Id));
+        return all;
+    }
+
+    /// <param name="whole">The file is there, and all of it was read.</param>
+    private static Dictionary<string, FoundPart> Read(string path, out bool whole)
+    {
         var all = new Dictionary<string, FoundPart>();
+        whole = false;
         try
         {
-            if (Text(Index) is not byte[] text)
+            if (Text(path) is not byte[] text)
                 return all;
             using var json = JsonDocument.Parse(text);
             foreach (var part in json.RootElement.GetProperty("parts").EnumerateObject())
@@ -64,10 +85,11 @@ internal sealed class PictureStore(string folder)
                 string? model = part.Value.TryGetProperty("model", out var called) ? HardwareParts.Safe(Plain(called.GetString())) : null;
                 all[part.Name] = new FoundPart(Plain(part.Value.GetProperty("words").GetString()), part.Value.GetProperty("next").GetInt32(), Plain(part.Value.GetProperty("problem").GetString()), pictures, model);
             }
+            whole = true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
-            // Damaged: what could be read counts, and the next search writes it anew.
+            // Damaged, or in use: what could be read is all there is of this one.
         }
         return all;
     }
@@ -106,14 +128,19 @@ internal sealed class PictureStore(string folder)
             json.WriteEndObject();
             json.WriteEndObject();
         }
-        Replace(Index, text.ToArray());
+        var list = text.ToArray();
+        if (list.Length > MostText)
+            throw new IOException("The list of pictures is too long."); // Read takes no more: it would count as damaged from then on
+        Replace(Index, list, onDisk: true);
+        Replace(LastIndex, list, onDisk: true);
 
-        // Pictures nobody asks for any more.
+        // Pictures nobody asks for any more: of those this one knows, not whatever else is in the folder.
         var used = all.Values.SelectMany(p => p.Pictures).Select(p => p.Id).ToHashSet();
-        foreach (string file in Directory.EnumerateFiles(folder, "*.pixels"))
-            if (!used.Contains(Path.GetFileNameWithoutExtension(file)))
-                try { File.Delete(file); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (string id in _known.Except(used).ToList())
+            try { File.Delete(FileOf(id)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        _known.IntersectWith(used);
+        _known.UnionWith(used);
     }
 
     // ---- The pictures ------------------------------------------------------------------------
@@ -130,6 +157,7 @@ internal sealed class PictureStore(string folder)
         BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(8), picture.Height);
         MemoryMarshal.AsBytes(picture.Data.AsSpan()).CopyTo(file.AsSpan(12));
         Replace(FileOf(id), file);
+        _known.Add(id);
     }
 
     /// <summary>The picture, or null if its file is gone or isn't what it should be.</summary>
@@ -200,11 +228,16 @@ internal sealed class PictureStore(string folder)
     }
 
     /// <summary>All of the new file or all of the old one, never half of it.</summary>
-    private void Replace(string path, byte[] content)
+    /// <param name="onDisk">Not until it's on the disk: after a power cut, a file can have its length and nothing in it.</param>
+    private void Replace(string path, byte[] content, bool onDisk = false)
     {
         Directory.CreateDirectory(folder);
         string beside = path + ".new";
-        File.WriteAllBytes(beside, content);
+        using (var file = new FileStream(beside, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            file.Write(content);
+            file.Flush(onDisk);
+        }
         for (int attempt = 0; ; attempt++)
             try
             {

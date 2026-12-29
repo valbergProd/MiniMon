@@ -662,12 +662,17 @@ internal static partial class Checks
         string id = PictureStore.IdOf("https://a.com/1.jpg"), unused = PictureStore.IdOf("https://a.com/2.jpg");
         store.Save(id, picture);
         store.Save(unused, picture);
-        store.Write(new Dictionary<string, FoundPart> { ["10DE-1"] = new("some words", 5, "", [new FoundPicture(id, "A “card”\n\u202Eodd", "a.com", "", picture.Width, picture.Height, true)], "MSI GeForce RTX 4070 Gaming X") });
+        var list = new Dictionary<string, FoundPart> { ["10DE-1"] = new("some words", 5, "", [new FoundPicture(id, "A “card”\n\u202Eodd", "a.com", "", picture.Width, picture.Height, true)], "MSI GeForce RTX 4070 Gaming X") };
+        store.Write(list);
         var read = store.Read()["10DE-1"];
         Check("it's read as it was written, without odd characters", read is { Words: "some words", Next: 5 } && read.Pictures.Single() is { Title: "A “card” odd", Sure: true } one && one.Id == id, read.Pictures[0]);
         Check("and what the card is called", read.Model == "MSI GeForce RTX 4070 Gaming X", read.Model);
         Check("the picture, too", store.Load(id) is { } same && same.Width == picture.Width && same.Data.SequenceEqual(picture.Data));
         Check("one that belongs to nothing is deleted", store.Load(unused) is null);
+        string foreign = PictureStore.IdOf("https://a.com/3.jpg");
+        new PictureStore(folder).Save(foreign, picture); // not by this one, and in no list it has read
+        store.Write(list);
+        Check("one it knows nothing of stays: it may be the user's own, from a list that was lost", store.Load(foreign) is not null && store.Load(id) is not null);
         store.Say("10DE-1", "Searching");
         Check("what it's doing", store.Status() == ("10DE-1", "Searching"), store.Status());
 
@@ -680,6 +685,12 @@ internal static partial class Checks
         }
         foreach (string name in new[] { "..\\..\\settings", "0123456789abcde", "0123456789ABCDEF", "" })
             Check($"'{name}' is no picture's name", !PictureStore.IsId(name) && store.Load(name) is null);
+        string found = Path.Combine(folder, "found.json");
+        System.IO.File.WriteAllText(found, "{");
+        Check("a damaged list: the one that was written with it counts", new PictureStore(folder).Read() is { Count: 1 } kept && kept["10DE-1"].Pictures.Single().Id == id);
+        System.IO.File.Delete(found);
+        Check("a list that's gone: the same", new PictureStore(folder).Read().ContainsKey("10DE-1"));
+        System.IO.File.Delete(found + ".bak"); // from here on, there's only the damaged one
         foreach (string damaged in new[] { "", "{", "[]", """{"parts": 1}""", """{"parts": {"a": {"words": 5}}}""", """{"parts": {"a": {"words": "", "next": 0, "problem": "", "pictures": [{"id": "../x", "title": "", "from": "", "credit": "", "width": 1, "height": 1, "sure": true}]}}}""" })
         {
             System.IO.File.WriteAllText(Path.Combine(folder, "found.json"), damaged);
@@ -766,6 +777,41 @@ internal static partial class Checks
         PictureFinder.Run([store.Folder, "", "delete"]);
         var left = store.Read();
         Check("all are deleted but the user's own", left.Count == 1 && left["card"].Pictures is [{ From: PictureFinder.Own }] && Directory.GetFiles(store.Folder, "*.pixels").Length == 1, string.Join(", ", left.Keys));
+
+        // The list is damaged, too long, gone or in use: the user's own picture stays, in the list and in the folder. What was found can still be deleted.
+        string index = Path.Combine(store.Folder, "found.json"), mine = left["card"].Pictures[0].Id;
+        int Files() => Directory.GetFiles(store.Folder, "*.pixels").Length;
+        bool Mine() => store.Load(mine) is not null && new PictureStore(store.Folder).Read().GetValueOrDefault("card") is { } card && card.Pictures.Any(p => p.Id == mine && p.From == PictureFinder.Own);
+        void Lose(string how)
+        {
+            var whole = System.IO.File.ReadAllBytes(index);
+            if (how == "gone")
+                System.IO.File.Delete(index);
+            else
+                System.IO.File.WriteAllBytes(index, how switch { "cut off" => whole[..(whole.Length / 2)], "empty" => [], _ => [.. whole, .. Enumerable.Repeat((byte)' ', 600 * 1024)] });
+        }
+        foreach (string how in new[] { "cut off", "empty", "too long", "gone" })
+        {
+            Check($"a list that's {how}: found again first", Find("ASUS GeForce RTX 4090").Pictures.Count == 3 && Files() == 3, Files());
+            Lose(how);
+            Check($"a list that's {how}: the user's own is still shown", Mine());
+            Check($"a list that's {how}: a search keeps it", Find("ASUS GeForce RTX 4090").Pictures.Select(p => p.From).SequenceEqual(["newegg.com", "newegg.com", PictureFinder.Own]) && Mine() && Files() == 3, Files());
+            Lose(how);
+            PictureFinder.Run([store.Folder, "", "delete"]);
+            Check($"a list that's {how}: what was found is deleted, the user's own isn't", Mine() && Files() == 1 && store.Read().Count == 1, Files());
+        }
+        Find("ASUS GeForce RTX 4090");
+        using (new FileStream(index, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Check("a list that's in use: the user's own is still shown", Mine());
+            int code = PictureFinder.Run([store.Folder, "", "delete"]);
+            Check("a list that's in use: nothing is deleted, as nothing can be written", code == 2 && Files() == 3, $"{code}, {Files()}");
+        }
+        Check("a list that was in use: all is as it was", Mine() && store.Read()["card"].Pictures.Count == 3);
+        Lose("cut off");
+        System.IO.File.Delete(index + ".bak");
+        PictureFinder.Run([store.Folder, "", "delete"]);
+        Check("with no list at all to go by, nothing in the folder is deleted", store.Load(mine) is not null && Files() == 3, Files());
     }
 
     // ---- What MiniMon's window has of it -----------------------------------------------------
