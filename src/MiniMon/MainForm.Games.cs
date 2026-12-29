@@ -44,11 +44,9 @@ internal sealed partial class MainForm
             UpdateFps();
         if (session.Seconds < SessionRecorder.Shortest)
             return;
-        var all = GameSessions.Load();
-        all.Add(session);
-        GameSessions.Save(all);
+        bool kept = GameSessions.Add(session);
         _sessions?.Reload();
-        _tray?.Tell(session.Game, SessionsForm.Summary(session));
+        _tray?.Tell(session.Game, kept ? SessionsForm.Summary(session) : $"{SessionsForm.Summary(session)}\nThis session couldn't be saved: MiniMon can't write to its file of sessions just now.");
     }
 
     private void ShowSessions()

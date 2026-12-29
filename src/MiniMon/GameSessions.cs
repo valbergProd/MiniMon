@@ -39,24 +39,112 @@ internal sealed record GameSession
 }
 
 /// <summary>The recorded sessions, in %APPDATA%\MiniMon\sessions.json.</summary>
+/// <remarks>
+/// Whatever changes them reads the file first and changes what's in it then: the window that shows them may have read them
+/// long ago, and a game can end meanwhile.
+/// </remarks>
 internal static class GameSessions
 {
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon", "sessions.json");
 
-    public static List<GameSession> Load()
-    {
-        try { return JsonSerializer.Deserialize<List<GameSession>>(File.ReadAllText(FilePath)) ?? new(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
-    }
+    /// <summary>Where a file that couldn't be read goes before another takes its place.</summary>
+    private static string DamagedPath => Path.ChangeExtension(FilePath, ".damaged.json");
 
-    public static void Save(IEnumerable<GameSession> sessions)
+    public static List<GameSession> Load() => Read(out _, out _);
+
+    /// <summary>Keeps one that has just ended.</summary>
+    /// <returns>False if it couldn't be written.</returns>
+    public static bool Add(GameSession session) => Change(all => all.Add(session));
+
+    /// <summary>Keeps the user's words about one of them.</summary>
+    /// <returns>False if they couldn't be written.</returns>
+    public static bool Note(GameSession session, string note) => Change(all =>
     {
+        int at = all.FindIndex(s => Same(s, session));
+        if (at >= 0)
+            all[at] = all[at] with { Note = note };
+    });
+
+    /// <returns>False if the file is as it was.</returns>
+    public static bool Remove(IReadOnlyCollection<GameSession> sessions) => Change(all => all.RemoveAll(s => sessions.Any(gone => Same(s, gone))));
+
+    /// <summary>No two sessions of a game start in the same moment.</summary>
+    public static bool Same(GameSession a, GameSession b) => a.Started == b.Started && a.Game == b.Game;
+
+    private static bool Change(Action<List<GameSession>> change)
+    {
+        var all = Read(out bool known, out bool damaged);
+        if (!known)
+            return false; // what's there can't be read just now: writing would leave only what's known here
+        change(all);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(sessions, new JsonSerializerOptions { WriteIndented = true }));
+            if (damaged)
+            {
+                // Put aside: somebody may still get something out of it. And so that the good one from before it stays the one from before.
+                File.Copy(FilePath, DamagedPath, overwrite: true);
+                File.Delete(FilePath);
+            }
+            WholeFile.Write(FilePath, JsonSerializer.Serialize(all.OrderBy(s => s.Started), new JsonSerializerOptions { WriteIndented = true }));
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* not kept, then */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <param name="known">False if there's a file that can't be opened, in use or without the rights to it: then nobody knows what's been recorded.</param>
+    /// <param name="damaged">The file isn't what MiniMon wrote: what can be read of it counts, or else the one from before it.</param>
+    private static List<GameSession> Read(out bool known, out bool damaged)
+    {
+        (known, damaged) = (true, false);
+        string? text = null;
+        try
+        {
+            text = WholeFile.Read(FilePath);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Nothing has been recorded yet. Or it got lost on its way: then the one from before it is still there.
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            known = false;
+            return new();
+        }
+        bool whole = false;
+        var all = text is null ? null : Parse(text, out whole);
+        if (all is not null && whole)
+            return all;
+        damaged = text is not null;
+        try
+        {
+            return all ?? Parse(WholeFile.Read(FilePath + WholeFile.Before), out _) ?? new();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new(); // there's none from before
+        }
+    }
+
+    /// <summary>The sessions in a file's text, or null if it isn't a list of them.</summary>
+    /// <param name="whole">Every one of them could be read.</param>
+    private static List<GameSession>? Parse(string text, out bool whole)
+    {
+        whole = false;
+        try
+        {
+            if (JsonSerializer.Deserialize<List<GameSession?>>(text) is not { } read)
+                return null;
+            whole = read.All(s => s is not null);
+            // A text that the file says is nothing is "", as one that it doesn't mention.
+            return read.OfType<GameSession>().Select(s => s with { Game = s.Game ?? "", Driver = s.Driver ?? "", Note = s.Note ?? "" }).ToList();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The installed driver of a graphics card: NVIDIA's own number for theirs ("566.36"), else Windows'.</summary>

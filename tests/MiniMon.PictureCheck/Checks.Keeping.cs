@@ -15,6 +15,8 @@ internal static partial class Checks
         return true;
     }
 
+    private static object Private(object of, string name) => of.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(of)!;
+
     // ---- A reading that goes missing ---------------------------------------------------------
 
     /// <summary>With made-up temperatures, and sounds that are only counted: nothing is shown and nothing is heard.</summary>
@@ -70,6 +72,67 @@ internal static partial class Checks
         Check("two that are too hot, in the order they got so: one cools down, the other has no reading", plain.Update(new(96, 10, null, null, 93, 10, 8000, 32000, null)) is [{ Label: "cpu" }, { Label: "gpu" }]
             && plain.Update(new(null, 10, null, null, 80, 10, 8000, 32000, null)) is [{ Label: "gpu", Temp: 96, Lost: true }]);
         Check("it's not too hot any more when a reading says so", plain.Update(new(70, 10, null, null, 80, 10, 8000, 32000, null)).Count == 0);
+    }
+
+    // ---- The sessions of games ---------------------------------------------------------------
+
+    private static void Sessions()
+    {
+        if (WouldChangeSettings())
+            return;
+        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MiniMon", "sessions.json"), before = file + ".bak", damaged = Path.ChangeExtension(file, ".damaged.json");
+        void Forget() { foreach (string f in new[] { file, before, damaged }) System.IO.File.Delete(f); }
+        Forget();
+        var a = new GameSession { Started = new DateTime(2026, 12, 27, 20, 0, 0, DateTimeKind.Local), Game = "Game A", Seconds = 600, AverageFps = 120.5f, LowFps = 80, Driver = "566.36", CurveStep = 5, FpsCurve = "120,121,119" };
+        GameSession b = a with { Started = a.Started.AddDays(1), Game = "Game B", Note = "" }, c = a with { Started = a.Started.AddDays(2), Game = "Game C" };
+
+        Check("nothing is recorded yet", GameSessions.Load().Count == 0);
+        Check("one is kept as it is", GameSessions.Add(a) && GameSessions.Load() is [var one] && one == a, GameSessions.Load().FirstOrDefault());
+
+        // The window read them while there was only A. B ends while a note about A is in its box, not yet kept.
+        using (var window = new SessionsForm(new AppSettings(), 1f))
+        {
+            var (list, note) = ((ListView)Private(window, "_list"), (TextBox)Private(window, "_note"));
+            _ = (window.Handle, list.Handle, note.Handle); // as when it's open, but nobody sees it
+            list.Items[0].Selected = true;
+            Check("the window: a note can be written about the one that's selected", note.Enabled && list.Items.Count == 1);
+            note.Text = "DLSS Quality";
+            Check("a game ends meanwhile", GameSessions.Add(b));
+            window.Reload(); // as MiniMon does then
+            Check("the window: the game that ended is there, the other one too, and its note", GameSessions.Load() is [{ Note: "DLSS Quality" } first, var second] && GameSessions.Same(first, a) && second == b, string.Join(" | ", GameSessions.Load().Select(s => $"{s.Game}: {s.Note}")));
+            Check("the window: it shows both, with the same one selected and its note in the box", list.Items.Count == 2 && list.SelectedItems is [{ Tag: GameSession chosen }] && GameSessions.Same(chosen, a) && note.Text == "DLSS Quality" && note.Enabled, $"{list.Items.Count}, {list.SelectedItems.Count}, {note.Text}");
+            note.Text = "DLSS Balanced";
+            window.Close();
+        }
+        Check("the window: the note is kept when it closes", GameSessions.Load() is [{ Note: "DLSS Balanced" }, { Note: "" }]);
+        Check("one is removed: the others stay", GameSessions.Add(c) && GameSessions.Remove([b]) && GameSessions.Load().Select(s => s.Game).SequenceEqual(["Game A", "Game C"]));
+        Check("the one from before is beside it", System.IO.File.Exists(before) && !System.IO.File.Exists(damaged) && !System.IO.File.Exists(file + ".new"));
+
+        // In use: nothing is known, so nothing is written, and that's said.
+        string whole = System.IO.File.ReadAllText(file);
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            Check("a file that's in use: nothing is written over it, and that's told", !GameSessions.Add(b) && !GameSessions.Note(a, "x") && !GameSessions.Remove([a]) && GameSessions.Load().Count == 0);
+        Check("a file that was in use is as it was", System.IO.File.ReadAllText(file) == whole && GameSessions.Load().Count == 2);
+
+        // Damaged: the one from before counts, and the damaged one is put aside.
+        System.IO.File.WriteAllText(file, whole[..(whole.Length / 2)]);
+        Check("a file that's cut off: the one from before it", GameSessions.Load().Select(s => s.Game).SequenceEqual(["Game A", "Game B", "Game C"]), string.Join(", ", GameSessions.Load().Select(s => s.Game)));
+        Check("a file that's cut off: another session is added to those", GameSessions.Add(c with { Game = "Game D", Started = c.Started.AddDays(1) }) && GameSessions.Load().Count == 4 && System.IO.File.ReadAllText(damaged) == whole[..(whole.Length / 2)]);
+        System.IO.File.WriteAllText(file, "");
+        Check("an empty file: the same", GameSessions.Load().Count == 3 && GameSessions.Note(a, "after") && GameSessions.Load() is [{ Note: "after" }, _, _]);
+        System.IO.File.WriteAllText(file, "[null, " + System.Text.Json.JsonSerializer.Serialize(a with { Game = null!, Note = null! }) + "]");
+        Check("one that's nothing, and one without a name: what there is of them", GameSessions.Load() is [{ Game: "", Note: "", Seconds: 600 }]);
+        System.IO.File.WriteAllText(file, "null");
+        System.IO.File.Delete(before);
+        Check("nothing to go by at all: none, and the next one is kept", GameSessions.Load().Count == 0 && GameSessions.Add(a) && GameSessions.Load() is [var again] && again == a && System.IO.File.ReadAllText(damaged) == "null");
+
+        // Replacing it was interrupted: only the one from before is there, or half a new one beside it.
+        GameSessions.Add(b);
+        System.IO.File.Delete(file);
+        Check("only the one from before is left: it counts", GameSessions.Load() is [var only] && only == a && GameSessions.Add(c) && GameSessions.Load().Count == 2);
+        System.IO.File.WriteAllText(file + ".new", "[{");
+        Check("half a new one beside it changes nothing", GameSessions.Load().Count == 2 && GameSessions.Add(b) && GameSessions.Load().Count == 3 && !System.IO.File.Exists(file + ".new"));
+        Forget();
     }
 
     // ---- What's saved: any file, the settings, a profile --------------------------------------

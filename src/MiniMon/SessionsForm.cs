@@ -14,6 +14,7 @@ internal sealed class SessionsForm : DarkForm
     private readonly SessionChart _chart;
     private readonly TextBox _note;
     private List<GameSession> _sessions = new();
+    private bool _toldNotKept;
     private GameSession? _noted; // whose note is in the box
 
     /// <summary>The user chose other games.</summary>
@@ -148,14 +149,22 @@ internal sealed class SessionsForm : DarkForm
     public void Reload()
     {
         KeepNote();
+        // A game can end while a note is being written about another: what's selected stays, and what's been typed.
+        var selected = Selected;
+        var (writing, typed, caret) = (_note.Focused ? _noted : null, _note.Text, _note.SelectionStart);
         _sessions = GameSessions.Load().OrderByDescending(s => s.Started).ToList();
         _noted = null;
         _list.BeginUpdate();
         _list.Items.Clear();
         foreach (var s in _sessions)
-            _list.Items.Add(new ListViewItem(Columns(s)) { Tag = s });
+            _list.Items.Add(new ListViewItem(Columns(s)) { Tag = s, Selected = selected.Exists(was => GameSessions.Same(was, s)) });
         _list.EndUpdate();
         ShowSelected();
+        if (writing is null || _noted is null || !GameSessions.Same(writing, _noted))
+            return;
+        _note.Text = typed;
+        _note.Focus();
+        _note.SelectionStart = Math.Min(caret, _note.TextLength);
     }
 
     private static string Degrees(float? celsius) => celsius is float c ? View.Degrees(c)[..^1] : View.Missing;
@@ -236,8 +245,10 @@ internal sealed class SessionsForm : DarkForm
         if (at < 0)
             return;
         var changed = _noted with { Note = _note.Text.Trim() };
+        // In the file as it is now, not in what was read when this window opened: a game may have ended since.
+        if (!Kept(GameSessions.Note(_noted, changed.Note), "The note"))
+            return;
         _sessions[at] = changed;
-        GameSessions.Save(_sessions.OrderBy(s => s.Started));
         if (_list.Items.Cast<ListViewItem>().FirstOrDefault(i => ReferenceEquals(i.Tag, _noted)) is { } item)
         {
             item.Tag = changed;
@@ -255,8 +266,20 @@ internal sealed class SessionsForm : DarkForm
         if (MessageBox.Show(this, $"Delete {what}? It can't be undone.", "MiniMon", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         _noted = null;
-        GameSessions.Save(_sessions.Except(selected).OrderBy(s => s.Started));
+        Kept(GameSessions.Remove(selected), "That");
         Reload();
+    }
+
+    /// <summary>Says so, once, when something couldn't be written. The note stays in its box, and is tried again when the box is left.</summary>
+    private bool Kept(bool written, string what)
+    {
+        if (!written && !_toldNotKept)
+        {
+            _toldNotKept = true; // before the message: more of these can come while it's open
+            MessageBox.Show(this, $"{what} couldn't be saved: MiniMon can't write to its file of sessions just now. Try again in a moment.", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        _toldNotKept &= !written;
+        return written;
     }
 
     private void Export()
