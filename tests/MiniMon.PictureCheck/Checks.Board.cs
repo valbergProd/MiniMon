@@ -416,6 +416,13 @@ internal static partial class Checks
             foreach (var (spot, place) in plan.Places)
                 Check($"{family}: the mouse finds {spot}", map.SpotAt(At(place.Middle)) == spot, map.SpotAt(At(place.Middle)));
             Check($"{family}: and nothing beside it", map.SpotAt(new(-5, 10)) is null && map.SpotAt(new(100_000, 10)) is null);
+            // On GitHub's machine, on .NET 8, a few pixels on the edges of the letters aren't the same the first time a board is drawn
+            // as when it's drawn again later: 8 of 336,000 (seen 2026-12-29; not on .NET 10 or 11 there, and not on a PC). So "as it was"
+            // is but for a few pixels. What these checks are for, a look or a shake that's left behind, changes hundreds of them.
+            const int few = 40;
+            int Apart(int[] other, Rectangle? within = null) => other.Length != drawn.Length ? int.MaxValue
+                : Enumerable.Range(0, drawn.Length).Count(i => other[i] != drawn[i] && (within is not { } only || only.Contains(i % 700, i / 700)));
+            bool AsItWas(int[] other, Rectangle? within = null) => Apart(other, within) <= few;
             Check($"{family}: drawn again it's the same", Draw(now, 700) is var twice && twice.SequenceEqual(drawn), Off(twice));
             Check($"{family}: another temperature is seen", !Draw(now with { Spots = now.Spots.Select(s => s.Spot == BoardSpot.Cpu ? s with { Color = Color.Red } : s).ToArray() }, 700).SequenceEqual(drawn));
             Check($"{family}: a darker board is", Draw(now with { Look = look with { Light = 20 } }, 700) is var dark && dark.Sum(p => (long)(p >> 8 & 255)) < drawn.Sum(p => (long)(p >> 8 & 255)));
@@ -432,14 +439,13 @@ internal static partial class Checks
             // A part's text is right above it, or below it.
             Rectangle Around(BoardSpot spot) => Rectangle.FromLTRB(At(plan.Places[spot].Area.Location).X - 40, At(new(0, plan.Places[spot].Area.Y - 60)).Y, At(new(plan.Places[spot].Area.Right, 0)).X + 40, At(new(0, plan.Places[spot].Area.Bottom + 60)).Y);
             var (byCpu, byGpu) = (Around(BoardSpot.Cpu), Around(BoardSpot.Gpu));
-            bool Same(int[] other, Rectangle area) => Enumerable.Range(area.Y, area.Height).All(y => Enumerable.Range(area.X, area.Width).All(x => x < 0 || y < 0 || x >= 700 || (y * 700 + x) is var i && (i >= other.Length || other[i] == drawn[i])));
-            Check($"{family}: one text looks its own way, and the others as they did", one.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 40 && Same(one, byGpu) && !Same(one, byCpu), $"{one.Count(p => (p & 0xFFFFFF) == 0xFF00FF)} {byCpu} {byGpu}; by the GPU {Off(one, byGpu)}; in all {Off(one)}");
+            Check($"{family}: one text looks its own way, and the others as they did", one.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 40 && AsItWas(one, byGpu) && !AsItWas(one, byCpu), $"{one.Count(p => (p & 0xFFFFFF) == 0xFF00FF)} {byCpu} {byGpu}; by the GPU {Off(one, byGpu)}; in all {Off(one)}");
             var bare = Shown(BoardTexts.None.With(null, BoardText.Default with { Back = 0 }));
             var solid = Shown(BoardTexts.None.With(null, BoardText.Default with { Back = 100, BackColor = Color.Magenta }));
             Check($"{family}: what a text is read on can be another color, or not there", solid.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 1500 && Differing(bare) > 300 && !bare.SequenceEqual(solid), $"{solid.Count(p => (p & 0xFFFFFF) == 0xFF00FF)} {Differing(bare)}");
             var gone = Shown(BoardTexts.None, look with { Photo = false });
             Check($"{family}: without the board's picture there are the parts and the lines", gone.Count(p => p >>> 24 > 128) is var left && left > 2000 && left < drawn.Count(p => p >>> 24 > 128) / 2, $"{gone.Count(p => p >>> 24 > 128)} of {drawn.Count(p => p >>> 24 > 128)}");
-            Check($"{family}: and with it again it's as it was", Shown(BoardTexts.None) is var back && back.SequenceEqual(drawn), Off(back));
+            Check($"{family}: and with it again it's as it was", Shown(BoardTexts.None) is var back && AsItWas(back), Off(back));
             if (PictureStore.IsId(picture.Id) || name is not null)
                 Check($"{family}: the board's own picture has an outline, if it's to", Shown(BoardTexts.None, board: PictureLook.Default with { Outline = 6, OutlineColor = Color.Magenta }).Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 100);
             _ = Shown(BoardTexts.None);
@@ -462,7 +468,7 @@ internal static partial class Checks
             }
             int Different(int[] a, int[] b, Rectangle area) => (from y in Enumerable.Range(area.Top, area.Height) from x in Enumerable.Range(area.Left, area.Width) where a[y * size.Width + x] != b[y * size.Width + x] select 1).Count();
             var shakes = look with { Shakes = true };
-            Check($"{family}: while nothing shakes it's as it was", Draw(now with { Look = shakes }, 700) is var calm && calm.SequenceEqual(drawn) && !map.Motion.IsMoving, $"{Off(calm)}; moving: {map.Motion.IsMoving}");
+            Check($"{family}: while nothing shakes it's as it was", Draw(now with { Look = shakes }, 700) is var calm && AsItWas(calm) && !map.Motion.IsMoving, $"{Off(calm)}; moving: {map.Motion.IsMoving}");
             var without = Draw(now with { Look = shakes, Shaking = [BoardSpot.Cpu, BoardSpot.Gpu] }, 700);
             var (cpu, gpu) = (Rectangle.Inflate(In(BoardSpot.Cpu), -8, -8), Rectangle.Inflate(In(BoardSpot.Gpu), -8, -8));
             Check($"{family}: a part that shakes isn't in the picture", Different(without, drawn, cpu) > cpu.Width * cpu.Height / 2 && Different(without, drawn, gpu) > gpu.Width * gpu.Height / 2 && map.Motion.IsShaking && map.Motion.IsMoving,
@@ -473,7 +479,7 @@ internal static partial class Checks
                 && Different(shaken, without, gpu) > gpu.Width * gpu.Height / 2, $"CPU {cpu}, GPU {gpu}, drawn in {string.Join(' ', put)}");
             var rest = (from y in Enumerable.Range(0, size.Height) from x in Enumerable.Range(0, size.Width) where shaken[y * size.Width + x] != without[y * size.Width + x] && !put.Any(w => w.Contains(x, y)) select 1).Count();
             Check($"{family}: and nothing else is", rest == 0, rest);
-            Check($"{family}: when it's over, all is as before", Draw(now with { Look = shakes }, 700) is var over && over.SequenceEqual(drawn) && !map.Motion.IsShaking, $"{Off(over)}; shaking: {map.Motion.IsShaking}");
+            Check($"{family}: when it's over, all is as before", Draw(now with { Look = shakes }, 700) is var over && AsItWas(over) && !map.Motion.IsShaking, $"{Off(over)}; shaking: {map.Motion.IsShaking}");
 
             // The fans in the card's picture turn, if it's told where they are.
             var card = parts.Find(p => p.Part == PicturePart.Gpu)!;
