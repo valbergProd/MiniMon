@@ -189,7 +189,7 @@ The motherboard's fans and its own temperatures need the same as [the processor'
 ## Get started
 
 1. [Download `MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) and run it. If Windows SmartScreen warns you (the file isn't code-signed), choose *More info* → *Run anyway*.
-2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need.
+2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need. The last one isn't checked from the start, because it's less safe: without it, right-click MiniMon → **Show the CPU temperature…** when you want them, and Windows asks.
 3. That's it. MiniMon runs on Microsoft's .NET Desktop Runtime. If your PC doesn't have version 10 or newer, the installer gets [version 10](https://dotnet.microsoft.com/download/dotnet/10.0/runtime) from Microsoft.
 
 Drag the window to move it, and drag its edges to resize it; the text follows. The settings are behind the ⚙, or right-click anywhere. They start with the basics: profiles, and what to show. Check **Advanced MiniMon** for everything else in this README.
@@ -200,7 +200,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. T
 - It installs MiniMon for you only, in *%LOCALAPPDATA%\Programs\MiniMon*, without administrator rights, so MiniMon can update itself there. It adds MiniMon to the Start menu, and if you like to the desktop and to what starts with Windows.
 - **.NET** is only downloaded if your PC doesn't have the .NET Desktop Runtime 10 or newer. It comes from Microsoft, and its own setup asks for administrator rights.
 - **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) when you install, and installed by its own setup, which asks for administrator rights.
-- **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
+- **Run as administrator without a UAC prompt** (not checked from the start) asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself. It's less safe than answering the prompt: MiniMon is in a folder that programs can change without administrator rights, so one that puts itself in `MiniMon.exe`'s place is started as administrator too, and Windows doesn't ask.
 - A MiniMon that runs is closed first, and started again when the installer is done.
 - **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts, its scheduled task and the pictures it has of your hardware, and leaves your settings in *%APPDATA%\MiniMon*.
 
@@ -508,6 +508,7 @@ MiniMon is meant to run while you play:
 - **Fixed:** with a damaged or missing list of pictures, a search or **Delete found pictures** could delete your own photos from MiniMon's folder. It now deletes only pictures it knows it has fetched.
 - **Fixed:** if another program had the settings open when MiniMon started, MiniMon started with the standard settings and later saved those over yours. Now it says so, and writes nothing until it's started again.
 - **Safer saving:** settings, profiles and game sessions are written to a new file that then takes the old one's place, and the one from before is kept beside it (*.bak*). If the PC loses power in the middle, there's the old file or the new one, never half of one. Sessions that can't be read are put aside as *sessions.damaged.json*.
+- **The installer asks first:** **Run MiniMon as administrator without a UAC prompt** is no longer checked from the start, and says what it costs: MiniMon is in a folder that programs can change without administrator rights, so one that puts itself in `MiniMon.exe`'s place would be started as administrator, and Windows wouldn't ask. Without it, right-click MiniMon → **Show the CPU temperature…** when you want the CPU and RAM temperatures, and Windows asks.
 
 </details>
 

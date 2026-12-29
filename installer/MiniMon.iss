@@ -49,7 +49,10 @@ CloseApplications=no
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "startup"; Description: "Start MiniMon when Windows starts"
 Name: "pawnio"; Description: "Install PawnIO, the driver for CPU and RAM temperatures (downloaded from its official release)"; Check: PawnIoMissing
-Name: "admin"; Description: "Run MiniMon as administrator without a UAC prompt (for CPU and RAM temperatures, and FPS)"
+; Not checked from the start: MiniMon is in a folder its user can write to, so whatever takes MiniMon.exe's place
+; there is started as administrator by that task, and nobody is asked. Who chose it before keeps it: Setup
+; remembers the choices of the last time.
+Name: "admin"; Description: "Run MiniMon as administrator without a UAC prompt, for CPU and RAM temperatures and FPS at every start. Less safe: any program you run could then get administrator rights through MiniMon, without Windows asking. Without this, choose ""Show the CPU temperature"" in MiniMon's menu, and Windows asks."; Flags: unchecked
 
 [Files]
 Source: "{#Source}\MiniMon.exe"; DestDir: "{app}"; Flags: ignoreversion
