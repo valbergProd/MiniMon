@@ -2344,13 +2344,13 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             RaiseToTopmost();
         }
-        if (_settings.Unread is string why)
-            BeginInvoke(() => MessageBox.Show(this, $"MiniMon couldn't read its settings: {why}\n\nIt shows its standard look for now, and keeps nothing of what you change. Your settings are as they were: close MiniMon and start it again.", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         else
         {
             TopMost = true;
             TopMost = false;
         }
+        if (_settings.Unread is string why)
+            BeginInvoke(() => MessageBox.Show(this, $"MiniMon couldn't read its settings: {why}\n\nIt shows its standard look for now, and keeps nothing of what you change. Your settings are as they were: close MiniMon and start it again.", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         UpdateTab();
         Start();
     }
