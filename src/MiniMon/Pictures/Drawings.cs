@@ -129,10 +129,11 @@ internal static partial class Drawings
             Outline(g, cover, Gray(0x86), 2.5f);
         }
 
-        float radius = fans == 1 ? 138 : 134, span = right - 34;
+        float span = right - 34;
+        var at = FansOf(size, fans);
         for (int i = 0; i < fans; i++)
         {
-            float x = 34 + span * (i + 0.5f) / fans, y = middle;
+            float x = at[i].X, y = at[i].Y, radius = at[i].Radius;
             // Between two fans, a wedge above and one below.
             if (i > 0)
             {
@@ -148,6 +149,14 @@ internal static partial class Drawings
         using var light = new Pen(Gray(0xE8, 130), 3);
         g.DrawLine(light, 40, top + 3, right - 50, top + 3);
     }
+
+    /// <summary>Where the fans of a drawn card are, and how large with their rings.</summary>
+    private static FanAt[] FansOf(Size size, int fans) =>
+        Enumerable.Range(0, fans).Select(i => new FanAt(34 + (size.Width - 14 - 34) * (i + 0.5f) / fans, (34 + 338) / 2f, fans == 1 ? 138 : 134)).ToArray();
+
+    /// <summary>What turns of them in the drawing of a card: the blades and the hub, inside the ring.</summary>
+    public static IReadOnlyList<FanAt> FansOf(HardwarePart card) => card.Kind != PictureKind.GraphicsCard ? []
+        : FansOf(SizeOf(card), card.Family switch { "1 fan" => 1, "2 fans" => 2, _ => 3 }).Select(f => f with { Radius = f.Radius - 3.5f }).ToArray();
 
     private static void Fan(Graphics g, float x, float y, float radius, float turned)
     {

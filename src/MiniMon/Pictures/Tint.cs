@@ -45,12 +45,30 @@ internal static class Tint
     }
 
     /// <summary>The color for what a part shows, if it gets one.</summary>
-    public static Color? ColorOf(Level now, PictureColor from, int warmFrom, int hotAbove, Palette palette)
+    public static Color? ColorOf(Level now, PictureColor from, int warmFrom, int hotAbove, Palette palette) =>
+        ByOf(now, from, warmFrom, hotAbove) is var (value, warm, hot) ? ColorOf(value, warm, hot, palette) : null;
+
+    /// <summary>What a part's color goes by, and from where that's medium and high.</summary>
+    private static (int Value, int WarmFrom, int HotAbove)? ByOf(Level now, PictureColor from, int warmFrom, int hotAbove)
     {
         int? by = from switch { PictureColor.None or PictureColor.Fixed => null, PictureColor.Load => now.Load ?? now.Temp, _ => now.Temp ?? now.Load };
         if (now.IsDrive && (from == PictureColor.Load ? now.Load is not null : now.Temp is null))
             (warmFrom, hotAbove) = (hotAbove, View.FullFrom(hotAbove)); // it's by how full it is
-        return by is int value ? ColorOf(value, warmFrom, hotAbove, palette) : null;
+        return by is int value ? (value, warmFrom, hotAbove) : null;
+    }
+
+    /// <summary>
+    /// Which level a part is at, by what its color goes by: 0 for low, 1 for medium, 2 for high. And the one it would be at with a little
+    /// more: it has left a level only when it's that far below it, or one that stays right at the edge would get to it again and again.
+    /// One that has a color of its own, or none, goes by its temperature.
+    /// </summary>
+    public static (int Now, int Nearly)? StepOf(Level now, PictureLook look, int warmFrom, int hotAbove)
+    {
+        var from = look.Color is PictureColor.None or PictureColor.Fixed ? PictureColor.Temperature : look.Color;
+        if (ByOf(now, from, warmFrom, hotAbove) is not var (value, warm, hot))
+            return null;
+        int Step(int v) => v >= hot && hot >= warm ? 2 : v >= warm ? 1 : 0;
+        return (Step(value), Step(value + 2));
     }
 
     /// <summary>The same for a look, which may have a color of its own.</summary>

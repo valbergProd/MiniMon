@@ -37,19 +37,28 @@ internal readonly record struct BoardPlace(int X, int Y, int Width, int Height)
 /// <param name="Moves">Dots run along the lines, and the fans turn.</param>
 /// <param name="Light">How light the board itself is, in percent: a darker one steps back behind what's on it.</param>
 /// <param name="Hidden">What isn't shown, a bit for each <see cref="BoardSpot"/>.</param>
-internal readonly record struct BoardLook(bool Live, bool Moves, int Light, int Hidden)
+/// <param name="Text">How large the readings and the other texts on it are, in percent of what they are by themselves.</param>
+/// <param name="Parts">How large the parts and the fans are, in percent of the places they have.</param>
+/// <param name="Shakes">A part shakes for a second when it gets to the next level: from low to medium, or from medium to high.</param>
+internal readonly record struct BoardLook(bool Live, bool Moves, int Light, int Hidden, int Text = 100, int Parts = 100, bool Shakes = false)
 {
     public static readonly BoardLook Default = new(false, true, 62, 0);
-    public const int MinLight = 20;
+    public const int MinLight = 20, MinSize = 50, MaxSize = 300;
 
     public bool Shows(BoardSpot spot) => (Hidden >> (int)spot & 1) == 0;
 
     public BoardLook With(BoardSpot spot, bool shown) => this with { Hidden = shown ? Hidden & ~(1 << (int)spot) : Hidden | 1 << (int)spot };
 
+    /// <summary>How many times larger the texts are than by themselves; and the parts.</summary>
+    public float TextScale => Math.Clamp(Text, MinSize, MaxSize) / 100f;
+    public float PartScale => Math.Clamp(Parts, MinSize, MaxSize) / 100f;
+
+    /// <summary>What's new since 2.0 is only written if it's set: a look that has none of it stays as it was.</summary>
     public string Save()
     {
         var look = this;
-        return FormattableString.Invariant($"{Live}|{Moves}|{Light}|{string.Join(',', Enum.GetValues<BoardSpot>().Where(s => !look.Shows(s)))}");
+        string more = (Text, Parts, Shakes) == (Default.Text, Default.Parts, Default.Shakes) ? "" : FormattableString.Invariant($"|{Text}|{Parts}|{Shakes}");
+        return FormattableString.Invariant($"{Live}|{Moves}|{Light}|{string.Join(',', Enum.GetValues<BoardSpot>().Where(s => !look.Shows(s)))}") + more;
     }
 
     public static BoardLook Parse(string value)
@@ -57,8 +66,9 @@ internal readonly record struct BoardLook(bool Live, bool Moves, int Light, int 
         var parts = value.Split('|');
         string Part(int i) => parts.Length > i ? parts[i] : "";
         int hidden = Part(3).Split(',').Aggregate(0, (all, name) => Enum.TryParse(name, out BoardSpot spot) && Enum.IsDefined(spot) && !int.TryParse(name, out _) ? all | 1 << (int)spot : all);
+        int Size(int i) => int.TryParse(Part(i), NumberStyles.Integer, CultureInfo.InvariantCulture, out int size) ? Math.Clamp(size, MinSize, MaxSize) : 100;
         return new BoardLook(Part(0) == "True", Part(1) != "False",
-            int.TryParse(Part(2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int light) ? Math.Clamp(light, MinLight, 100) : Default.Light, hidden);
+            int.TryParse(Part(2), NumberStyles.Integer, CultureInfo.InvariantCulture, out int light) ? Math.Clamp(light, MinLight, 100) : Default.Light, hidden, Size(4), Size(5), Part(6) == "True");
     }
 }
 

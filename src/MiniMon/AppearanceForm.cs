@@ -41,7 +41,7 @@ internal interface IAppearanceHost
     /// <summary>Settings → Hardware pictures: which ones they are.</summary>
     void ChoosePictures();
 
-    /// <summary>Settings → Live motherboard: what's where on it.</summary>
+    /// <summary>Motherboard settings: what's where on it.</summary>
     void ArrangeBoard();
 
     /// <summary>Draws a part as its picture looks now, in the middle of an area.</summary>

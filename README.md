@@ -179,9 +179,11 @@ Pick the **Circuit** design, and you see your whole PC on its own motherboard, a
 
 - **Every part in its place:** the processor, the memory, the graphics card and up to four drives, each in the color of its temperature and up to its load. The memory is in the slots that yours is in.
 - **See what's busy:** the more a part has to do, the faster the dots run to it. At the sockets on the left is what the network brings in and sends out.
-- **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need.
+- **Your fans:** up to eight, each turning at its real speed. Give them names, such as *Front* and *Rear*, and hide those you don't need. While the graphics card's fan is among them, the fans in the photo of your card turn too, if it shows them from the front.
 - **The board's own temperatures:** the chipset's and the power stage's (VRM), if yours has sensors for them.
-- **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Live motherboard…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
+- **Where yours has them:** MiniMon can't tell from a photo where the slots on your motherboard are, so it starts with where they usually are. Choose **Motherboard settings…** in the right-click menu, and drag each part to its place, or a corner to make it larger or smaller.
+- **As large as you like:** **Size of the parts** makes all of them larger or smaller at once, and **Size of the text** does that to the readings: from half to three times their size.
+- **Feel it get warmer:** check **A part shakes when it goes up a level**, and a part shakes for a second when it gets to medium or to high, just as its color gets there.
 - **In your own design, too:** check **Live motherboard** under **Hardware pictures** → **Which ones** in **Appearance…**.
 
 The motherboard's fans and its own temperatures need the same as [the processor's temperature](#cpu-and-ram-temperatures). Without that, there's just the graphics card's fan. The board is the photo of your motherboard if that was taken straight from above, or else a drawing of one its size. It only moves while it can be seen, which takes about 2% of one processor core.
@@ -336,7 +338,7 @@ A module is a part of MiniMon in a window of its own:
 - **Appearance…:** the design, and your own colors, font, outline and more.
 - **Profiles:** the twelve designs MiniMon comes with and **Plain**, the look without one, and below them the looks you've saved. A look of your own that you haven't saved is kept as **My look** when you pick another, and each of yours has the same window again when you come back to it.
 - **Hardware pictures…:** which photos of your hardware MiniMon shows, and whether it gets any from the internet. See [Hardware pictures](#hardware-pictures).
-- **Live motherboard…:** where each part is on your motherboard, what's shown on it, and what your fans are called. It's in the menu while MiniMon shows a live motherboard, as in [**Circuit**](#circuit).
+- **Motherboard settings…:** where each part is on your motherboard, what's shown on it and how large, whether a part shakes when it gets to the next level, and what your fans are called. It's in the menu while MiniMon shows a live motherboard, as in [**Circuit**](#circuit).
 - **Advanced MiniMon:** off, the menu has the profiles and the basics. On, it has everything. Turning it off changes nothing you've set up. If you had MiniMon before 1.8.1, it's on.
 - **Hover over:** keeps MiniMon above all other windows, including games running in borderless or windowed fullscreen. On by default.
 - **Lock (clicks go through):** MiniMon and its modules stay where they are, and clicks go to what's below them. To unlock, hold the mouse over MiniMon and click **Unlock**, press the hotkey, or right-click MiniMon's icon by the clock.

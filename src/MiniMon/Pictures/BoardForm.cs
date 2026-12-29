@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 namespace MiniMon;
 
 /// <summary>
-/// Settings → Live motherboard: where each part sits on the motherboard's picture, what's on it at all, and what the fans are called. MiniMon can't
+/// Motherboard settings: where each part sits on the motherboard's picture, what's on it at all, and what the fans are called. MiniMon can't
 /// see that in a photo, so it starts with where things usually are. What's changed here is seen in MiniMon at once.
 /// </summary>
 internal sealed class BoardForm : DarkForm
@@ -18,7 +18,7 @@ internal sealed class BoardForm : DarkForm
     private string _filledFor = "";
     private bool _filling;
 
-    public BoardForm(MainForm main, float scale) : base("MiniMon live motherboard", 100, 100, scale)
+    public BoardForm(MainForm main, float scale) : base("MiniMon motherboard settings", 100, 100, scale)
     {
         (_main, _dpi) = (main, scale);
         _bold = new Font(Font, FontStyle.Bold);
@@ -103,21 +103,45 @@ internal sealed class BoardForm : DarkForm
         y += 10;
         Heading("Look");
         y += 24;
-        var moves = Check("The dots and the fans move", 0, y, Side - 10);
-        moves.Checked = look.Moves;
-        moves.CheckedChanged += (_, _) => Change(l => l with { Moves = moves.Checked });
-        y += 28;
-        if (_main.BoardStands is string why)
+        // How large the parts are, and what's written on it: in percent of what they are by themselves.
+        void Size(string what, int now, Func<BoardLook, int, BoardLook> with)
         {
-            Say(why, 0, y, Side - 14, 34, dim: true);
-            y += 38;
+            Say(what, 0, y, 116, 24);
+            var size = Number(BoardLook.MinSize, BoardLook.MaxSize, 118, y);
+            (size.Increment, size.Value, size.AccessibleName) = (10, Math.Clamp(now, BoardLook.MinSize, BoardLook.MaxSize), what);
+            size.ValueChanged += (_, _) => Change(l => with(l, (int)size.Value));
+            Say("%", 174, y, 20, 24, dim: true);
+            y += 30;
         }
+        Size("Size of the parts", look.Parts, (l, percent) => l with { Parts = percent });
+        Size("Size of the text", look.Text, (l, percent) => l with { Text = percent });
         Say("Light on the board", 0, y, 116, 24);
         var light = Number(BoardLook.MinLight, 100, 118, y);
         (light.Increment, light.Value) = (5, look.Light);
         light.ValueChanged += (_, _) => Change(l => l with { Light = (int)light.Value });
         Say("%", 174, y, 20, 24, dim: true);
+        y += 34;
+        var moves = Check("The dots and the fans move", 0, y, Side - 10);
+        moves.Checked = look.Moves;
+        moves.CheckedChanged += (_, _) => Change(l => l with { Moves = moves.Checked });
+        y += 24;
+        var shakes = Check("A part shakes when it goes up a level", 0, y, Side - 10);
+        shakes.Checked = look.Shakes;
+        shakes.CheckedChanged += (_, _) => Change(l => l with { Shakes = shakes.Checked });
+        y += 24;
+        Say("For a second, as its color gets to medium or high.", 18, y, Side - 90, 34, dim: true);
+        Press("Try it", Side - 70, y + 4, 56, () =>
+        {
+            if (!shakes.Checked)
+                shakes.Checked = true;
+            _main.ShakeBoard();
+        });
         y += 40;
+        if (_main.BoardStands is string why)
+        {
+            Say(why, 0, y, Side - 14, 34, dim: true);
+            y += 38;
+        }
         Press("Put everything back", 0, y, 146, () =>
         {
             _main.PutBack();
@@ -197,7 +221,7 @@ internal sealed class BoardForm : DarkForm
         protected override void OnPaint(PaintEventArgs e)
         {
             var (g, plan) = (e.Graphics, Plan);
-            var now = _main.OnBoard(plan, _main.LiveBoard with { Moves = false });
+            var now = _main.OnBoard(plan, _main.LiveBoard with { Moves = false, Shakes = false });
             g.Clear(now.Palette.Background);
             _map.Paint(g, new Rectangle(Point.Empty, Size.Round((SizeF)plan.Canvas.Size * Zoom(plan))), now, _main.Pictures, _main.PictureSource, hurried: false);
             g.SmoothingMode = SmoothingMode.AntiAlias;

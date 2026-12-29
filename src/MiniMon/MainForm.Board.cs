@@ -15,6 +15,8 @@ internal sealed partial class MainForm
     private int _boardSteps, _withoutFan;
     private bool _boardCovered;
     private BoardForm? _boardForm;
+    private readonly Dictionary<BoardSpot, int> _boardLevels = new(); // the level each part is at: low, medium or high
+    private readonly Dictionary<BoardSpot, long> _shakes = new(); // the parts that shake, and until when
 
     /// <summary>Whether the motherboard's picture is a live one.</summary>
     internal bool IsLive => _settings.Look.Board.Live && HasBox(GridItem.BoardPicture);
@@ -60,7 +62,7 @@ internal sealed partial class MainForm
         foreach (var spot in plan.Places.Keys.Where(s => s is not (BoardSpot.Network or BoardSpot.Fans)).Order())
         {
             var part = BoardPlan.PartOf(spot);
-            var level = part is PicturePart its ? view.Levels[its] : new Level(Whole(spot == BoardSpot.Chipset ? _latest.Board?.Chipset : _latest.Board?.Power), null);
+            var level = LevelOf(spot);
             var picture = part is PicturePart shown and not PicturePart.Ram ? _pictures.ShownOf(shown) : default;
             string text;
             switch (spot)
@@ -95,7 +97,59 @@ internal sealed partial class MainForm
         string Speed(LookColor what, float? value) => Extras.Text(Extras.Of(what)!, value, 1);
         return new BoardNow(plan, board, look.Pictures, look.Text, Palette, look.WarmFrom, look.HotAbove, spots.ToArray(), slots,
             ShownFans.Select(f => new FanNow(f, FanName(f), SpeedOf(f))).ToArray(), Speed(LookColor.NetDown, _latest.Extra.NetDown), Speed(LookColor.NetUp, _latest.Extra.NetUp),
-            look[LookColor.NetDown] ?? (Look.IsLight(Palette.Background) ? Color.FromArgb(0x1F, 0x5F, 0xA8) : Color.FromArgb(0x8F, 0xC7, 0xFF)), S(11));
+            look[LookColor.NetDown] ?? (Look.IsLight(Palette.Background) ? Color.FromArgb(0x1F, 0x5F, 0xA8) : Color.FromArgb(0x8F, 0xC7, 0xFF)), S(11))
+        {
+            // The card's own fans turn in its picture, if its fan is among those that are shown.
+            CardFans = board.Moves && ShownFans.Contains(CardFan) && _pictures[PicturePart.Gpu] is { Kind: PictureKind.GraphicsCard } ? _pictures.CardFans : [],
+            Shaking = board.Shakes ? _shakes.Where(s => s.Value > Environment.TickCount64).Select(s => s.Key).Order().ToArray() : [],
+        };
+    }
+
+    /// <summary>What a part's color goes by: its temperature and its load. The chipset and the power stage only have a temperature.</summary>
+    private Level LevelOf(BoardSpot spot) => BoardPlan.PartOf(spot) is PicturePart its ? _view.Levels[its]
+        : new Level(Whole(spot == BoardSpot.Chipset ? _latest.Board?.Chipset : spot == BoardSpot.Power ? _latest.Board?.Power : null), null);
+
+    /// <summary>
+    /// There are new readings: a part that's got to the next level shakes for a second, if the look says so. That's when its color
+    /// has got to that of the level, too: from low to medium, or from medium to high.
+    /// </summary>
+    private void WatchLevels()
+    {
+        var look = _settings.Look;
+        foreach (var spot in Enum.GetValues<BoardSpot>())
+        {
+            if (Tint.StepOf(LevelOf(spot), look.Pictures, look.WarmFrom, look.HotAbove) is not var (now, nearly))
+                _boardLevels.Remove(spot);
+            else if (!_boardLevels.TryGetValue(spot, out int was))
+                _boardLevels[spot] = now; // it's where it was when MiniMon came to look
+            else if (now > was)
+            {
+                _boardLevels[spot] = now;
+                if (ShownBoard.Shakes)
+                    _shakes[spot] = Environment.TickCount64 + (long)(BoardMotion.ShakesFor * 1000);
+            }
+            else if (nearly < was)
+                _boardLevels[spot] = nearly;
+        }
+    }
+
+    /// <summary>All of them shake for a second: to see what that's like.</summary>
+    internal void ShakeBoard()
+    {
+        if (!ShownBoard.Shakes)
+            return;
+        foreach (var spot in Enum.GetValues<BoardSpot>())
+            _shakes[spot] = Environment.TickCount64 + (long)(BoardMotion.ShakesFor * 1000);
+        Invalidate();
+    }
+
+    /// <summary>Those that have shaken for long enough stand still again.</summary>
+    private bool EndShakes()
+    {
+        var over = _shakes.Where(s => s.Value <= Environment.TickCount64).Select(s => s.Key).ToList();
+        foreach (var spot in over)
+            _shakes.Remove(spot);
+        return over.Count > 0;
     }
 
     /// <summary>What something is called that isn't one of the parts with a picture.</summary>
@@ -136,7 +190,7 @@ internal sealed partial class MainForm
 
     // ---- the window for it -----------------------------------------------------------------
 
-    /// <summary>Settings → Live motherboard.</summary>
+    /// <summary>Motherboard settings, in the menu.</summary>
     internal void ShowBoard()
     {
         if (_boardForm is not null)
@@ -194,7 +248,8 @@ internal sealed partial class MainForm
         BoardEdited();
     }
 
-    internal void PutOnBoard(BoardPlan plan, BoardSpot spot, BoardPlace place) => _settings.BoardPlaces[PlaceKey(plan.Picture, plan.Family, spot)] = place;
+    /// <param name="place">As it's seen: what's kept is the place it has before the look makes it larger or smaller.</param>
+    internal void PutOnBoard(BoardPlan plan, BoardSpot spot, BoardPlace place) => _settings.BoardPlaces[PlaceKey(plan.Picture, plan.Family, spot)] = BoardPlan.Unsized(spot, place, _settings.Look.Board);
 
     /// <summary>Everything is where MiniMon thinks it is again, in this picture.</summary>
     internal void PutBack()
@@ -237,8 +292,11 @@ internal sealed partial class MainForm
 
     // ---- drawing it ------------------------------------------------------------------------
 
-    /// <summary>Whether anything on it is to move. The classic design is drawn by Windows' own means, which are too slow for that.</summary>
-    private bool BoardMoves => _minimal && IsLive && _settings.Look.Board.Moves;
+    /// <summary>Whether anything on it is to move, or to shake. The classic design is drawn by Windows' own means, which are too slow for that.</summary>
+    private bool BoardMoves => _minimal && IsLive && (_settings.Look.Board.Moves || _settings.Look.Board.Shakes);
+
+    /// <summary>The board's look as it's shown: nothing moves or shakes where that can't be drawn, or while Windows is told not to animate.</summary>
+    private BoardLook ShownBoard => _settings.Look.Board is var look && _minimal && IsLive && Animates ? look : look with { Moves = false, Shakes = false };
 
     /// <summary>Why nothing on it can move; null if it can.</summary>
     internal string? BoardStands => !_minimal ? "They stand still in the classic design." : !Animates ? "They stand still while animation effects are off in Windows." : null;
@@ -249,8 +307,8 @@ internal sealed partial class MainForm
             return;
         foreach (var (_, area) in _readout.PictureAreas.Where(p => p.Part == PicturePart.Board))
         {
-            var look = _settings.Look.Board;
-            var now = OnBoard(PlanOfBoard(look), look with { Moves = BoardMoves && Animates });
+            var look = ShownBoard;
+            var now = OnBoard(PlanOfBoard(look), look);
             _board.Paint(g, new Rectangle(area.Location + (Size)_readoutOrigin, area.Size), now, _pictures, _pictures.Source, _pictures.Hurried);
             _boardKey = now.Key;
             AimBoard();
@@ -263,8 +321,9 @@ internal sealed partial class MainForm
         if (!IsLive)
             return;
         AimBoard();
-        var look = _settings.Look.Board;
-        if (OnBoard(PlanOfBoard(look), look with { Moves = BoardMoves && Animates }).Key != _boardKey)
+        WatchLevels();
+        var look = ShownBoard;
+        if (OnBoard(PlanOfBoard(look), look).Key != _boardKey)
             Invalidate();
         UpdateBoardMotion();
         _boardForm?.Renew();
@@ -293,6 +352,7 @@ internal sealed partial class MainForm
         _board.Motion.Aim("net up", BoardMotion.SpeedOf(Share(_latest.Extra.NetUp)));
         foreach (string fan in ShownFans)
             _board.Motion.Aim($"fan {fan}", BoardMotion.TurnsOf(TurnsOf(fan) ?? 0));
+        _board.Motion.Aim(BoardMap.CardFans, ShownFans.Contains(CardFan) ? BoardMotion.CardTurnsOf(TurnsOf(CardFan) ?? 0) : 0);
     }
 
     // ---- moving it -------------------------------------------------------------------------
@@ -315,6 +375,8 @@ internal sealed partial class MainForm
         _boardMovedAt = Stopwatch.GetTimestamp();
         if (_boardSteps++ % 15 == 0)
             _boardCovered = IsCovered(this, _board.Area);
+        if (EndShakes())
+            Invalidate(); // they're pieces of the board's picture again
         if (_boardCovered || _pictures.Hurried || _drawingScheduled)
             return;
         _board.Motion.Step(seconds);
@@ -377,6 +439,8 @@ internal sealed partial class MainForm
             _boardForm?.Close();
             _board.Forget();
             _boardKey = "";
+            _boardLevels.Clear();
+            _shakes.Clear();
         }
     }
 

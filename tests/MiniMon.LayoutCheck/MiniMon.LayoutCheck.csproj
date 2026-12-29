@@ -29,6 +29,7 @@
     <Compile Include="..\..\src\MiniMon\Firmware.cs" Link="Firmware.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\HardwareParts.cs" Link="HardwareParts.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Drawings.cs" Link="Drawings.cs" />
+    <Compile Include="..\..\src\MiniMon\Pictures\FanFinder.cs" Link="FanFinder.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Tint.cs" Link="Tint.cs" />
     <Compile Include="..\..\src\MiniMon\Pictures\Pixels.cs" Link="Pixels.cs" />
     <Compile Include="..\..\src\MiniMon\ReadyMade.cs" Link="ReadyMade.cs" />

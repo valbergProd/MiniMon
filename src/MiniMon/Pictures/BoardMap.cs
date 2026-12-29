@@ -27,8 +27,14 @@ internal readonly record struct FanNow(string Id, string Name, string Speed);
 internal sealed record BoardNow(BoardPlan Plan, BoardLook Look, PictureLook Pictures, TextStyle Font, Palette Palette, int WarmFrom, int HotAbove,
     SpotNow[] Spots, string Slots, FanNow[] Fans, string Down, string Up, Color Accent, float LeastText)
 {
+    /// <summary>Where the fans are in the graphics card's picture, in its own pixels, if they're to turn there.</summary>
+    public IReadOnlyList<FanAt> CardFans { get; init; } = [];
+
+    /// <summary>The parts that shake right now.</summary>
+    public IReadOnlyList<BoardSpot> Shaking { get; init; } = [];
+
     /// <summary>Changes with everything that's seen.</summary>
-    public string Key => $"{Plan.Key} {Look} {Pictures} {Font} {Palette} {WarmFrom} {HotAbove} {string.Join(' ', Spots)} {Slots} {string.Join(' ', Fans)} {Down} {Up} {Accent} {LeastText}";
+    public string Key => $"{Plan.Key} {Look} {Pictures} {Font} {Palette} {WarmFrom} {HotAbove} {string.Join(' ', Spots)} {Slots} {string.Join(' ', Fans)} {Down} {Up} {Accent} {LeastText} {string.Join(' ', CardFans)} {string.Join(' ', Shaking)}";
 }
 
 /// <summary>
@@ -107,6 +113,9 @@ internal sealed class BoardMap : IDisposable
 
     private const int Large = 30, Small = 25; // how high the texts are, in the board's pixels
 
+    /// <summary>What the speed of the fans in the graphics card's picture is called in <see cref="Motion"/>.</summary>
+    public const string CardFans = "card fans";
+
     private void Render(Size size, BoardNow now, IPicturePainter painter, Func<string, Pixels?> source)
     {
         var (plan, canvas) = (now.Plan, now.Plan.Canvas);
@@ -143,7 +152,8 @@ internal sealed class BoardMap : IDisposable
 
         // Where the texts go, and the lines around them.
         using var format = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip | StringFormatFlags.MeasureTrailingSpaces };
-        Font FontOf(int height) => Exactly(Math.Max(height * zoom, now.LeastText));
+        float larger = now.Look.TextScale;
+        Font FontOf(int height) => Exactly(Math.Max(height * zoom * larger, now.LeastText));
         Font Exactly(float px) => _fonts.TryGetValue((now.Font.ToString(), px), out var font) ? font : _fonts[(now.Font.ToString(), px)] = Readout.MakeFont(now.Font, italic: false, px);
         SizeF Measure(string text, Font font) => g.MeasureString(text, font, PointF.Empty, format);
         Font FontFor(SpotNow s) => FontOf(s.Spot is BoardSpot.Cpu or BoardSpot.Gpu or BoardSpot.Ram ? Large : Small);
@@ -153,7 +163,7 @@ internal sealed class BoardMap : IDisposable
             return new Size((int)Math.Ceiling(its.Width / zoom) + 20, (int)Math.Ceiling(its.Height / zoom) + 8);
         }
         var said = now.Spots.Where(s => s.Text.Length > 0 && plan.Places.ContainsKey(s.Spot)).ToList();
-        string laidOut = $"{size} {plan.Key} {now.Font} {now.LeastText} {string.Join(' ', now.Spots.Select(s => $"{s.Spot} {s.Longest} {s.Picture}"))}";
+        string laidOut = $"{size} {plan.Key} {now.Font} {now.LeastText} {larger} {string.Join(' ', now.Spots.Select(s => $"{s.Spot} {s.Longest} {s.Picture}"))}";
         if (laidOut != _laidOut)
         {
             _parts = plan.Places.ToDictionary(p => p.Key, p => Fitted(p.Value.Area, p.Key, now.Spots.FirstOrDefault(s => s.Spot == p.Key).Picture).Area);
@@ -188,34 +198,55 @@ internal sealed class BoardMap : IDisposable
 
         // The parts.
         var covers = new List<RectangleF>(); // what the lines go behind
+        var (rotors, shakers, over) = (new List<BoardMotion.Rotor>(), new List<BoardMotion.Shaker>(), new List<Rectangle>());
         foreach (var spot in now.Spots)
         {
             if (!plan.Places.TryGetValue(spot.Spot, out var place))
                 continue;
-            if (spot.Spot == BoardSpot.Ram)
-            {
-                covers.Add(Of(place.Area));
-                Memory(g, Of(place.Area), now.Slots, spot, now.Pictures, zoom, whole);
+            bool isMemory = spot.Spot == BoardSpot.Ram;
+            if (!isMemory && spot.Picture.Width <= 0)
                 continue;
-            }
-            if (spot.Picture.Width <= 0)
-                continue;
-            var (its, turned) = Fitted(place.Area, spot.Spot, spot.Picture);
+            var (its, turned) = isMemory ? (place.Area, false) : Fitted(place.Area, spot.Spot, spot.Picture);
             var area = Rectangle.Round(Of(its));
             (area.Width, area.Height) = (Math.Max(1, area.Width), Math.Max(1, area.Height));
-            covers.Add(area);
-            int around = Math.Max(4, (int)(24 * zoom));
-            if (LightOf(spot.Spot, spot.Picture.Id, turned, area.Size, around, spot.Color, source) is { } light)
-                g.DrawImage(light, area.X - around, area.Y - around, light.Width, light.Height);
-            var before = g.Save();
-            if (turned)
+            covers.Add(isMemory ? Of(its) : area);
+            int around = isMemory ? (int)(9 * zoom) + 2 : Math.Max(4, (int)(24 * zoom)); // how far its light reaches
+            void Part(Graphics to)
             {
-                g.TranslateTransform(area.Right, area.Y);
-                g.RotateTransform(90);
-                area = new Rectangle(0, 0, area.Height, area.Width);
+                if (isMemory)
+                {
+                    Memory(to, Of(its), now.Slots, spot, now.Pictures, zoom, whole);
+                    return;
+                }
+                if (LightOf(spot.Spot, spot.Picture.Id, turned, area.Size, around, spot.Color, source) is { } light)
+                    to.DrawImage(light, area.X - around, area.Y - around, light.Width, light.Height);
+                var (before, upright) = (to.Save(), area);
+                if (turned)
+                {
+                    to.TranslateTransform(area.Right, area.Y);
+                    to.RotateTransform(90);
+                    upright = new Rectangle(0, 0, area.Height, area.Width);
+                }
+                painter.Paint(to, upright, spot.Picture, now.Pictures, spot.Level, now.WarmFrom, now.HotAbove, now.Palette);
+                to.Restore(before);
             }
-            painter.Paint(g, area, spot.Picture, now.Pictures, spot.Level, now.WarmFrom, now.HotAbove, now.Palette);
-            g.Restore(before);
+            if (now.Shaking.Contains(spot.Spot))
+                shakers.Add(new BoardMotion.Shaker(spot.Spot.ToString(), Rectangle.Inflate(area, around, around), Alone(Rectangle.Inflate(area, around, around), Part)));
+            else
+                Part(g);
+
+            // The card's own fans turn in its picture: each is a circle of it.
+            if (spot.Spot != BoardSpot.Gpu || turned || !now.Look.Moves)
+                continue;
+            for (int i = 0; i < now.CardFans.Count; i++)
+            {
+                var fan = now.CardFans[i];
+                float radius = fan.Radius * area.Width / spot.Picture.Width;
+                var middle = new PointF(area.X + fan.X * area.Width / spot.Picture.Width, area.Y + fan.Y * area.Height / spot.Picture.Height);
+                var square = Rectangle.Intersect(area, Rectangle.FromLTRB((int)MathF.Floor(middle.X - radius - 1), (int)MathF.Floor(middle.Y - radius - 1), (int)MathF.Ceiling(middle.X + radius + 1), (int)MathF.Ceiling(middle.Y + radius + 1)));
+                if (radius >= 3 && painter.Pieces(area.Size, spot.Picture, new Rectangle(square.X - area.X, square.Y - area.Y, square.Width, square.Height), now.Pictures, spot.Level, now.WarmFrom, now.HotAbove, now.Palette) is var (full, idle, edge))
+                    rotors.Add(new BoardMotion.Rotor($"card fan {i}", CardFans, spot.Spot.ToString(), middle, radius, square, full, idle, area.Y + edge));
+            }
         }
 
         // Their readings.
@@ -233,6 +264,9 @@ internal sealed class BoardMap : IDisposable
             using var back = new SolidBrush(Color.FromArgb(212, now.Palette.Background));
             g.FillPath(back, shape);
         }
+        // The network first: where the texts are large, one of them may reach its socket, and it's the text that's to be read.
+        if (plan.Places.TryGetValue(BoardSpot.Network, out var network))
+            Network(network);
         foreach (var spot in said)
         {
             var room = Of(_pills[spot.Spot]);
@@ -240,20 +274,42 @@ internal sealed class BoardMap : IDisposable
             // As wide as its text, but not another width with each reading.
             float width = Math.Min(room.Width, MathF.Ceiling((Measure(spot.Text, font).Width + 20 * zoom) / 8) * 8);
             covers.Add(new RectangleF(room.X + (room.Width - width) / 2, room.Y, width, room.Height));
+            over.Add(Rectangle.Round(RectangleF.Inflate(covers[^1], 1, 1)));
             Pill(covers[^1]);
             Text(spot.Text, font, new PointF(room.X + room.Width / 2, room.Y + room.Height / 2 + font.Size * 0.05f), spot.Color);
         }
 
-        if (plan.Places.TryGetValue(BoardSpot.Network, out var network))
-            Network(network);
         var wheels = new List<BoardMotion.Wheel>();
         if (plan.Places.TryGetValue(BoardSpot.Fans, out var fans) && now.Fans.Length > 0)
             Fans(Of(fans.Area));
 
-        Motion.Set(runs, wheels, zoom, covers);
-        if (!now.Look.Moves)
+        if (now.Look.Moves)
+            Motion.Set(runs, wheels, zoom, covers, rotors, shakers, over);
+        else
+        {
+            // Nothing is to move: then the dots and the blades are part of it, where they are. A part can shake all the same.
+            Motion.Set(runs, wheels, zoom, covers);
             Still();
+            Motion.Set([], [], zoom, covers, null, shakers, over);
+        }
         return;
+
+        // Something by itself, on nothing: a part that shakes is drawn over the rest, wherever it is just then.
+        int[] Alone(Rectangle bounds, Action<Graphics> draw)
+        {
+            using var alone = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppPArgb);
+            using (var to = Graphics.FromImage(alone))
+            {
+                (to.SmoothingMode, to.PixelOffsetMode) = (SmoothingMode.AntiAlias, PixelOffsetMode.Half);
+                to.TranslateTransform(-bounds.X, -bounds.Y);
+                draw(to);
+            }
+            var pixels = new int[bounds.Width * bounds.Height];
+            var bits = alone.LockBits(new Rectangle(Point.Empty, bounds.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length);
+            alone.UnlockBits(bits);
+            return pixels;
+        }
 
         // What comes in from the internet and what goes out: numbers beside the board, and a line each to a socket at its edge.
         void Network(BoardPlace place)
@@ -315,7 +371,7 @@ internal sealed class BoardMap : IDisposable
             float room = (upright ? area.Height : area.Width) / now.Fans.Length, texts = (small.Height + large.Height) * 0.96f;
             // With little room, the texts are beside the fan.
             bool beside = upright && room < texts + 60 * zoom;
-            float radius = beside ? Math.Min(room * 0.40f, area.Width * 0.2f) : Math.Min(58 * zoom, Math.Min((upright ? room : area.Height) - texts - 6 * zoom, upright ? area.Width : room - 8 * zoom) / 2);
+            float radius = beside ? Math.Min(room * 0.40f, area.Width * 0.2f) : Math.Min(58 * zoom * now.Look.PartScale, Math.Min((upright ? room : area.Height) - texts - 6 * zoom, upright ? area.Width : room - 8 * zoom) / 2);
             radius = Math.Max(5, radius);
             // However small the window is, the speeds are to be seen whole.
             float across = beside ? area.Width - radius * 2 - 12 * zoom : upright ? area.Width : room - 8 * zoom, widest = now.Fans.Append(new("", "", "0,000 rpm")).Max(f => Measure(f.Speed, large).Width);

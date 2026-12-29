@@ -80,6 +80,42 @@ internal static partial class Checks
         Check("its picture has all of that in it", own.Shown.Width == own.Canvas.Width && own.Shown.Height == own.Canvas.Height);
         Check("a look at it doesn't change with what's in it", (own with { View = new(-1, -2, 3, 4) }).Canvas == new Rectangle(-1, -2, 3, 4));
         Check("two parts on top of each other have no line", BoardPlan.Route(new(0, 0, 100, 100), new(50, 50, 100, 100), [], [], [], 1000) is null);
+
+        // Larger and smaller: the parts, and what's written.
+        var usual = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), BoardLook.Default);
+        foreach (var (larger, text) in new[] { (150, 100), (60, 100), (100, 200), (130, 170), (300, 100), (100, 300), (300, 300), (50, 50) })
+        {
+            var look = BoardLook.Default with { Parts = larger, Text = text };
+            var plan = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), look);
+            string what = $"parts at {larger}%, text at {text}%";
+            static bool About(double a, double b) => Math.Abs(a - b) <= 1;
+            Check($"{what}: all of it is there, and can be seen", plan.Places.Keys.Order().SequenceEqual(usual.Places.Keys.Order()) && plan.Places.Values.All(p => plan.Canvas.Contains(p.Area)), plan.Canvas);
+            foreach (var spot in new[] { BoardSpot.Cpu, BoardSpot.Ram, BoardSpot.Gpu })
+            {
+                var (was, now) = (usual.Places[spot], plan.Places[spot]);
+                Check($"{what}: {spot} is that much larger, where it was", About(now.Width, was.Width * larger / 100.0) && About(now.Height, was.Height * larger / 100.0)
+                    && About(now.X + now.Width / 2.0, was.X + was.Width / 2.0) && About(now.Y + now.Height / 2.0, was.Y + was.Height / 2.0), $"{was} -> {now}");
+            }
+            Check($"{what}: the texts of the board's own temperatures are where they were", plan.Places[BoardSpot.Chipset] == usual.Places[BoardSpot.Chipset] && plan.Places[BoardSpot.Power] == usual.Places[BoardSpot.Power]);
+            Check($"{what}: the network has room for its text", About(plan.Places[BoardSpot.Network].Width, usual.Places[BoardSpot.Network].Width * text / 100.0) && plan.Places[BoardSpot.Network].Area.Right == usual.Places[BoardSpot.Network].Area.Right,
+                plan.Places[BoardSpot.Network]);
+            Check($"{what}: it's drawn again for that", plan.TextScale == text / 100f && plan.Key != usual.Key);
+            // A place of the user's own is kept as it is by itself, and seen as large as all the others.
+            var seen = new BoardPlace(100, 120, 180, 150);
+            foreach (var spot in new[] { BoardSpot.Cpu, BoardSpot.Drive1, BoardSpot.Network, BoardSpot.Fans, BoardSpot.Chipset })
+            {
+                var kept = BoardPlan.Unsized(spot, seen, look);
+                var again = BoardPlan.Sized(spot, kept, look);
+                Check($"{what}: where {spot} is put is where it's seen", Math.Abs(again.X - seen.X) <= 2 && Math.Abs(again.Y - seen.Y) <= 2 && Math.Abs(again.Width - seen.Width) <= 2 && Math.Abs(again.Height - seen.Height) <= 2, $"{kept} -> {again}");
+            }
+            var moved = new BoardPlace(80, 710, 600, 280);
+            var its = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), look, s => s switch { BoardSpot.Cpu => seen, BoardSpot.Gpu => moved, _ => null });
+            var card = its.Places[BoardSpot.Gpu];
+            Check($"{what}: a moved card scales around its own center, even beyond the board", card.Middle == moved.Middle && About(card.Width, moved.Width * larger / 100.0)
+                && About(card.Height, moved.Height * larger / 100.0) && its.Canvas.Contains(card.Area), card);
+            Check($"{what}: the user's own place is that much larger, too", its.Places[BoardSpot.Cpu] == BoardPlan.Sized(BoardSpot.Cpu, seen, look) && About(its.Places[BoardSpot.Cpu].Width, seen.Width * larger / 100.0), its.Places[BoardSpot.Cpu]);
+        }
+        Check("as it comes, nothing is larger", BoardPlan.Sized(BoardSpot.Cpu, new(100, 120, 90, 80), BoardLook.Default) == new BoardPlace(100, 120, 90, 80) && usual.TextScale == 1);
         // As close as can be, and in every direction.
         foreach (var to in new Rectangle[] { new(100, 0, 100, 100), new(0, 100, 100, 100), new(-100, 0, 100, 100), new(0, -100, 100, 100), new(300, 40, 60, 60), new(-300, 40, 60, 60), new(300, 300, 60, 60), new(-300, -300, 60, 60), new(20, 500, 30, 30) })
             Check($"a line to {to}, if there's room for one", BoardPlan.Route(new(0, 0, 100, 100), to, [], [], [], 1000) is { Length: 2 or 3 } way ? way[0] != way[^1] : to.X is 100 or -100 || to.Y is 100 or -100, to);
@@ -93,6 +129,9 @@ internal static partial class Checks
         var look = new BoardLook(true, false, 80, 0).With(BoardSpot.Fans, false).With(BoardSpot.Drive2, false);
         Check("a look, too", BoardLook.Parse(look.Save()) == look && look.Save() == "True|False|80|Drive2,Fans" && BoardLook.Parse(BoardLook.Default.Save()) == BoardLook.Default, look.Save());
         Check("shown again, it's as before", look.With(BoardSpot.Fans, true).With(BoardSpot.Drive2, true) == look with { Hidden = 0 });
+        var sized = look with { Text = 150, Parts = 120, Shakes = true };
+        Check("how large it is and that it shakes, too", BoardLook.Parse(sized.Save()) == sized && sized.Save() == "True|False|80|Drive2,Fans|150|120|True", sized.Save());
+        Check("a size that can't be is the nearest that can", BoardLook.Parse("True|True|62||9|9999|x") == BoardLook.Default with { Live = true, Text = BoardLook.MinSize, Parts = BoardLook.MaxSize }, BoardLook.Parse("True|True|62||9|9999|x"));
         Check("odd ones are the default, as far as they are", BoardLook.Parse("") == BoardLook.Default && BoardLook.Parse("True|x|999|Nothing,3,Cpu") == new BoardLook(true, true, 100, 1), BoardLook.Parse("True|x|999|Nothing,3,Cpu"));
         var seen = new BoardSeen(true, false, ["CPU Fan", "System Fan #1"]);
         Check("what the sensors told, too", BoardSeen.Parse(seen.Save()) == seen && BoardSeen.Parse("") == BoardSeen.Nothing && BoardSeen.Parse(BoardSeen.Nothing.Save()) == BoardSeen.Nothing, seen.Save());
@@ -104,12 +143,12 @@ internal static partial class Checks
         else
         {
             var settings = new AppSettings { BoardSeen = seen };
-            settings.Look.Board = look;
+            settings.Look.Board = sized;
             (settings.FanNames["System Fan #1"], settings.FanNames["CPU Fan"]) = ("Front = \"left\" | #2 ø", "");
             (settings.BoardPlaces["0123456789abcdef.Cpu"], settings.BoardPlaces["Mini-ITX.Drive1"]) = (new(-20, 30, 240, 250), new(1010, 60, 150, 106));
             settings.Save();
             var read = AppSettings.Load();
-            Check("the settings are read as they were saved", read.BoardSeen == seen && read.Look.Board == look && read.FanNames.OrderBy(f => f.Key).SequenceEqual(settings.FanNames.OrderBy(f => f.Key))
+            Check("the settings are read as they were saved", read.BoardSeen == seen && read.Look.Board == sized && read.FanNames.OrderBy(f => f.Key).SequenceEqual(settings.FanNames.OrderBy(f => f.Key))
                 && read.BoardPlaces.OrderBy(p => p.Key).SequenceEqual(settings.BoardPlaces.OrderBy(p => p.Key)), string.Join(", ", read.FanNames.Select(f => $"{f}").Concat(read.BoardPlaces.Select(p => $"{p}"))));
             new AppSettings().Save();
             Check("without any of it, nothing is written", AppSettings.Load() is { BoardPlaces.Count: 0, FanNames.Count: 0 } none && none.BoardSeen == BoardSeen.Nothing);
@@ -183,6 +222,74 @@ internal static partial class Checks
         for (int i = 0; i < 200; i++)
             motion.Step(0.05);
         Check("they stop again", !motion.IsMoving && Drawn(motion).Touched.Count == 0);
+
+        // A part that shakes: its picture is drawn over the board, a little beside its place each time, but behind its text.
+        const int Red = unchecked((int)0xFFFF0000), Blue = unchecked((int)0xFF0000FF), Gray = unchecked((int)0xFF808080), Black = unchecked((int)0xFF000000);
+        int Pixel(int[] pixels, int x, int y) => pixels[y * size.Width + x];
+        var shaker = new BoardMotion.Shaker("Gpu", new Rectangle(60, 40, 40, 30), Enumerable.Repeat(Red, 40 * 30).ToArray());
+        motion.Set([], [], 1, null, null, [shaker], [new Rectangle(70, 50, 10, 10)]);
+        Check("a part that shakes moves by that alone", motion.IsMoving && motion.IsShaking);
+        var (places, whole, told, behindText) = (new HashSet<Point>(), true, true, true);
+        for (int i = 0; i < 40; i++)
+        {
+            motion.Step(0.03);
+            var (pixels, touched) = Drawn(motion);
+            var red = (from y in Enumerable.Range(0, size.Height) from x in Enumerable.Range(0, size.Width) where Pixel(pixels, x, y) == Red select new Point(x, y)).ToList();
+            var box = Rectangle.FromLTRB(red.Min(r => r.X), red.Min(r => r.Y), red.Max(r => r.X) + 1, red.Max(r => r.Y) + 1);
+            places.Add(box.Location);
+            whole &= box.Size == new Size(40, 30) && Math.Abs(box.X - 60) <= 7 && Math.Abs(box.Y - 40) <= 7;
+            told &= touched.Count == 1 && touched[0] == box;
+            behindText &= Pixel(pixels, 72, 52) == Under && Pixel(pixels, 79, 59) == Under && red.Count == 40 * 30 - 10 * 10;
+        }
+        Check("it's beside its place, here and there, but never far", places.Count > 8 && whole, places.Count);
+        Check("it says where it is each time", told);
+        Check("its text stays in front of it", behindText);
+
+        // A fan in a card's picture: what's inside its circle turns. Here the piece is blue on the left where the picture has its color,
+        // gray where it hasn't, and black on the right.
+        int[] Piece(int left) => Enumerable.Range(0, 40 * 40).Select(i => i % 40 < 20 ? left : Black).ToArray();
+        var rotor = new BoardMotion.Rotor("card fan 0", "card fans", "Gpu", new PointF(120, 80), 15, new Rectangle(100, 60, 40, 40), Piece(Blue), Piece(Gray), 80);
+        motion.Set([], [], 1, null, [rotor]);
+        Check("neither shakes any more, and a card's fans stand until they're told to turn", !motion.IsShaking && !motion.IsMoving);
+        var standing = Drawn(motion).Pixels;
+        Check("standing, it's the picture as it is: its color up to where that ends", Pixel(standing, 112, 86) == Blue && Pixel(standing, 112, 72) == Gray && Pixel(standing, 128, 80) == Black
+            && Pixel(standing, 101, 61) == Under && Pixel(standing, 139, 99) == Under, $"{Pixel(standing, 112, 86):X8} {Pixel(standing, 112, 72):X8} {Pixel(standing, 128, 80):X8}");
+        motion.Aim("card fans", 0.3f);
+        Check("then they turn", motion.IsMoving);
+        for (int i = 0; i < 7; i++)
+            motion.Step(0.05);
+        var turned = Drawn(motion);
+        bool IsNear(int x, int y) => (x + 0.5 - 120) * (x + 0.5 - 120) + (y + 0.5 - 80) * (y + 0.5 - 80) <= 16.5 * 16.5;
+        var beside = from y in Enumerable.Range(0, size.Height) from x in Enumerable.Range(0, size.Width) where !IsNear(x, y) && Pixel(turned.Pixels, x, y) != Under select new Point(x, y);
+        Check("turned, there's another picture in its circle, and nothing around it", !turned.Pixels.SequenceEqual(standing) && !beside.Any() && turned.Touched is [var circle] && circle.Contains(new Rectangle(105, 65, 30, 30)), string.Join(' ', beside.Take(3)));
+        // Above where the color ends there's none of it, whatever has turned to there, and below it there's no gray.
+        Check("its color still ends where it did", Enumerable.Range(114, 13).All(x => Pixel(turned.Pixels, x, 70) is var above && (above & 255) == (above >> 8 & 255) && Pixel(turned.Pixels, x, 90) is var below && (below >> 8 & 255) == 0)
+            && Enumerable.Range(114, 13).Any(x => Pixel(turned.Pixels, x, 90) == Blue), string.Join(' ', Enumerable.Range(114, 13).Select(x => $"{Pixel(turned.Pixels, x, 70):X6}/{Pixel(turned.Pixels, x, 90):X6}")));
+        motion.Step(0.1);
+        Check("and it goes on", !Drawn(motion).Pixels.SequenceEqual(turned.Pixels));
+        // On a part that shakes, it shakes along.
+        motion.Set([], [], 1, null, [rotor], [shaker]);
+        var apart = new HashSet<Point>();
+        places.Clear();
+        for (int i = 0; i < 30; i++)
+        {
+            motion.Step(0.03);
+            var touched = Drawn(motion).Touched;
+            places.Add(touched[^1].Location);
+            apart.Add(touched[^1].Location - (Size)touched[0].Location);
+        }
+        Check("a fan on a part that shakes goes with it", places.Count > 8 && apart.Count == 1, $"{places.Count}, {apart.Count}");
+        motion.Aim("card fans", 0);
+        motion.Set([], [], 1);
+        Check("gone, nothing of them is left", !motion.IsMoving && !motion.IsShaking && Drawn(motion).Touched.Count == 0);
+
+        // How far a part's color has got: low, medium or high. That's what it shakes by.
+        var byHeat = new PictureLook(100, PictureColor.Temperature, Fill: true, Strength: 75, Released: true);
+        (int Now, int Nearly)? Step(int? temp, int? load, PictureLook? look = null) => Tint.StepOf(new Level(temp, load), look ?? byHeat, 60, 80);
+        Check("low, medium and high are where the colors are", Step(59, 99) is (0, 1) && Step(60, 0) is (1, 1) && Step(79, 0) is (1, 2) && Step(80, 0) is (2, 2) && Step(20, 0) is (0, 0) && Step(57, 0) is (0, 0) && Step(58, 0) is (0, 1));
+        Check("by the load, if the color goes by that", Step(20, 85, byHeat with { Color = PictureColor.Load }) is (2, 2) && Step(90, 10, byHeat with { Color = PictureColor.Load }) is (0, 0));
+        Check("by the temperature where the color is its own, or there's none", Step(85, 0, byHeat with { Color = PictureColor.Fixed }) is (2, 2) && Step(65, 99, byHeat with { Color = PictureColor.None }) is (1, 1));
+        Check("and nothing where there's no reading", Step(null, null) is null && Step(null, 70) is (1, 1));
 
         // The window: what a step shows is what drawing all of it would.
         using var window = new Form { ClientSize = size };
@@ -258,6 +365,63 @@ internal static partial class Checks
             Check($"{family}: what's moving isn't drawn with it", !Draw(now with { Look = look with { Moves = true } }, 700).SequenceEqual(drawn));
             foreach (int width in new[] { 60, 200, 1600 })
                 Check($"{family}: also {width} wide", Draw(now, width).Any(p => p != 0));
+
+            // Larger parts and texts.
+            var large = look with { Parts = 130, Text = 170 };
+            Check($"{family}: larger, it's another picture", Draw(now with { Plan = BoardPlan.Of(picture, family, parts, new(true, true, 3), large), Look = large }, 700) is var larger && larger.Any(p => p != 0) && !larger.SequenceEqual(drawn));
+
+            // A part that shakes isn't a piece of the board's picture then: what moves draws it.
+            var size = new Size(700, 700 * canvas.Height / canvas.Width);
+            // The picture keeps its proportions. On Mini-ITX the card's place is considerably wider than the card.
+            Rectangle In(BoardSpot spot)
+            {
+                var place = plan.Places[spot];
+                var image = now.Spots.Single(s => s.Spot == spot).Picture;
+                float scale = zoom * Math.Min(place.Width / (float)image.Width, place.Height / (float)image.Height);
+                var center = At(place.Middle);
+                int w = (int)Math.Round(image.Width * scale), h = (int)Math.Round(image.Height * scale);
+                return new Rectangle(center.X - w / 2, center.Y - h / 2, w, h);
+            }
+            int Different(int[] a, int[] b, Rectangle area) => (from y in Enumerable.Range(area.Top, area.Height) from x in Enumerable.Range(area.Left, area.Width) where a[y * size.Width + x] != b[y * size.Width + x] select 1).Count();
+            var shakes = look with { Shakes = true };
+            Check($"{family}: while nothing shakes it's as it was", Draw(now with { Look = shakes }, 700).SequenceEqual(drawn) && !map.Motion.IsMoving);
+            var without = Draw(now with { Look = shakes, Shaking = [BoardSpot.Cpu, BoardSpot.Gpu] }, 700);
+            var (cpu, gpu) = (Rectangle.Inflate(In(BoardSpot.Cpu), -8, -8), Rectangle.Inflate(In(BoardSpot.Gpu), -8, -8));
+            Check($"{family}: a part that shakes isn't in the picture", Different(without, drawn, cpu) > cpu.Width * cpu.Height / 2 && Different(without, drawn, gpu) > gpu.Width * gpu.Height / 2 && map.Motion.IsShaking && map.Motion.IsMoving,
+                $"{Different(without, drawn, cpu)} of {cpu.Width * cpu.Height}, {Different(without, drawn, gpu)} of {gpu.Width * gpu.Height}");
+            var (shaken, put) = ((int[])without.Clone(), new List<Rectangle>());
+            map.Motion.Draw(shaken, size, Point.Empty, put);
+            Check($"{family}: but drawn over it", put.Count >= 2 && put.Any(w => w.Contains(cpu)) && put.Any(w => w.Contains(gpu)) && Different(shaken, without, cpu) > cpu.Width * cpu.Height / 2
+                && Different(shaken, without, gpu) > gpu.Width * gpu.Height / 2, $"CPU {cpu}, GPU {gpu}, drawn in {string.Join(' ', put)}");
+            var rest = (from y in Enumerable.Range(0, size.Height) from x in Enumerable.Range(0, size.Width) where shaken[y * size.Width + x] != without[y * size.Width + x] && !put.Any(w => w.Contains(x, y)) select 1).Count();
+            Check($"{family}: and nothing else is", rest == 0, rest);
+            Check($"{family}: when it's over, all is as before", Draw(now with { Look = shakes }, 700).SequenceEqual(drawn) && !map.Motion.IsShaking);
+
+            // The fans in the card's picture turn, if it's told where they are.
+            var card = parts.Find(p => p.Part == PicturePart.Gpu)!;
+            Check($"{family}: the card's fans are where MiniMon drew them", pictures.CardFans.Count is >= 1 and <= 3 && pictures.CardFans.SequenceEqual(Drawings.FansOf(card)), pictures.CardFans.Count);
+            var moves = now with { Look = look with { Moves = true }, CardFans = pictures.CardFans };
+            var still = Draw(moves, 700);
+            map.Motion.Aim(BoardMap.CardFans, BoardMotion.CardTurnsOf(1500));
+            bool turns = map.Motion.IsMoving; // not where the card stands on its edge: then its fans can't be seen
+            Check($"{family}: a card that lies flat has fans that turn", turns || plan.Places[BoardSpot.Gpu].Width < plan.Places[BoardSpot.Gpu].Height || family != HardwareParts.Atx);
+            if (turns)
+            {
+                int[] Moved()
+                {
+                    var (pixels, touched) = ((int[])still.Clone(), new List<Rectangle>());
+                    map.Motion.Draw(pixels, size, Point.Empty, touched);
+                    return pixels;
+                }
+                var first = Moved();
+                for (int i = 0; i < 8; i++)
+                    map.Motion.Step(0.05);
+                var second = Moved();
+                var all = new Rectangle(Point.Empty, size);
+                var onCard = Rectangle.Inflate(In(BoardSpot.Gpu), 2, 2);
+                Check($"{family}: they turn in the card's picture, and nowhere else", Different(first, second, onCard) > 50 && Different(first, second, all) == Different(first, second, onCard), $"{Different(first, second, onCard)} of {Different(first, second, all)}");
+            }
+            map.Motion.Aim(BoardMap.CardFans, 0);
             map.Forget();
             Check($"{family}: gone, there's nothing for the mouse", map.SpotAt(At(plan.Places[BoardSpot.Cpu].Middle)) is null && !map.Motion.IsMoving);
         }

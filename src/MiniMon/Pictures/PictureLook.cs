@@ -181,6 +181,12 @@ internal interface IPicturePainter
 
     /// <summary>Something in 3D, with what's around it.</summary>
     void PaintModel(Graphics g, PictureNow now);
+
+    /// <summary>
+    /// A piece of a picture at the size it's shown in, as <see cref="Paint"/> draws it where the picture has its color, and where it hasn't,
+    /// which is above <c>Edge</c> (in rows from the picture's upper edge). The colors are multiplied by alpha. Null if it can't be had.
+    /// </summary>
+    (int[] Full, int[] Idle, float Edge)? Pieces(Size size, ShownPicture shown, Rectangle piece, PictureLook look, Level level, int warmFrom, int hotAbove, Palette palette) => null;
 }
 
 /// <summary>The pictures a readout has room for, and how large they're to be.</summary>
