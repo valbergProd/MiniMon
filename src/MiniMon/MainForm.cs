@@ -58,6 +58,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         public required string Label;
         public int Temp;
+        public string Ago = ""; // no reading just now: it's the last there was, and this is how long ago (see HotSpot.Ago)
         public required int Width;
         public required bool OnLeft;
     }
@@ -1404,8 +1405,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             if (_heat.Find(p => p.Label == spot.Label) is HeatPanel shown)
             {
-                changed |= shown.Temp != spot.Temp;
-                shown.Temp = spot.Temp;
+                changed |= shown.Temp != spot.Temp || shown.Ago != spot.Ago;
+                (shown.Temp, shown.Ago) = (spot.Temp, spot.Ago);
                 continue;
             }
             int width = Math.Max(S(64), (int)Math.Round((ContentRight - ContentLeft) * HeatPanelShare));
@@ -1422,7 +1423,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 _heatRight += width;
             }
             b.Width += width;
-            _heat.Add(new HeatPanel { Label = spot.Label, Temp = spot.Temp, Width = width, OnLeft = onLeft });
+            _heat.Add(new HeatPanel { Label = spot.Label, Temp = spot.Temp, Ago = spot.Ago, Width = width, OnLeft = onLeft });
             Bounds = b;
             changed = true;
         }
@@ -1458,20 +1459,30 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             int divider = panel.OnLeft ? r.Right - 1 : r.Left;
             g.DrawLine(line, divider, r.Top + S(6), divider, r.Bottom - S(6));
             Rectangle number;
+            // Without a reading it's the last temperature there was, and the label says how long ago that was: as much of it as there's room for.
+            // It's easier to read then, and the number is paler: that one is no longer what the component is, only what it was.
+            string label = panel.Label;
+            var (labelColor, numberColor) = panel.Ago.Length > 0 ? (Palette.Normal, Look.Mix(Palette.Hot, Palette.Background, 0.45)) : (Palette.Peak, Palette.Hot);
+            if (panel.Ago.Length > 0)
+            {
+                int room = r.Height < S(40) ? r.Width * 2 / 5 : r.Width - S(12);
+                label = new[] { $"{panel.Label} {panel.Ago}", panel.Label + " last" }.FirstOrDefault(text => TextRenderer.MeasureText(text, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width <= room)
+                    ?? panel.Label + "?";
+            }
             if (r.Height < S(40))
             {
                 // A one-line window is too low for the label above the number: put them side by side.
-                int labelWidth = TextRenderer.MeasureText(panel.Label, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width;
-                TextRenderer.DrawText(g, panel.Label, _smallFont, new Rectangle(r.Left + S(8), r.Top, labelWidth, r.Height), Palette.Peak,
+                int labelWidth = TextRenderer.MeasureText(label, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, label, _smallFont, new Rectangle(r.Left + S(8), r.Top, labelWidth, r.Height), labelColor,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 number = Rectangle.FromLTRB(r.Left + S(14) + labelWidth, r.Top + S(2), r.Right - S(6), r.Bottom - S(2));
             }
             else
             {
-                TextRenderer.DrawText(g, panel.Label, _smallFont, new Point(r.Left + S(8), r.Top + S(6)), Palette.Peak, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, label, _smallFont, new Point(r.Left + S(8), r.Top + S(6)), labelColor, TextFormatFlags.NoPadding);
                 number = Rectangle.FromLTRB(r.Left + S(6), r.Top + S(18), r.Right - S(6), r.Bottom - S(4));
             }
-            TextRenderer.DrawText(g, View.Degrees(panel.Temp), HeatFont(number), number, Palette.Hot,
+            TextRenderer.DrawText(g, View.Degrees(panel.Temp), HeatFont(number), number, numberColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
     }
@@ -1679,20 +1690,34 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         SwitchTo(name, profile);
     }
 
-    void IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile);
+    // Saved, the look is the user's own from then on. Kept as it was, after changes that are dropped, it's still the ready-made one it was.
+    string? IAppearanceHost.Keep(bool inProfile) => KeepAppearance(inProfile, inProfile ? null : _settings.ReadyProfile);
 
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
     /// <param name="ready">The ready-made profile it's just been given, if that's what it is.</param>
-    private void KeepAppearance(bool inProfile, string? ready = null)
+    /// <returns>What couldn't be written, in words for the user; null if all of it was.</returns>
+    private string? KeepAppearance(bool inProfile, string? ready = null)
     {
+        string? before = _settings.ReadyProfile;
         _settings.ReadyProfile = ready;
         _settings.Minimal = _minimal;
         RememberPlaces();
-        _settings.Save();
+        if (!_settings.Save())
+        {
+            _settings.ReadyProfile = before; // nothing was kept, so it's what it was
+            return $"MiniMon's settings couldn't be saved: {_settings.SaveProblem}";
+        }
         if (!inProfile || _settings.Profile is not string name)
-            return;
-        try { Profiles.OfWindow.Save(name, CaptureProfile()); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* it's in the settings anyway */ }
+            return null;
+        try
+        {
+            Profiles.OfWindow.Save(name, CaptureProfile());
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return $"The profile \"{name}\" couldn't be saved: {e.Message}"; // it's in the settings, but the profile is as it was
+        }
     }
 
     /// <summary>How MiniMon looks now: the design, the transparency and the look.</summary>
@@ -1775,6 +1800,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>Makes MiniMon look like one of the profiles it comes with, or plain (null).</summary>
     private void UseReadyMade(string? name)
     {
+        if (_appearance is { } changing && !changing.MayLeave())
+            return; // what's being changed in Appearance isn't saved, and the user would rather stay with it
         KeepMyLook();
         if (_settings.ReadyProfile is null)
             _ownScale = _fitScale ?? _readoutScale;
@@ -1900,6 +1927,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 string saved;
                 try { saved = Profiles.OfWindow.Load(name); }
                 catch (IOException) { return; } // deleted meanwhile
+                if (_appearance is { } changing && !changing.MayLeave())
+                    return;
                 KeepMyLook();
                 SwitchTo(name, saved);
                 _appearance?.ProfileChanged();
@@ -2315,6 +2344,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             RaiseToTopmost();
         }
+        if (_settings.Unread is string why)
+            BeginInvoke(() => MessageBox.Show(this, $"MiniMon couldn't read its settings: {why}\n\nIt shows its standard look for now, and keeps nothing of what you change. Your settings are as they were: close MiniMon and start it again.", "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning));
         else
         {
             TopMost = true;

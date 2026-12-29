@@ -191,7 +191,7 @@ The motherboard's fans and its own temperatures need the same as [the processor'
 ## Get started
 
 1. [Download `MiniMonSetup.exe`](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe) and run it. If Windows SmartScreen warns you (the file isn't code-signed), choose *More info* → *Run anyway*.
-2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need.
+2. Choose what it should do: start MiniMon with Windows, install PawnIO, and let MiniMon run as administrator without a UAC prompt. The last two are what [CPU and RAM temperatures](#cpu-and-ram-temperatures) need. The last one isn't checked from the start, because it's less safe: without it, right-click MiniMon → **Show the CPU temperature…** when you want them, and Windows asks.
 3. That's it. MiniMon runs on Microsoft's .NET Desktop Runtime. If your PC doesn't have version 10 or newer, the installer gets [version 10](https://dotnet.microsoft.com/download/dotnet/10.0/runtime) from Microsoft.
 
 Drag the window to move it, and drag its edges to resize it; the text follows. The settings are behind the ⚙, or right-click anywhere. They start with the basics: profiles, and what to show. Check **Advanced MiniMon** for everything else in this README.
@@ -202,7 +202,7 @@ Drag the window to move it, and drag its edges to resize it; the text follows. T
 - It installs MiniMon for you only, in *%LOCALAPPDATA%\Programs\MiniMon*, without administrator rights, so MiniMon can update itself there. It adds MiniMon to the Start menu, and if you like to the desktop and to what starts with Windows.
 - **.NET** is only downloaded if your PC doesn't have the .NET Desktop Runtime 10 or newer. It comes from Microsoft, and its own setup asks for administrator rights.
 - **PawnIO** (only offered if it isn't installed) is downloaded from [its official release](https://pawnio.eu/) when you install, and installed by its own setup, which asks for administrator rights.
-- **Run as administrator without a UAC prompt** asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself.
+- **Run as administrator without a UAC prompt** (not checked from the start) asks for administrator rights once, and sets up a scheduled task that starts MiniMon as administrator (see below). MiniMon started as usual then hands over to it by itself. It's less safe than answering the prompt: MiniMon is in a folder that programs can change without administrator rights, so one that puts itself in `MiniMon.exe`'s place is started as administrator too, and Windows doesn't ask.
 - A MiniMon that runs is closed first, and started again when the installer is done.
 - **Uninstall** it under *Settings → Apps*. That removes MiniMon, its shortcuts, its scheduled task and the pictures it has of your hardware, and leaves your settings in *%APPDATA%\MiniMon*.
 
@@ -470,7 +470,7 @@ Turn on **Show FPS** in Settings to see the frame rate of the app in front (your
 <details>
 <summary><b>The overheat warning</b></summary>
 
-When a component goes above 90 °C, MiniMon grows to the side with a panel showing that component's temperature in large red numbers, labeled in a corner ("gpu", "cpu" or "ram"). Each overheating component gets its own panel, added further out in a row. Panels go to the left; when there's no room left on the screen, the next one goes on the right. A panel stays until its component is back under 88 °C, so a temperature hovering around 90 doesn't make it flicker.
+When a component goes above 90 °C, MiniMon grows to the side with a panel showing that component's temperature in large red numbers, labeled in a corner ("gpu", "cpu" or "ram"). Each overheating component gets its own panel, added further out in a row. Panels go to the left; when there's no room left on the screen, the next one goes on the right. A panel stays until its component is back under 88 °C, so a temperature hovering around 90 doesn't make it flicker. If the temperature can't be read while a panel is shown, the panel stays too, with the last temperature that was read. Its label says how long ago that was ("gpu last", then "gpu 20 s ago", "gpu 3 min ago"; "gpu?" where there's little room). It goes away when a new reading is under 88 °C.
 
 </details>
 
@@ -498,6 +498,21 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>2.0.1</b></summary>
+
+- **Fixed:** a component that was too hot, and whose temperature then couldn't be read, looked as if it had cooled down: the warning disappeared at once, and the status message went back to the one for low load. Now the warning stays with the last temperature that was read, and says how long ago that was ("gpu 2 min ago"), until a new reading is under 88 °C. An alert's sound isn't repeated for a temperature that nobody has read.
+- **Fixed:** changes in **Appearance…** that weren't saved were gone without a question when you chose another profile or design in the right-click menu, chose the same profile again, or imported one. MiniMon now asks whether to save them first, as it does when you close the window. The game overlay's Appearance asks too.
+- **Fixed:** **Save** said **Saved** when the profile couldn't be written. MiniMon now says why, and what you changed stays in the window, to try again or to save as another profile.
+- **Fixed:** dropping your changes to a finished design such as **Hardware** took away its check mark in **Profiles**, and it no longer arranged itself.
+- **Fixed:** a game that ended while you were writing a note on another session wasn't kept.
+- **Fixed:** with a damaged or missing list of pictures, a search or **Delete found pictures** could delete your own photos from MiniMon's folder. It now deletes only pictures it knows it has fetched.
+- **Fixed:** if another program had the settings open when MiniMon started, MiniMon started with the standard settings and later saved those over yours. Now it says so, and writes nothing until it's started again.
+- **Safer saving:** settings, profiles and game sessions are written to a new file that then takes the old one's place, and the one from before is kept beside it (*.bak*). If the PC loses power in the middle, there's the old file or the new one, never half of one. Sessions that can't be read are put aside as *sessions.damaged.json*.
+- **The installer asks first:** **Run MiniMon as administrator without a UAC prompt** is no longer checked from the start, and says what it costs: MiniMon is in a folder that programs can change without administrator rights, so one that puts itself in `MiniMon.exe`'s place would be started as administrator, and Windows wouldn't ask. Without it, right-click MiniMon → **Show the CPU temperature…** when you want the CPU and RAM temperatures, and Windows asks.
+
+</details>
 
 <details>
 <summary><b>2.0.0</b></summary>

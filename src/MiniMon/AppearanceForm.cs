@@ -78,7 +78,8 @@ internal interface IAppearanceHost
     }
 
     /// <summary>Keeps how MiniMon looks now, also in the profile in use if asked.</summary>
-    void Keep(bool inProfile);
+    /// <returns>What couldn't be written, in words for the user; null if all of it was.</returns>
+    string? Keep(bool inProfile);
 }
 
 /// <summary>
@@ -1333,17 +1334,30 @@ internal sealed partial class AppearanceForm : Form
             ShowSaveState();
             return;
         }
-        if (HasChanges)
+        if (!MayLeave())
         {
-            string unsaved = _host.Profile is string current ? $"the profile \"{current}\"" : "MiniMon's appearance";
-            switch (MessageBox.Show(this, $"Save the changes to {unsaved} first?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
-            {
-                case DialogResult.Yes: Save(); break;
-                case DialogResult.No: _host.Apply(_saved); break; // a look that isn't a profile yet becomes one, without them
-                case DialogResult.Cancel: FillProfiles(); return;
-            }
+            FillProfiles();
+            return;
         }
         Use(name);
+    }
+
+    /// <summary>
+    /// Before MiniMon gets another look, whether that's chosen here or in MiniMon's own menu: asks what's to become of changes
+    /// that aren't saved.
+    /// </summary>
+    /// <returns>False if the user would rather stay with them, or they couldn't be saved.</returns>
+    public bool MayLeave()
+    {
+        if (!HasChanges)
+            return true;
+        string unsaved = _host.Profile is string current ? $"the profile \"{current}\"" : _host.Overlay is null ? "MiniMon's appearance" : "the overlay";
+        switch (MessageBox.Show(this, $"Save the changes to {unsaved} first?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
+        {
+            case DialogResult.Yes: return Save();
+            case DialogResult.No: _host.Apply(_saved); return true; // a look that isn't a profile yet becomes one, without them
+            default: return false;
+        }
     }
 
     /// <summary>Makes MiniMon look like a profile from now on.</summary>
@@ -1441,8 +1455,10 @@ internal sealed partial class AppearanceForm : Form
                 Warn($"Couldn't import {Path.GetFileName(file)}: {e.Message}");
             }
         }
-        if (last is not null)
+        if (last is not null && MayLeave())
             Use(last);
+        else
+            FillProfiles(); // they're in the list, to choose later
     }
 
     private void Warn(string message) => MessageBox.Show(this, message, "MiniMon", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1475,12 +1491,19 @@ internal sealed partial class AppearanceForm : Form
 
     private bool HasChanges => _host.Capture() != _saved;
 
-    private void Save()
+    /// <returns>False if it couldn't be written, which the user has been told: what's changed is still here, and still to be saved.</returns>
+    private bool Save()
     {
+        while (_host.Keep(inProfile: true) is string problem)
+        {
+            ShowSaveState();
+            if (MessageBox.Show(this, $"{problem}\n\nWhat you've changed is still here. Try again, or save it as another profile with \"Save as…\".", "MiniMon", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) != DialogResult.Retry)
+                return false;
+        }
         _saved = _host.Capture();
         _hasSaved = true;
-        _host.Keep(inProfile: true);
         ShowSaveState();
+        return true;
     }
 
     /// <summary>Back to what was saved last.</summary>
@@ -1508,7 +1531,7 @@ internal sealed partial class AppearanceForm : Form
         {
             switch (MessageBox.Show(this, $"Save the changes to {(_host.Overlay is null ? "MiniMon's appearance" : "the overlay")}?", "MiniMon", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question))
             {
-                case DialogResult.Yes: Save(); break;
+                case DialogResult.Yes: e.Cancel = !Save(); break; // not saved: it stays open, with what's changed
                 case DialogResult.No: Discard(); break;
                 default: e.Cancel = true; break;
             }

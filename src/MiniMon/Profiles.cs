@@ -42,11 +42,8 @@ internal sealed class Profiles
 
     public string Load(string name) => File.ReadAllText(FileOf(name));
 
-    public void Save(string name, string profile)
-    {
-        Directory.CreateDirectory(Folder);
-        File.WriteAllText(FileOf(name), profile);
-    }
+    /// <summary>All of it or nothing: one that can't be written is as it was. What it was before is kept beside it (see <see cref="WholeFile"/>).</summary>
+    public void Save(string name, string profile) => WholeFile.Write(FileOf(name), profile);
 
     // ---- files to share --------------------------------------------------------------------
 
@@ -102,5 +99,9 @@ internal sealed class Profiles
 
     private static bool IsOverlays(string key) => key.StartsWith("Show.", StringComparison.Ordinal) || key.StartsWith("Place.", StringComparison.Ordinal);
 
-    public void Delete(string name) => File.Delete(FileOf(name));
+    public void Delete(string name)
+    {
+        File.Delete(FileOf(name));
+        File.Delete(FileOf(name) + WholeFile.Before); // what it was before goes with it
+    }
 }
