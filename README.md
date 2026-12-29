@@ -468,7 +468,7 @@ Turn on **Show FPS** in Settings to see the frame rate of the app in front (your
 <details>
 <summary><b>The overheat warning</b></summary>
 
-When a component goes above 90 °C, MiniMon grows to the side with a panel showing that component's temperature in large red numbers, labeled in a corner ("gpu", "cpu" or "ram"). Each overheating component gets its own panel, added further out in a row. Panels go to the left; when there's no room left on the screen, the next one goes on the right. A panel stays until its component is back under 88 °C, so a temperature hovering around 90 doesn't make it flicker.
+When a component goes above 90 °C, MiniMon grows to the side with a panel showing that component's temperature in large red numbers, labeled in a corner ("gpu", "cpu" or "ram"). Each overheating component gets its own panel, added further out in a row. Panels go to the left; when there's no room left on the screen, the next one goes on the right. A panel stays until its component is back under 88 °C, so a temperature hovering around 90 doesn't make it flicker. If the temperature can't be read while a panel is shown, the panel stays too, with the last temperature that was read. Its label says how long ago that was ("gpu last", then "gpu 20 s ago", "gpu 3 min ago"; "gpu?" where there's little room). It goes away when a new reading is under 88 °C.
 
 </details>
 
@@ -496,6 +496,20 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>2.0.1</b></summary>
+
+- **Fixed:** a component that was too hot, and whose temperature then couldn't be read, looked as if it had cooled down: the warning disappeared at once, and the status message went back to the one for low load. Now the warning stays with the last temperature that was read, and says how long ago that was ("gpu 2 min ago"), until a new reading is under 88 °C. An alert's sound isn't repeated for a temperature that nobody has read.
+- **Fixed:** changes in **Appearance…** that weren't saved were gone without a question when you chose another profile or design in the right-click menu, chose the same profile again, or imported one. MiniMon now asks whether to save them first, as it does when you close the window. The game overlay's Appearance asks too.
+- **Fixed:** **Save** said **Saved** when the profile couldn't be written. MiniMon now says why, and what you changed stays in the window, to try again or to save as another profile.
+- **Fixed:** dropping your changes to a finished design such as **Hardware** took away its check mark in **Profiles**, and it no longer arranged itself.
+- **Fixed:** a game that ended while you were writing a note on another session wasn't kept.
+- **Fixed:** with a damaged or missing list of pictures, a search or **Delete found pictures** could delete your own photos from MiniMon's folder. It now deletes only pictures it knows it has fetched.
+- **Fixed:** if another program had the settings open when MiniMon started, MiniMon started with the standard settings and later saved those over yours. Now it says so, and writes nothing until it's started again.
+- **Safer saving:** settings, profiles and game sessions are written to a new file that then takes the old one's place, and the one from before is kept beside it (*.bak*). If the PC loses power in the middle, there's the old file or the new one, never half of one. Sessions that can't be read are put aside as *sessions.damaged.json*.
+
+</details>
 
 <details>
 <summary><b>2.0.0</b></summary>
