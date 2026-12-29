@@ -2,62 +2,37 @@
 
 # MiniMon
 
-**A highly customizable hardware monitor for Windows that runs light.**
+**A small hardware monitor for Windows that you can make look the way you like.**
 
 ![MiniMon standard, the look MiniMon starts with, as one see-through line over a night sky: GPU in blue, RAM in purple and CPU in yellow with their temperature, load and free memory, then the network speed and MEDIUM LOAD](docs/standard.png)
 
-MiniMon shows temperature, load and memory use for your GPU, CPU and RAM in a small window that can hover over everything else. Above is **MiniMon standard**, the look it starts with.
+MiniMon shows the temperature, load and memory use of your GPU, CPU and RAM in a small window that can stay on top of everything else. Above is **MiniMon standard**, the look it starts with.
 
-- **Highly customizable:** every number, color, font, graph and frame in it is yours to change. Or pick a finished design and change nothing at all.
-- **Runs light:** typically under 0.5% of one CPU core and about 25–40 MB of memory. [More](#why-its-so-light)
+- **Small and out of the way:** one line of numbers, or as much more as you ask for. It can sit in a corner, in the tray, or over a game.
+- **Yours to restyle:** pick a finished design, or change the colors, fonts, graphs, frames and layout yourself. [More](#make-it-look-the-way-you-want)
+- **Light on your PC:** typically under 0.5% of one CPU core and about 25–40 MB of memory. [More](#why-its-so-light)
+- **More when you want it:** a game overlay, photos of your own hardware, your PC on its own motherboard, sound alerts, logging and game sessions.
 
-**[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** - Installer includes PawnIO and .NET
+What it isn't: a tuning tool. MiniMon has no fan curves, no overclocking and no benchmarks. It shows what your PC is doing.
 
-## New in 2.0.0
+**[Download the installer](https://github.com/valbergProd/MiniMon/releases/latest/download/MiniMonSetup.exe)** for Windows. It's free to use. The installer can get .NET and PawnIO, too, if your PC doesn't have them.
 
-- **Photos of your own hardware:** MiniMon finds your graphics card, memory, processor, drives and motherboard on the internet, makes the photos' background transparent, and gives them the color of their temperature. [More](#pictures-of-your-hardware)
-- **Hardware:** a finished design with those photos and the names of your parts. Right-click MiniMon → **Profiles** → **Hardware**. Drag the window's edges, and the photos rearrange themselves: all on one line, in rows, or below each other. In a small window, each part still has its photo and its temperature.
-- **Circuit:** another finished design, with your whole PC on its own motherboard. Dots run between the parts, faster the busier they are, and your fans turn at their real speed. [More](#circuit)
-- **Your hardware in 3D:** models of your parts that you can turn to any angle, let spin, or let tumble at random, with an outline, a glow, or both. [More](#in-3d-with-a-glow)
-- **Five darker sounds** for the alerts: Deep drone, Funeral bell, Heartbeat, Growl and Abyss.
-- **Runs on newer .NET:** MiniMon uses the newest .NET your PC has, and its installer gets .NET 10. If you're still on .NET 8, which Microsoft no longer fixes, a line in the right-click menu shows where to get the new one. [More](#updates)
+Before you install: CPU and RAM temperatures need administrator rights and the PawnIO driver, because Windows doesn't give them to ordinary programs. The installer can set that up, and MiniMon works without it. [More](#cpu-and-ram-temperatures)
 
-And in 1.8.4:
+## New in 2.0.2
 
-- **New finished designs:** eight clean ones with bold names, narrow numbers and thin lines replace the twelve old ones. [More](#start-with-a-finished-design)
+The live motherboard in the [**Circuit**](#circuit) design has more settings, under **Motherboard settings…** in the right-click menu:
 
-And in 1.8.3:
+- **A look for each text:** font, style, size, color, outline and background, for all texts or just one. Larger texts make nothing else larger.
+- **Outline and glow** for the motherboard and each part on it.
+- **The background:** as see-through as you like, in your color, or off. The motherboard's own picture can be left out, too.
+- **Larger parts,** a part that **shakes** when it gets warmer, and the graphics card's **fans turn** in its photo.
 
-- **Unlock with the mouse:** hold it over a locked MiniMon, and click **Unlock**.
-- **Stylish dividers:** ten new designs for what's between GPU, RAM and CPU, such as lightsabers, lightning, flames and swords, some taller than MiniMon itself. Choose their width, height and color, and where you want one, also between the extra values. [More](#dividers)
-- **Place text by the pixel:** the sliders that move a name, a value or the status message now have **−** and **+** for one pixel at a time, and a box to type the exact number in.
-- **More sounds** to choose from for the alerts, such as a doorbell, a gong and a smoke detector.
-- **Your own sounds:** import almost any sound file, right from the list of sounds.
-- **The window outline follows the background** when you make that larger or smaller.
-- **Save to profile:** one click in **Appearance…** saves the look to the profile you've selected.
+Version 2.0 brought [photos of your own hardware](#pictures-of-your-hardware), the [Circuit](#circuit) design and [your hardware in 3D](#in-3d-with-a-glow). Everything else is in the [changelog](#changelog).
 
-And in 1.8.2:
+## Make it look the way you want
 
-- **Put each name where you want it:** sliders move only the text *GPU*, *RAM* or *CPU*, left, right, up or down. The numbers and everything else stay where they are.
-- **Network speed in KB/s** below 1 MB/s, so it no longer says 0.0 when there's only a little traffic.
-- **Small fix for graphs:** they always show when you turn them on, and a style picked under **Graphs** changes every graph, also one that had its own style.
-
-And in 1.8.1:
-
-- **Finished designs:** right-click MiniMon → **Profiles**, and pick one. Each arranges itself around the readings you show, and your own look is kept. [More](#start-with-a-finished-design)
-- **A simpler menu:** just the profiles and the basics, until you check **Advanced MiniMon**. Then you have everything.
-- **Updates in the menu:** **Update available** lights up when there's a new version: click it to see what's new, and update. MiniMon checks every time it starts, and then every hour. [More](#updates)
-- **Move the status message** left, right, up or down, and change the look of all four messages at once.
-- **No names:** hide GPU, RAM and CPU, or the hardware's names, and leave only the numbers.
-- **"Status:" is a module:** drag it where you like, and give it a color of its own.
-- **Plainer status messages** from the start: LOW LOAD, MEDIUM LOAD, HEAVY LOAD and WARNING. Any you've written yourself stay.
-- **Fixed:** you can type a name of your own for the hardware without losing the text field after every letter.
-
-The version before it brought the [game overlay](#the-game-overlay), extra nerdy monitoring, hotkeys and more: see the [changelog](#changelog).
-
-## Make it look exactly how you want
-
-Start with a finished design, or build your own from nothing. Whatever you can see in MiniMon, you can change.
+Start with a finished design, or build your own. Nearly everything you see in MiniMon can be changed.
 
 ### Start with a finished design
 
@@ -66,8 +41,6 @@ Right-click MiniMon, open **Profiles** and pick one: **Hardware** has [pictures 
 ![Eight of the designs: Crisp, Mono, Ice, Redline, Paper, Clear, Stack and Panel](docs/profiles.png)
 
 Want to change something about it? Check **Advanced MiniMon** in the same menu, and everything below is yours. Save your looks as profiles of your own to switch between them with two clicks, or export one to a file and share it.
-
-<img src="docs/menu.png" width="680" alt="The right-click menu with the basics and the finished designs, and the same menu with Advanced MiniMon on">
 
 ### Or change everything yourself
 
@@ -92,23 +65,15 @@ Choose **Appearance…**, pick something in the list and change it. You see the 
 
 Check **Release** for a number, a graph or a whole component, and it moves out of MiniMon into a window of its own. Drag it anywhere and resize it: modules click into place next to each other and to MiniMon, and once they're snapped together they move as one, whichever of them you drag, and share one frame. Double-click one to free it from the others, and right-click it for its frame or to put it back.
 
-![MiniMon with a temperature, three graphs and the status message released and snapped together below it](docs/modules.png)
-
 ### Choose your graphs
 
 25 styles of small graphs of the latest values: lines, bars, speedometers, flames, a skyline and more. Put them beside, above, below or behind the numbers, along an edge of the window, or on their own. Hold the mouse over one to see the value and the time.
-
-![All 25 graph styles](docs/graphs.png)
 
 ### Arrange it in boxes
 
 **Frame setup → Edit boxes…** is where you build your own grid: choose the rows and columns, click a box to pick what's in it, and drag boxes to swap them.
 
-<img src="docs/frame-setup.png" width="560" alt="The Frame setup window">
-
 ## What else it does
-
-<img src="docs/processes.png" width="300" align="right" alt="MiniMon with the process list open">
 
 - **Processes:** the thin arrow opens a list of running apps with their CPU, VRAM and memory use. Right-click one to end it.
 - **Game overlay:** FPS, temperatures, graphs or anything else MiniMon reads, over your game, full-screen or in a window. Each game can have its own.
@@ -121,8 +86,6 @@ Check **Release** for a number, a graph or a whole component, and it moves out o
 - **Logging:** the readings every 5 seconds, in a file for Excel.
 - **Updates:** MiniMon tells you when there's a new version, and updates itself with one click.
 - **Tray:** out of the way, with the numbers a hover away.
-
-<br clear="right">
 
 ### The game overlay
 
@@ -158,9 +121,7 @@ MiniMon only searches once you show pictures, and what it sends is the names of 
 
 ### In 3D, with a glow
 
-Every picture can be a model instead, and have an outline and a glow, each part in its own way. Here it's the design **3D Models - Load rotation and load color**: each model turns faster the more its part has to do.
-
-![3D models of a graphics card, memory and a processor that turn, the busy graphics card fastest and the processor slowest, each with an outline and a glow in the color of its load: red, amber and green](docs/models.gif)
+Every picture can be a model instead, and have an outline and a glow, each part in its own way. The design **3D Models - Load rotation and load color** shows it: each model turns faster the more its part has to do.
 
 - **From any angle:** drag the model in **Appearance…** → **GPU** → **3D model**, or set how it's turned, tilted and rolled to the degree.
 - **Let it spin:** as slow or fast as you like, either way around. The fans of a graphics card turn too, faster the more it has to do.
@@ -267,8 +228,6 @@ Loads are averaged over about ten seconds, so a short spike doesn't change the m
 </details>
 
 ### Dividers
-
-![MiniMon ten times, with neon tubes, lightsabers, lightning, flames, racing stripes, gems, swords, DNA, star flares and rainbows between GPU, RAM and CPU](docs/dividers.png)
 
 Under **All text → Dividers** in **Appearance…**, choose what's between the values when they're all on one line: a thin line, nothing, or one of ten designs. To begin with there's one before each component, each group of extra values and the status message; under **A divider before**, check or uncheck any value to have one there or not. Set the width and height by the pixel, or let the height follow the background; some of the designs go beyond it. Each has colors of its own until you pick one.
 
@@ -501,6 +460,20 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>2.0.2</b></summary>
+
+- **Motherboard settings…:** the settings of the live motherboard have a new name (it was **Live motherboard…**) and four pages: **Parts**, **Look**, **Text** and **Pictures**. [More](#circuit)
+- **A look for each text:** under **Text**, choose all texts or just one, and give it a font, a style, a size, a color, an outline and a background of its own. Larger texts make nothing else larger: the board, the parts and the fans stay as they are, and the window makes room beside the board so the text can be read whole.
+- **Outline and glow:** under **Pictures**, the motherboard and each part on it can have an outline and a glow, with a width and a color. A part's picture now looks the same on the motherboard as in **Appearance…**, so an outline you gave it there shows here, too.
+- **The background:** under **Look**, choose how see-through the window's background is and its color, or turn it off. **The motherboard's picture is shown** takes the board itself away, and leaves the parts and the lines between them.
+- **The frame goes with the background:** around the live motherboard, the frame around the window fades as the last of the background does, and is gone when the background is. **Frame** sets how thick it is.
+- **Larger parts:** **Size of the parts** makes all of them larger or smaller at once, from half to three times their size.
+- **A part shakes when it goes up a level:** check it, and a part shakes for a second when it gets to medium or to high, as its color does.
+- **The graphics card's fans turn** in its photo, faster the faster the card's fan runs, while **GPU Fan** is among the fans that are shown. They stand still while the card's fan does.
+
+</details>
 
 <details>
 <summary><b>2.0.1</b></summary>
