@@ -189,6 +189,8 @@ powershell -ExecutionPolicy Bypass -File .\admin-shortcut.ps1
 
 It asks for administrator rights once, then creates a scheduled task and a *MiniMon (admin)* desktop shortcut that start MiniMon as administrator without a prompt. After that, starting `MiniMon.exe` normally also switches to admin mode by itself. To undo it, run the script again with `-Remove`.
 
+That task starts whatever is in `MiniMon.exe`'s place. So if MiniMon is in a folder that programs can change without administrator rights, MiniMon says so once after it starts, and offers to remove the task: **Stop starting as administrator**, or **Keep it**. To be safe and keep the task, put MiniMon in a folder only administrators can change, such as one under *Program Files*, and run the script there.
+
 RAM temperature only appears if your memory modules have a thermal sensor. Most DDR5 modules do, and some DDR4 modules do.
 
 ## Good to know
@@ -460,6 +462,14 @@ MiniMon is meant to run while you play:
 </details>
 
 ## Changelog
+
+<details>
+<summary><b>2.0.3</b></summary>
+
+- **If MiniMon starts as administrator without a UAC prompt:** MiniMon now tells you once what that costs, when it's in a folder that programs can change without administrator rights (where the installer puts it): one that puts itself in `MiniMon.exe`'s place is started as administrator too, and Windows doesn't ask. **Stop starting as administrator** removes the scheduled task, and **Keep it** leaves everything as it is and isn't asked again. Under *Program Files* and the like, MiniMon says nothing. [More](#cpu-and-ram-temperatures)
+- **Fixed:** since 2.0.1, a MiniMon with **Hover over** on could be behind other windows for about a second when it started.
+
+</details>
 
 <details>
 <summary><b>2.0.2</b></summary>
