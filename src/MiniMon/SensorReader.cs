@@ -253,15 +253,17 @@ internal sealed class SensorReader : IDisposable
         }
 
         var (ramUsed, ramTotal) = Memory();
-        return new Readings(gpuTemp, gpuLoad, vramUsed, vramTotal,
-                            cpuTemp, CpuLoad(),
-                            ramUsed, ramTotal, _ramTemp)
+        var r = new Readings(gpuTemp, gpuLoad, vramUsed, vramTotal,
+                             cpuTemp, CpuLoad(),
+                             ramUsed, ramTotal, _ramTemp)
         {
-            Extra = ReadExtras(),
-            Drives = _drives.Read(_wantedDrives),
-            Board = ReadBoard(),
             LacksBoard = _boardTried && _board is null,
         };
+        // What's extra, each by itself: if one of them can't be read, it's the only one that's missing.
+        try { r = r with { Extra = ReadExtras() }; } catch { }
+        try { r = r with { Drives = _drives.Read(_wantedDrives) }; } catch { }
+        try { r = r with { Board = ReadBoard() }; } catch { }
+        return r;
     }
 
     private BoardReading? ReadBoard()

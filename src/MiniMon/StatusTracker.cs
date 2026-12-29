@@ -3,7 +3,8 @@ namespace MiniMon;
 /// <summary>
 /// Sums up the whole PC in one <see cref="Status"/>: the worst of its loads, temperatures and memory
 /// use. Loads are averaged over about ten seconds, and a new message must hold for a few readings, so
-/// a short spike doesn't change it; a warning shows at once.
+/// a short spike doesn't change it; a warning shows at once. A reading with nothing in it says nothing,
+/// good or bad: the message stays as it is.
 /// </summary>
 internal sealed class StatusTracker
 {
@@ -18,7 +19,8 @@ internal sealed class StatusTracker
     /// <param name="overheated">A component is overheating (see <see cref="OverheatTracker"/>).</param>
     public Status Update(Readings r, bool overheated)
     {
-        var now = Judge(r, overheated);
+        if (Judge(r, overheated) is not Status now)
+            return _shown;
         _times = now == _next ? _times + 1 : 1;
         _next = now;
         if (_shown == Status.None || now == Status.Warning || _times >= Holds)
@@ -26,12 +28,15 @@ internal sealed class StatusTracker
         return _shown;
     }
 
-    private Status Judge(Readings r, bool overheated)
+    /// <returns>Null if there's nothing to judge by: the sensors couldn't be read at all.</returns>
+    private Status? Judge(Readings r, bool overheated)
     {
         _gpuLoad = Average(_gpuLoad, r.GpuLoad);
         _cpuLoad = Average(_cpuLoad, r.CpuLoad);
         if (overheated)
             return Status.Warning;
+        if ((_gpuLoad ?? _cpuLoad ?? r.GpuTemp ?? r.CpuTemp ?? r.RamTemp ?? r.VramLoad ?? r.RamLoad) is null)
+            return null;
 
         float load = Math.Max(_gpuLoad ?? 0, _cpuLoad ?? 0);
         float temp = Math.Max(r.GpuTemp ?? 0, Math.Max(r.CpuTemp ?? 0, r.RamTemp ?? 0));

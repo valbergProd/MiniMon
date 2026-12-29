@@ -234,8 +234,9 @@ internal sealed class SoundAlerts
         {
             int i = (int)component, limit = _settings.SoundOf(component).Above;
             bool before = _hot[i];
-            if (temperature is float t)
-                _hot[i] = t > limit || before && t > limit - Cooler;
+            if (temperature is not float t)
+                continue; // nothing was read: what it was stays, but a sound is only for a temperature that was just read
+            _hot[i] = t > limit || before && t > limit - Cooler;
             if (_hot[i] && (!before || repeat))
                 alert = Sounding(component) ?? alert;
         }

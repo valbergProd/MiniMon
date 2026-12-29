@@ -58,6 +58,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     {
         public required string Label;
         public int Temp;
+        public string Ago = ""; // no reading just now: it's the last there was, and this is how long ago (see HotSpot.Ago)
         public required int Width;
         public required bool OnLeft;
     }
@@ -1404,8 +1405,8 @@ internal sealed partial class MainForm : Form, IAppearanceHost
         {
             if (_heat.Find(p => p.Label == spot.Label) is HeatPanel shown)
             {
-                changed |= shown.Temp != spot.Temp;
-                shown.Temp = spot.Temp;
+                changed |= shown.Temp != spot.Temp || shown.Ago != spot.Ago;
+                (shown.Temp, shown.Ago) = (spot.Temp, spot.Ago);
                 continue;
             }
             int width = Math.Max(S(64), (int)Math.Round((ContentRight - ContentLeft) * HeatPanelShare));
@@ -1422,7 +1423,7 @@ internal sealed partial class MainForm : Form, IAppearanceHost
                 _heatRight += width;
             }
             b.Width += width;
-            _heat.Add(new HeatPanel { Label = spot.Label, Temp = spot.Temp, Width = width, OnLeft = onLeft });
+            _heat.Add(new HeatPanel { Label = spot.Label, Temp = spot.Temp, Ago = spot.Ago, Width = width, OnLeft = onLeft });
             Bounds = b;
             changed = true;
         }
@@ -1458,20 +1459,30 @@ internal sealed partial class MainForm : Form, IAppearanceHost
             int divider = panel.OnLeft ? r.Right - 1 : r.Left;
             g.DrawLine(line, divider, r.Top + S(6), divider, r.Bottom - S(6));
             Rectangle number;
+            // Without a reading it's the last temperature there was, and the label says how long ago that was: as much of it as there's room for.
+            // It's easier to read then, and the number is paler: that one is no longer what the component is, only what it was.
+            string label = panel.Label;
+            var (labelColor, numberColor) = panel.Ago.Length > 0 ? (Palette.Normal, Look.Mix(Palette.Hot, Palette.Background, 0.45)) : (Palette.Peak, Palette.Hot);
+            if (panel.Ago.Length > 0)
+            {
+                int room = r.Height < S(40) ? r.Width * 2 / 5 : r.Width - S(12);
+                label = new[] { $"{panel.Label} {panel.Ago}", panel.Label + " last" }.FirstOrDefault(text => TextRenderer.MeasureText(text, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width <= room)
+                    ?? panel.Label + "?";
+            }
             if (r.Height < S(40))
             {
                 // A one-line window is too low for the label above the number: put them side by side.
-                int labelWidth = TextRenderer.MeasureText(panel.Label, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width;
-                TextRenderer.DrawText(g, panel.Label, _smallFont, new Rectangle(r.Left + S(8), r.Top, labelWidth, r.Height), Palette.Peak,
+                int labelWidth = TextRenderer.MeasureText(label, _smallFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, label, _smallFont, new Rectangle(r.Left + S(8), r.Top, labelWidth, r.Height), labelColor,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                 number = Rectangle.FromLTRB(r.Left + S(14) + labelWidth, r.Top + S(2), r.Right - S(6), r.Bottom - S(2));
             }
             else
             {
-                TextRenderer.DrawText(g, panel.Label, _smallFont, new Point(r.Left + S(8), r.Top + S(6)), Palette.Peak, TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(g, label, _smallFont, new Point(r.Left + S(8), r.Top + S(6)), labelColor, TextFormatFlags.NoPadding);
                 number = Rectangle.FromLTRB(r.Left + S(6), r.Top + S(18), r.Right - S(6), r.Bottom - S(4));
             }
-            TextRenderer.DrawText(g, View.Degrees(panel.Temp), HeatFont(number), number, Palette.Hot,
+            TextRenderer.DrawText(g, View.Degrees(panel.Temp), HeatFont(number), number, numberColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
     }
