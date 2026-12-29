@@ -28,8 +28,14 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
     /// <summary>What's shown of it, if that isn't just all there is.</summary>
     public Rectangle? View { get; init; }
 
-    /// <summary>How many times larger its texts are than by themselves: what's beside the board needs that much more room for them.</summary>
-    public float TextScale { get; init; } = 1;
+    /// <summary>
+    /// How many times larger than usual the texts of what's beside the board are. Nothing else is larger for them, and nothing moves: there's
+    /// just that much more room beside the board, so they can be read whole there.
+    /// </summary>
+    public IReadOnlyDictionary<BoardSpot, float> Larger { get; init; } = new Dictionary<BoardSpot, float>();
+
+    /// <summary>How many fans its column is for.</summary>
+    public int FanCount { get; init; } = 1;
 
     /// <summary>All of it: the board, and what's beside it.</summary>
     public Rectangle Canvas
@@ -38,15 +44,28 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
         {
             if (View is Rectangle view)
                 return view;
-            const int edge = 12;
-            int text = (int)(62 * TextScale), wide = (int)(250 * TextScale);
+            const int edge = 12, text = 62, wide = 250;
             var all = new Rectangle(0, 0, BoardPlace.Board, Height);
             foreach (var (spot, place) in Places)
             {
                 var its = place.Area;
+                float larger = Math.Max(1, Larger.GetValueOrDefault(spot, 1)), more = larger - 1;
+                if (spot == BoardSpot.Network)
+                {
+                    // Its numbers grow away from the board, whichever side of it they're on (see BoardMap).
+                    int reach = (int)Math.Ceiling(its.Width * 0.6f * more);
+                    its = place.Middle.X < 0 ? Rectangle.FromLTRB(its.Left - reach, its.Top, its.Right, its.Bottom) : place.Middle.X > BoardPlace.Board ? Rectangle.FromLTRB(its.Left, its.Top, its.Right + reach, its.Bottom) : its;
+                }
+                else if (spot == BoardSpot.Fans)
+                {
+                    // Below a fan, its texts are around its middle; with little room they're beside it, and begin there.
+                    bool below = its.Height < its.Width || its.Height / Math.Max(1, FanCount) >= 125;
+                    int reach = (int)Math.Ceiling(its.Width * more * (below ? 0.5f : 1));
+                    its = Rectangle.FromLTRB(its.Left - (below ? reach : 0), its.Top, its.Right + reach, its.Bottom + (below ? (int)(66 * more) : 0));
+                }
                 // Beside the board its text needs room, too.
-                if (spot is not (BoardSpot.Network or BoardSpot.Fans) && !all.Contains(its))
-                    its = Rectangle.FromLTRB(Math.Min(its.Left, place.Middle.X - wide / 2), its.Top, Math.Max(its.Right, place.Middle.X + wide / 2), its.Bottom + text);
+                else if (!all.Contains(its))
+                    its = Rectangle.FromLTRB(Math.Min(its.Left, place.Middle.X - (int)(wide * larger) / 2), its.Top, Math.Max(its.Right, place.Middle.X + (int)(wide * larger) / 2), its.Bottom + (int)(text * larger));
                 all = Rectangle.Union(all, its);
             }
             all.Inflate(edge, edge);
@@ -58,30 +77,32 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
     public ShownPicture Shown => new($"live {Picture.Id} {Canvas}", Canvas.Width, Canvas.Height) { Zoom = Zoom };
 
     /// <summary>What two plans have to have in common for everything to be in the same place.</summary>
-    public string Key => $"{Picture.Id} {Family} {View} {TextScale} {string.Join(' ', Places.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value.Save()}"))}";
+    public string Key => $"{Picture.Id} {Family} {View} {Canvas} {string.Join(' ', Places.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value.Save()}"))}";
 
     // ---- making one ------------------------------------------------------------------------
 
     /// <param name="parts">What's in the PC.</param>
     /// <param name="own">Where the user has put something, on this picture.</param>
-    public static BoardPlan Of(ShownPicture picture, string family, IReadOnlyList<HardwarePart> parts, BoardHas has, BoardLook look, Func<BoardSpot, BoardPlace?>? own = null)
+    /// <param name="texts">How many times larger than usual the text of each is, if that's not just as the look says for all of them.</param>
+    public static BoardPlan Of(ShownPicture picture, string family, IReadOnlyList<HardwarePart> parts, BoardHas has, BoardLook look, Func<BoardSpot, BoardPlace?>? own = null, Func<BoardSpot, float>? texts = null)
     {
         int height = HeightOf(picture);
         var there = SpotsOf(parts, has).Where(look.Shows).ToList();
-        var standard = Standard(picture, family, parts, has with { Fans = look.Shows(BoardSpot.Fans) ? has.Fans : 0 }, look.PartScale, look.TextScale);
+        var standard = Standard(picture, family, parts, has with { Fans = look.Shows(BoardSpot.Fans) ? has.Fans : 0 }, look.PartScale);
         // Limit saved places at their original size. The canvas grows to fit the scaled places, including those beside the board.
         BoardPlace PlaceOf(BoardSpot spot) => own?.Invoke(spot) is BoardPlace saved ? Sized(spot, saved.Within(height), look) : standard[spot];
-        return new BoardPlan(picture, family, there.ToDictionary(s => s, PlaceOf)) { TextScale = look.TextScale };
+        return new BoardPlan(picture, family, there.ToDictionary(s => s, PlaceOf))
+        {
+            Larger = there.ToDictionary(s => s, s => Math.Max(1, texts?.Invoke(s) ?? look.TextScale)),
+            FanCount = Math.Max(1, look.Shows(BoardSpot.Fans) ? has.Fans : 1),
+        };
     }
 
-    /// <summary>How many times larger something is than the place it has: a part as the parts are, a text as the texts are, and the fans as the larger of the two, as they're both.</summary>
-    public static float ScaleOf(BoardSpot spot, BoardLook look) => spot switch
-    {
-        BoardSpot.Chipset or BoardSpot.Power => 1, // they're a text in the middle of their place
-        BoardSpot.Network => look.TextScale,
-        BoardSpot.Fans => Math.Max(look.PartScale, look.TextScale),
-        _ => look.PartScale,
-    };
+    /// <summary>
+    /// How many times larger something is than the place it has: a part as the parts are, and the fans with them. What's only a text keeps
+    /// its place: larger texts make nothing else larger, and nothing moves to make room for them.
+    /// </summary>
+    public static float ScaleOf(BoardSpot spot, BoardLook look) => spot is BoardSpot.Chipset or BoardSpot.Power or BoardSpot.Network ? 1 : look.PartScale;
 
     /// <summary>A place the user has chosen, as large as the look makes it: around its middle.</summary>
     public static BoardPlace Sized(BoardSpot spot, BoardPlace place, BoardLook look) => Around(place, ScaleOf(spot, look));
@@ -140,8 +161,8 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
     /// Boards of a kind have the same things in about the same places: how large they are, where the slots for cards are and where the sockets at the
     /// back are is laid down for all of them, so what goes in between is alike, too. Measured on photos of some, and MiniMon's own drawings.
     /// </summary>
-    /// <param name="larger">How many times larger the parts are than they are by themselves; and <paramref name="texts"/>, the texts.</param>
-    private static Dictionary<BoardSpot, BoardPlace> Standard(ShownPicture picture, string family, IReadOnlyList<HardwarePart> parts, BoardHas has, float larger = 1, float texts = 1)
+    /// <param name="larger">How many times larger the parts are than they are by themselves.</param>
+    private static Dictionary<BoardSpot, BoardPlace> Standard(ShownPicture picture, string family, IReadOnlyList<HardwarePart> parts, BoardHas has, float larger = 1)
     {
         int height = HeightOf(picture);
         bool drawn = IsDrawing(picture), small = family == HardwareParts.MiniItx, low = height < 1100;
@@ -176,7 +197,7 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
         // The rest isn't on the board: hard disks and flat SSDs hang on a cable. They're at the right, from below.
         static int By(int size, float scale) => (int)Math.Round(size * scale);
         const int right = BoardPlace.Board + 34;
-        int text = By(66, texts), wide = By(190, larger), below = height, next = 0;
+        int text = 66, wide = By(190, larger), below = height, next = 0;
         for (var spot = BoardSpot.Drive1; spot <= BoardSpot.Drive4; spot++)
         {
             if (parts.FirstOrDefault(p => p.Part == PartOf(spot)) is not { } drive)
@@ -191,15 +212,13 @@ internal sealed record BoardPlan(ShownPicture Picture, string Family, IReadOnlyD
             below -= size.Height + text;
             at[spot] = new(right + (wide - size.Width) / 2, below, size.Width, size.Height);
         }
-        // It grows away from the board.
-        at[BoardSpot.Network] = new(-12 - By(220, texts), 150, By(220, texts), By(150, texts));
+        at[BoardSpot.Network] = new(-232, 150, 220, 150);
         // A column at the right, as tall as its fans need; if there's too little room above the drives, it's beside those.
-        float both = Math.Max(larger, texts);
-        int least = By(90, both), fans = Math.Max(1, has.Fans), column = right;
+        int least = By(90, larger), fans = Math.Max(1, has.Fans), column = right;
         if (below - 8 < fans * least)
-            (column, below) = (right + Math.Max(wide, By(190, texts)) + 50, height);
-        int each = Math.Clamp((below - 8) / fans, least, By(300, both));
-        at[BoardSpot.Fans] = new(column, 8, By(each < By(135, both) ? 250 : 190, both), each * fans); // with little room, their texts are beside them
+            (column, below) = (right + wide + 50, height);
+        int each = Math.Clamp((below - 8) / fans, least, By(300, larger));
+        at[BoardSpot.Fans] = new(column, 8, By(each < By(135, larger) ? 250 : 190, larger), each * fans); // with little room, their texts are beside them
         return at;
     }
 

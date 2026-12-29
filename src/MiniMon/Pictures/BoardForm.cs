@@ -17,6 +17,11 @@ internal sealed class BoardForm : DarkForm
     private readonly float _dpi;
     private string _filledFor = "";
     private bool _filling;
+    private static readonly string[] Pages = ["Parts", "Look", "Text", "Pictures"];
+    private int _page;
+    private int _seeThrough = 20; // how see-through the window's background was when it last had one
+    private BoardSpot? _text; // whose text is being set: none is all of them
+    private PicturePart? _picture; // and whose picture
 
     public BoardForm(MainForm main, float scale) : base("MiniMon motherboard settings", 100, 100, scale)
     {
@@ -43,12 +48,12 @@ internal sealed class BoardForm : DarkForm
         _stage.Invalidate();
     }
 
-    /// <summary>What's beside it: made again when there's something else to choose from.</summary>
-    private void Fill()
+    /// <summary>What's beside it: made again when there's something else to choose from, or another page of it is asked for.</summary>
+    private void Fill(bool again = false)
     {
         var (spots, fans, look) = (_main.BoardSpots, _main.Fans, _main.LiveBoard);
-        string now = $"{string.Join(' ', spots)} {string.Join(';', fans)} {_main.LacksSensors} {_main.BoardStands}";
-        if (now == _filledFor)
+        string now = $"{_page} {_text} {_picture} {string.Join(' ', spots)} {string.Join(';', fans)} {_main.LacksSensors} {_main.BoardStands}";
+        if (now == _filledFor && !again)
             return;
         _filledFor = now;
         _filling = true;
@@ -59,25 +64,82 @@ internal sealed class BoardForm : DarkForm
         int y = 0;
         void Heading(string text) => Say(text, 0, y, Side - 20, 22).Font = _bold; // room for a scroll bar
 
-        Heading("On the board");
-        y += 24;
-        foreach (var spot in spots)
+        // One page at a time: all of it is more than there's room for.
+        int left = 0;
+        for (int i = 0; i < Pages.Length; i++)
         {
-            var box = Check(_main.SpotName(spot), 0, y, Side - 10);
-            box.Checked = look.Shows(spot);
-            box.CheckedChanged += (_, _) => Change(l => l.With(spot, box.Checked));
-            y += 23;
+            var (page, wide) = (i, i == Pages.Length - 1 ? 62 : 46);
+            var tab = Press(Pages[i], left, 0, wide, () => Turn(page));
+            if (i == _page)
+                (tab.BackColor, tab.ForeColor) = (Color.FromArgb(0x1F, 0x5F, 0xC4), Color.White);
+            tab.AccessibleName = i == _page ? $"{Pages[i]}, shown" : Pages[i];
+            left += wide + 4;
         }
-        if (_main.LacksSensors)
+        y = 38;
+
+        // A number with what it counts after it.
+        NumericUpDown Count(string what, int min, int max, int step, int value, string unit, Action<int> set, int at = 84)
         {
-            y += 4;
-            Say("Your board's fans and its own temperatures need administrator rights.", 0, y, Side - 14, 34, dim: true);
-            Press("Show them…", 0, y + 38, 100, _main.GetSensors);
-            y += 72;
+            Say(what, 0, y, at - 2, 24);
+            var number = Number(min, max, at, y);
+            (number.Increment, number.Value, number.AccessibleName) = (step, Math.Clamp(value, min, max), what);
+            number.ValueChanged += (_, _) => { if (!_filling) set((int)number.Value); };
+            if (unit.Length > 0)
+                Say(unit, at + 56, y, Side - at - 58, 24, dim: true);
+            return number;
+        }
+        // A color to click on, to pick another. Without one of its own it's in the color it has then, and says so.
+        Button Swatch(int x, string what, Color? own, Color shown, Action<Color?> set)
+        {
+            Button? button = null;
+            void Show(Color? color)
+            {
+                var its = color ?? shown;
+                (button!.BackColor, button.ForeColor, button.Text) = (Color.FromArgb(its.R, its.G, its.B), Look.IsLight(its) ? Color.Black : Color.White, color is null ? "auto" : "");
+            }
+            button = Press("", x, y - 1, 48, () =>
+            {
+                using var pick = new ColorForm(what, button!.BackColor, _dpi, color =>
+                {
+                    set(color);
+                    Show(color);
+                    _stage.Invalidate();
+                }) { Icon = Icon, TopMost = TopMost };
+                pick.ShowDialog(this);
+            });
+            button.AccessibleName = what;
+            Show(own);
+            return button;
         }
 
-        if (fans.Count > 0)
+        switch (_page)
         {
+            case 0: Parts(); break;
+            case 1: Looks(); break;
+            case 2: Texts(); break;
+            default: Pictures(); break;
+        }
+
+        void Parts()
+        {
+            Heading("On the board");
+            y += 24;
+            foreach (var spot in spots)
+            {
+                var box = Check(_main.SpotName(spot), 0, y, Side - 10);
+                box.Checked = look.Shows(spot);
+                box.CheckedChanged += (_, _) => Change(l => l.With(spot, box.Checked));
+                y += 23;
+            }
+            if (_main.LacksSensors)
+            {
+                y += 4;
+                Say("Your board's fans and its own temperatures need administrator rights.", 0, y, Side - 14, 34, dim: true);
+                Press("Show them…", 0, y + 38, 100, _main.GetSensors);
+                y += 72;
+            }
+            if (fans.Count == 0)
+                return;
             y += 10;
             Heading("Fans");
             y += 24;
@@ -100,43 +162,249 @@ internal sealed class BoardForm : DarkForm
             }
         }
 
-        y += 10;
-        Heading("Look");
-        y += 24;
-        // How large the parts are, and what's written on it: in percent of what they are by themselves.
-        void Size(string what, int now, Func<BoardLook, int, BoardLook> with)
+        void Looks()
         {
-            Say(what, 0, y, 116, 24);
-            var size = Number(BoardLook.MinSize, BoardLook.MaxSize, 118, y);
-            (size.Increment, size.Value, size.AccessibleName) = (10, Math.Clamp(now, BoardLook.MinSize, BoardLook.MaxSize), what);
-            size.ValueChanged += (_, _) => Change(l => with(l, (int)size.Value));
-            Say("%", 174, y, 20, 24, dim: true);
+            Heading("Size and movement");
+            y += 26;
+            // In percent of the places they have. How large the texts are is with the texts.
+            Count("Size of the parts", BoardLook.MinSize, BoardLook.MaxSize, 10, look.Parts, "%", percent => Change(l => l with { Parts = percent }), 118);
+            y += 32;
+            var moves = Check("The dots and the fans move", 0, y, Side - 10);
+            moves.Checked = look.Moves;
+            moves.CheckedChanged += (_, _) => Change(l => l with { Moves = moves.Checked });
+            y += 24;
+            var shakes = Check("A part shakes when it goes up a level", 0, y, Side - 10);
+            shakes.Checked = look.Shakes;
+            shakes.CheckedChanged += (_, _) => Change(l => l with { Shakes = shakes.Checked });
+            y += 24;
+            Say("For a second, as its color gets to medium or high.", 18, y, Side - 90, 34, dim: true);
+            Press("Try it", Side - 70, y + 4, 56, () =>
+            {
+                if (!shakes.Checked)
+                    shakes.Checked = true;
+                _main.ShakeBoard();
+            });
+            y += 48;
+
+            Heading("Background");
+            y += 26;
+            // The window's own: as see-through as it's set, and not there at all when that's all the way. The box says the same as 100 does.
+            const int none = AppSettings.MaxTransparency;
+            int through = _main.BoardBackground;
+            if (through < none)
+                _seeThrough = through;
+            var window = Check("The window has a background", 0, y, Side - 10);
+            window.Checked = through < none;
+            y += 26;
+            NumericUpDown? seen = null, frame = null;
+            Button? color = null;
+            bool setting = false;
+            void Set(int percent)
+            {
+                if (_filling || setting)
+                    return;
+                setting = true;
+                if (percent < none)
+                    _seeThrough = percent; // what it goes back to
+                _main.BoardBackground = percent;
+                (window.Checked, seen!.Value) = (percent < none, percent);
+                (color!.Enabled, frame!.Enabled) = (percent < none, percent < none);
+                setting = false;
+            }
+            seen = Count("See-through", 0, none, 5, through, "%; 100 is none", Set);
+            window.CheckedChanged += (_, _) => Set(window.Checked ? Math.Min(_seeThrough, none - 1) : none);
             y += 30;
+            Say("Color", 0, y, 82, 24);
+            color = Swatch(84, "Color of the window's background", _main.BoardBackColor, _main.BoardBackShown, picked => _main.BoardBackColor = picked);
+            y += 34;
+            // The frame around the window goes with the background: it fades with the last of it, and without one there's none.
+            frame = Count("Frame", 0, Look.MaxBorder, 1, _main.BoardFrame, "px; 0 is none", width => _main.BoardFrame = width);
+            (color.Enabled, frame.Enabled) = (through < none, through < none);
+            y += 36;
+            // The motherboard's own picture is what the parts are on: without it, there are just those and the lines between them.
+            var photo = Check("The motherboard's picture is shown", 0, y, Side - 10);
+            photo.Checked = look.Photo;
+            y += 26;
+            var light = Count("Light on it", BoardLook.MinLight, 100, 5, look.Light, "%", percent => Change(l => l with { Light = percent }));
+            light.Enabled = look.Photo;
+            photo.CheckedChanged += (_, _) =>
+            {
+                light.Enabled = photo.Checked;
+                Change(l => l with { Photo = photo.Checked });
+            };
+            y += 30;
+            Say("What each text is read on is with the texts.", 0, y, Side - 14, 34, dim: true);
+            y += 36;
         }
-        Size("Size of the parts", look.Parts, (l, percent) => l with { Parts = percent });
-        Size("Size of the text", look.Text, (l, percent) => l with { Text = percent });
-        Say("Light on the board", 0, y, 116, 24);
-        var light = Number(BoardLook.MinLight, 100, 118, y);
-        (light.Increment, light.Value) = (5, look.Light);
-        light.ValueChanged += (_, _) => Change(l => l with { Light = (int)light.Value });
-        Say("%", 174, y, 20, 24, dim: true);
-        y += 34;
-        var moves = Check("The dots and the fans move", 0, y, Side - 10);
-        moves.Checked = look.Moves;
-        moves.CheckedChanged += (_, _) => Change(l => l with { Moves = moves.Checked });
-        y += 24;
-        var shakes = Check("A part shakes when it goes up a level", 0, y, Side - 10);
-        shakes.Checked = look.Shakes;
-        shakes.CheckedChanged += (_, _) => Change(l => l with { Shakes = shakes.Checked });
-        y += 24;
-        Say("For a second, as its color gets to medium or high.", 18, y, Side - 90, 34, dim: true);
-        Press("Try it", Side - 70, y + 4, 56, () =>
+
+        void Texts()
         {
-            if (!shakes.Checked)
-                shakes.Checked = true;
-            _main.ShakeBoard();
-        });
-        y += 40;
+            var texts = _main.BoardTexts;
+            if (_text is BoardSpot gone && !spots.Contains(gone))
+                _text = null;
+            // What one hasn't of its own is shown as the others have it; and what all of them haven't, as it comes.
+            var (own, shown) = (texts.OwnOf(_text), _text is BoardSpot one ? texts.Of(one) : texts.OwnOf(null));
+            string rest = _text is null ? "As the window's" : "As the others";
+            void Set(Func<BoardText, BoardText> change)
+            {
+                if (_filling)
+                    return;
+                _main.BoardTexts = _main.BoardTexts.With(_text, change(_main.BoardTexts.OwnOf(_text)));
+                _stage.Invalidate();
+            }
+
+            Heading("Text");
+            y += 26;
+            var whose = Choose(0, y, Side - 20);
+            whose.Items.Add("All texts");
+            whose.Items.AddRange(spots.Select(s => (object)_main.SpotName(s)).ToArray());
+            (whose.SelectedIndex, whose.AccessibleName) = (_text is BoardSpot chosen ? spots.ToList().IndexOf(chosen) + 1 : 0, "Which text");
+            whose.SelectedIndexChanged += (_, _) =>
+            {
+                if (_filling)
+                    return;
+                _text = whose.SelectedIndex > 0 ? spots[whose.SelectedIndex - 1] : null;
+                Again();
+            };
+            y += 34;
+
+            Say("Font", 0, y, 82, 24);
+            var font = Choose(84, y, Side - 104);
+            font.Items.Add(rest);
+            font.Items.AddRange(FontFamily.Families.Select(f => (object)f.Name).ToArray());
+            (font.SelectedIndex, font.AccessibleName) = (own.Font is string named ? Math.Max(0, font.Items.IndexOf(named)) : 0, "Font");
+            font.SelectedIndexChanged += (_, _) => Set(t => t with { Font = font.SelectedIndex > 0 ? (string)font.SelectedItem! : null });
+            y += 30;
+
+            Say("Style", 0, y, 82, 24);
+            var style = Choose(84, y, Side - 104);
+            style.Items.AddRange([rest, "Regular", "Bold", "Italic", "Bold italic"]);
+            bool bold = shown.Bold ?? _main.BoardFont.Bold, italic = shown.Italic ?? false;
+            (style.SelectedIndex, style.AccessibleName) = (own.Bold is null && own.Italic is null ? 0 : 1 + (bold ? 1 : 0) + (italic ? 2 : 0), "Style");
+            style.SelectedIndexChanged += (_, _) =>
+            {
+                int which = style.SelectedIndex - 1;
+                Set(t => which < 0 ? t with { Bold = null, Italic = null } : t with { Bold = (which & 1) != 0, Italic = (which & 2) != 0 });
+            };
+            y += 30;
+
+            // All of them have the board's size for texts, and one of them is that much of theirs.
+            if (_text is null)
+                Count("Size", BoardLook.MinSize, BoardLook.MaxSize, 10, look.Text, "%", percent => Change(l => l with { Text = percent }));
+            else
+                Count("Size", BoardText.MinSize, BoardText.MaxSize, 10, own.Size, "% of the others", percent => Set(t => t with { Size = percent }));
+            y += 30;
+
+            Say("Color", 0, y, 82, 24);
+            Swatch(84, "Color of the text", own.Color, shown.Color ?? Color.FromArgb(0x5A, 0x5A, 0x60), picked => Set(t => t with { Color = picked }));
+            y += 32;
+
+            Count("Outline", 0, BoardText.MaxOutline, 1, shown.Outline ?? 0, "", width => Set(t => t with { Outline = width }));
+            Say("px", 140, y, 20, 24, dim: true);
+            Swatch(162, "Color of the text's outline", own.OutlineColor, shown.OutlineColor ?? Color.Black, picked => Set(t => t with { OutlineColor = picked }));
+            y += 32;
+
+            Count("Background", 0, 100, 5, shown.Back ?? BoardText.StandardBack, "", percent => Set(t => t with { Back = percent }));
+            Say("%", 140, y, 20, 24, dim: true);
+            Swatch(162, "Color of the text's background", own.BackColor, shown.BackColor ?? _main.BoardBackShown, picked => Set(t => t with { BackColor = picked }));
+            y += 28;
+            Say("How much of what's behind the text it hides: 0 is no background.", 0, y, Side - 14, 34, dim: true);
+            y += 36;
+            Say("auto is the color it has by itself: a text's goes by what it shows.", 0, y, Side - 14, 34, dim: true);
+            y += 40;
+
+            Press(rest, 0, y, 146, () =>
+            {
+                _main.BoardTexts = _main.BoardTexts.With(_text, BoardText.Default);
+                if (_text is null)
+                    Change(l => l with { Text = BoardLook.Default.Text });
+                Again();
+            });
+            y += 40;
+        }
+
+        void Pictures()
+        {
+            // Each part that has a picture here, and the board itself. The memory is drawn: it has no shape to go around.
+            var whose = new List<(PicturePart? Part, string Name)> { (null, "All pictures"), (PicturePart.Board, "The motherboard") };
+            whose.AddRange(spots.Where(s => BoardPlan.PartOf(s) is PicturePart p && p != PicturePart.Ram).Select(s => ((PicturePart?)BoardPlan.PartOf(s), _main.SpotName(s))));
+            if (!whose.Any(w => w.Part == _picture))
+                _picture = null;
+            var its = _main.BoardPicture(_picture);
+            bool isBoard = _picture == PicturePart.Board;
+            void Set(Func<PictureLook, PictureLook> change)
+            {
+                if (_filling)
+                    return;
+                _main.ChangeBoardPicture(_picture, change);
+                _stage.Invalidate();
+            }
+
+            Heading("Pictures");
+            y += 26;
+            var which = Choose(0, y, Side - 20);
+            which.Items.AddRange(whose.Select(w => (object)w.Name).ToArray());
+            (which.SelectedIndex, which.AccessibleName) = (whose.FindIndex(w => w.Part == _picture), "Which picture");
+            which.SelectedIndexChanged += (_, _) =>
+            {
+                if (_filling)
+                    return;
+                _picture = whose[which.SelectedIndex].Part;
+                Again();
+            };
+            y += 34;
+
+            // The board's own picture is dark, for the parts to stand out: its color is the light on it.
+            Say("Colored by", 0, y, 82, 24);
+            var by = Choose(84, y, Side - 104);
+            var kinds = new[] { PictureColor.Temperature, PictureColor.Load, PictureColor.Fixed, PictureColor.None };
+            by.Items.AddRange(["Temperature", "Load", "One color", "Not at all"]);
+            (by.SelectedIndex, by.AccessibleName, by.Enabled) = (Array.IndexOf(kinds, its.Color), "Colored by", !isBoard);
+            y += 30;
+            Say("Its color", 0, y, 82, 24);
+            var tint = Swatch(84, "The picture's one color", its.Tint, Color.FromArgb(0x5A, 0x5A, 0x60), picked => Set(l => l with { Tint = picked }));
+            tint.Enabled = !isBoard && its.Color == PictureColor.Fixed;
+            by.SelectedIndexChanged += (_, _) =>
+            {
+                var kind = kinds[by.SelectedIndex];
+                tint.Enabled = kind == PictureColor.Fixed;
+                Set(l => l with { Color = kind });
+            };
+            y += 32;
+            Count("Strength", PictureLook.MinStrength, 100, 5, its.Strength, "%", percent => Set(l => l with { Strength = percent })).Enabled = !isBoard;
+            y += 30;
+            var fill = Check("Only up to its load", 0, y, Side - 10);
+            (fill.Checked, fill.Enabled) = (its.Fill, !isBoard);
+            fill.CheckedChanged += (_, _) => Set(l => l with { Fill = fill.Checked });
+            y += 34;
+
+            Heading("Outline");
+            y += 26;
+            Count("Width", 0, PictureLook.MaxOutline, 1, its.Outline, "", width => Set(l => l with { Outline = width }));
+            Say("px", 140, y, 20, 24, dim: true);
+            Swatch(162, "Color of the picture's outline", its.OutlineColor, Color.FromArgb(0x5A, 0x5A, 0x60), picked => Set(l => l with { OutlineColor = picked }));
+            y += 30;
+            var outlineByLoad = Check("Its color goes by the load", 0, y, Side - 10);
+            (outlineByLoad.Checked, outlineByLoad.Enabled) = (its.OutlineByLoad, !isBoard);
+            outlineByLoad.CheckedChanged += (_, _) => Set(l => l with { OutlineByLoad = outlineByLoad.Checked });
+            y += 34;
+
+            Heading("Glow");
+            y += 26;
+            Count("Width", 0, PictureLook.MaxGlow, 2, its.Glow, "", width => Set(l => l with { Glow = width }));
+            Say("px", 140, y, 20, 24, dim: true);
+            Swatch(162, "Color of the picture's glow", its.GlowColor, Color.FromArgb(0x5A, 0x5A, 0x60), picked => Set(l => l with { GlowColor = picked }));
+            y += 30;
+            Count("Strength", 10, 100, 5, its.GlowStrength, "%", percent => Set(l => l with { GlowStrength = percent }));
+            y += 30;
+            var glowByLoad = Check("Its color goes by the load", 0, y, Side - 10);
+            (glowByLoad.Checked, glowByLoad.Enabled) = (its.GlowByLoad, !isBoard);
+            glowByLoad.CheckedChanged += (_, _) => Set(l => l with { GlowByLoad = glowByLoad.Checked });
+            y += 26;
+            Say("A part's picture looks the same here as in Appearance. auto: the color of what it shows.", 0, y, Side - 14, 50, dim: true);
+            y += 56;
+        }
+
         if (_main.BoardStands is string why)
         {
             Say(why, 0, y, Side - 14, 34, dim: true);
@@ -155,6 +423,20 @@ internal sealed class BoardForm : DarkForm
         _side.ResumeLayout();
         _filling = false;
     }
+
+    /// <summary>Another page of what's beside it.</summary>
+    private void Turn(int page)
+    {
+        _page = page;
+        Again();
+    }
+
+    /// <summary>What's beside it is made anew, once what asked for that is done: it's among what goes.</summary>
+    private void Again() => BeginInvoke(() =>
+    {
+        Fill(again: true);
+        _stage.Invalidate();
+    });
 
     private void Change(Func<BoardLook, BoardLook> change)
     {

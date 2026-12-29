@@ -14,6 +14,12 @@ internal readonly record struct SpotNow(BoardSpot Spot, ShownPicture Picture, Le
 {
     /// <summary>About the longest it can get: what makes room for it goes by that, or it would move as the readings change.</summary>
     public string Longest => Regex.Replace(Regex.Replace(Text, @"\d+(?=\s?%)", "100"), @"\d", "0");
+
+    /// <summary>How its picture looks, if that's not as all of them do.</summary>
+    public PictureLook? Look { get; init; }
+
+    /// <summary>How much it has to do, in percent, if its outline or its glow goes by that.</summary>
+    public int? Busy { get; init; }
 }
 
 /// <summary>A fan: what the sensors call it, what it's called here, and how fast it is.</summary>
@@ -33,8 +39,14 @@ internal sealed record BoardNow(BoardPlan Plan, BoardLook Look, PictureLook Pict
     /// <summary>The parts that shake right now.</summary>
     public IReadOnlyList<BoardSpot> Shaking { get; init; } = [];
 
+    /// <summary>How the texts look, where that's not as the window's.</summary>
+    public BoardTexts Texts { get; init; } = BoardTexts.None;
+
+    /// <summary>How the motherboard's own picture looks: of that, it has the outline and the glow.</summary>
+    public PictureLook BoardPicture { get; init; } = PictureLook.Default;
+
     /// <summary>Changes with everything that's seen.</summary>
-    public string Key => $"{Plan.Key} {Look} {Pictures} {Font} {Palette} {WarmFrom} {HotAbove} {string.Join(' ', Spots)} {Slots} {string.Join(' ', Fans)} {Down} {Up} {Accent} {LeastText} {string.Join(' ', CardFans)} {string.Join(' ', Shaking)}";
+    public string Key => $"{Plan.Key} {Look} {Pictures} {Font} {Palette} {WarmFrom} {HotAbove} {string.Join(' ', Spots)} {Slots} {string.Join(' ', Fans)} {Down} {Up} {Accent} {LeastText} {string.Join(' ', CardFans)} {string.Join(' ', Shaking)} {Texts} {BoardPicture}";
 }
 
 /// <summary>
@@ -95,6 +107,12 @@ internal sealed class BoardMap : IDisposable
 
     public void Dispose() => Forget();
 
+    private static Bitmap? Gone(Bitmap? bitmap)
+    {
+        bitmap?.Dispose();
+        return null;
+    }
+
     /// <summary>What's at a point, in the window it was drawn in.</summary>
     public BoardSpot? SpotAt(Point p)
     {
@@ -141,29 +159,47 @@ internal sealed class BoardMap : IDisposable
         // The board steps back behind what's on it.
         var whole = Rectangle.Round(Of(new Rectangle(0, 0, BoardPlace.Board, plan.Height)));
         string board = $"{plan.Picture.Id} {whole.Size} {now.Look.Light}";
-        if (_board is null || board != _boardDrawn)
+        if (now.Look.Photo && (_board is null || board != _boardDrawn))
         {
             _board?.Dispose();
             _board = whole.Width > 0 && whole.Height > 0 && source(plan.Picture.Id) is { } photo ? Darker(photo.Sized(whole.Width, whole.Height), now.Look.Light / 100.0) : null;
             _boardDrawn = _board is null ? "" : board;
         }
-        if (_board is not null)
+        // What's around a picture is in pixels of the picture's own size: this many of the board's to one of those.
+        float around = Math.Max(0.5f, zoom * 2);
+        if (!now.Look.Photo)
+            (_board, _boardDrawn) = (Gone(_board), "");
+        else if (_board is not null)
+        {
+            // Its outline and its glow go below it, as with any picture.
+            if (Surround.ReachOf(now.BoardPicture, around) > 0)
+                painter.PaintAround(g, new PictureNow(PicturePart.Board, whole, plan.Picture, now.BoardPicture, default, around, now.WarmFrom, now.HotAbove, now.Palette));
             g.DrawImage(_board, whole);
+        }
 
         // Where the texts go, and the lines around them.
         using var format = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip | StringFormatFlags.MeasureTrailingSpaces };
-        float larger = now.Look.TextScale;
-        Font FontOf(int height) => Exactly(Math.Max(height * zoom * larger, now.LeastText));
-        Font Exactly(float px) => _fonts.TryGetValue((now.Font.ToString(), px), out var font) ? font : _fonts[(now.Font.ToString(), px)] = Readout.MakeFont(now.Font, italic: false, px);
+        // Each text looks its own way where it has one, else as all of them do, and those as the window's.
+        BoardText LookOf(BoardSpot spot) => now.Texts.Of(spot);
+        float Larger(BoardText text) => now.Look.TextScale * Math.Clamp(text.Size, BoardText.MinSize, BoardText.MaxSize) / 100f;
+        Font Exactly(BoardText text, float px)
+        {
+            var style = new TextStyle(text.Font ?? now.Font.Font, text.Bold ?? now.Font.Bold);
+            var key = ($"{style} {text.Italic}", px);
+            return _fonts.TryGetValue(key, out var font) ? font : _fonts[key] = Readout.MakeFont(style, text.Italic ?? false, px);
+        }
+        // As large as it is by itself: what's around a text goes by that, so a larger text makes nothing else larger, or smaller.
+        Font Usual(BoardText text, float height) => Exactly(text, Math.Max(height * zoom, now.LeastText));
+        Font FontOf(BoardText text, float height) => Exactly(text, Math.Max(height * zoom, now.LeastText) * Larger(text));
         SizeF Measure(string text, Font font) => g.MeasureString(text, font, PointF.Empty, format);
-        Font FontFor(SpotNow s) => FontOf(s.Spot is BoardSpot.Cpu or BoardSpot.Gpu or BoardSpot.Ram ? Large : Small);
+        Font FontFor(SpotNow s) => FontOf(LookOf(s.Spot), s.Spot is BoardSpot.Cpu or BoardSpot.Gpu or BoardSpot.Ram ? Large : Small);
         Size RoomFor(SpotNow s)
         {
             var its = Measure(s.Longest, FontFor(s));
             return new Size((int)Math.Ceiling(its.Width / zoom) + 20, (int)Math.Ceiling(its.Height / zoom) + 8);
         }
         var said = now.Spots.Where(s => s.Text.Length > 0 && plan.Places.ContainsKey(s.Spot)).ToList();
-        string laidOut = $"{size} {plan.Key} {now.Font} {now.LeastText} {larger} {string.Join(' ', now.Spots.Select(s => $"{s.Spot} {s.Longest} {s.Picture}"))}";
+        string laidOut = $"{size} {plan.Key} {now.Font} {now.LeastText} {now.Look.TextScale} {now.Texts} {string.Join(' ', now.Spots.Select(s => $"{s.Spot} {s.Longest} {s.Picture}"))}";
         if (laidOut != _laidOut)
         {
             _parts = plan.Places.ToDictionary(p => p.Key, p => Fitted(p.Value.Area, p.Key, now.Spots.FirstOrDefault(s => s.Spot == p.Key).Picture).Area);
@@ -210,16 +246,19 @@ internal sealed class BoardMap : IDisposable
             var area = Rectangle.Round(Of(its));
             (area.Width, area.Height) = (Math.Max(1, area.Width), Math.Max(1, area.Height));
             covers.Add(isMemory ? Of(its) : area);
-            int around = isMemory ? (int)(9 * zoom) + 2 : Math.Max(4, (int)(24 * zoom)); // how far its light reaches
+            // Its picture looks its own way, if it has one. The light in its color is the board's: a glow of its own is there instead of that.
+            var own = spot.Look ?? now.Pictures;
+            int lit = isMemory ? (int)(9 * zoom) + 2 : own.Glow > 0 ? 0 : Math.Max(4, (int)(24 * zoom)); // how far its light reaches
+            int reach = isMemory ? 0 : Surround.ReachOf(own, around), room = Math.Max(lit, reach);
             void Part(Graphics to)
             {
                 if (isMemory)
                 {
-                    Memory(to, Of(its), now.Slots, spot, now.Pictures, zoom, whole);
+                    Memory(to, Of(its), now.Slots, spot, own, zoom, whole);
                     return;
                 }
-                if (LightOf(spot.Spot, spot.Picture.Id, turned, area.Size, around, spot.Color, source) is { } light)
-                    to.DrawImage(light, area.X - around, area.Y - around, light.Width, light.Height);
+                if (lit > 0 && LightOf(spot.Spot, spot.Picture.Id, turned, area.Size, lit, spot.Color, source) is { } light)
+                    to.DrawImage(light, area.X - lit, area.Y - lit, light.Width, light.Height);
                 var (before, upright) = (to.Save(), area);
                 if (turned)
                 {
@@ -227,11 +266,13 @@ internal sealed class BoardMap : IDisposable
                     to.RotateTransform(90);
                     upright = new Rectangle(0, 0, area.Height, area.Width);
                 }
-                painter.Paint(to, upright, spot.Picture, now.Pictures, spot.Level, now.WarmFrom, now.HotAbove, now.Palette);
+                if (reach > 0)
+                    painter.PaintAround(to, new PictureNow(BoardPlan.PartOf(spot.Spot) ?? PicturePart.Board, upright, spot.Picture, own, spot.Level, around, now.WarmFrom, now.HotAbove, now.Palette) { Busy = spot.Busy });
+                painter.Paint(to, upright, spot.Picture, own, spot.Level, now.WarmFrom, now.HotAbove, now.Palette);
                 to.Restore(before);
             }
             if (now.Shaking.Contains(spot.Spot))
-                shakers.Add(new BoardMotion.Shaker(spot.Spot.ToString(), Rectangle.Inflate(area, around, around), Alone(Rectangle.Inflate(area, around, around), Part)));
+                shakers.Add(new BoardMotion.Shaker(spot.Spot.ToString(), Rectangle.Inflate(area, room, room), Alone(Rectangle.Inflate(area, room, room), Part)));
             else
                 Part(g);
 
@@ -244,24 +285,40 @@ internal sealed class BoardMap : IDisposable
                 float radius = fan.Radius * area.Width / spot.Picture.Width;
                 var middle = new PointF(area.X + fan.X * area.Width / spot.Picture.Width, area.Y + fan.Y * area.Height / spot.Picture.Height);
                 var square = Rectangle.Intersect(area, Rectangle.FromLTRB((int)MathF.Floor(middle.X - radius - 1), (int)MathF.Floor(middle.Y - radius - 1), (int)MathF.Ceiling(middle.X + radius + 1), (int)MathF.Ceiling(middle.Y + radius + 1)));
-                if (radius >= 3 && painter.Pieces(area.Size, spot.Picture, new Rectangle(square.X - area.X, square.Y - area.Y, square.Width, square.Height), now.Pictures, spot.Level, now.WarmFrom, now.HotAbove, now.Palette) is var (full, idle, edge))
+                if (radius >= 3 && painter.Pieces(area.Size, spot.Picture, new Rectangle(square.X - area.X, square.Y - area.Y, square.Width, square.Height), own, spot.Level, now.WarmFrom, now.HotAbove, now.Palette) is var (full, idle, edge))
                     rotors.Add(new BoardMotion.Rotor($"card fan {i}", CardFans, spot.Spot.ToString(), middle, radius, square, full, idle, area.Y + edge));
             }
         }
 
         // Their readings.
-        void Text(string text, Font font, PointF at, Color color, StringAlignment align = StringAlignment.Center)
+        // In a color of its own, if it has one, and with a line around its letters.
+        void Text(string text, Font font, PointF at, Color color, StringAlignment align = StringAlignment.Center, BoardText look = default)
         {
+            color = look.Color ?? color;
             using var brush = new SolidBrush(color);
             format.Alignment = align;
             format.LineAlignment = StringAlignment.Center;
-            g.DrawString(text, font, brush, at, format);
+            if (look.Outline is > 0 and int line && text.Length > 0)
+            {
+                // As thick as it is in the window, on a board this large: half of it is behind the letters.
+                using var letters = new GraphicsPath();
+                letters.AddString(text, font.FontFamily, (int)font.Style, font.Size, at, format);
+                using var pen = new Pen(look.OutlineColor ?? (Look.IsLight(color) ? Color.Black : Color.White), line * Math.Max(0.6f, zoom * 1.7f) * 2) { LineJoin = LineJoin.Round };
+                g.DrawPath(pen, letters);
+                g.FillPath(brush, letters);
+            }
+            else
+                g.DrawString(text, font, brush, at, format);
             (format.Alignment, format.LineAlignment) = (StringAlignment.Near, StringAlignment.Near);
         }
-        void Pill(RectangleF area)
+        // What a text is read on: as much of what's behind it is hidden as its look says, or nothing at all.
+        void Pill(RectangleF area, BoardText look = default)
         {
+            int hides = Math.Clamp(look.Back ?? BoardText.StandardBack, 0, 100);
+            if (hides == 0)
+                return;
             using var shape = Chrome.Rounded(area, Math.Min(8 * zoom + 1, area.Height / 2));
-            using var back = new SolidBrush(Color.FromArgb(212, now.Palette.Background));
+            using var back = new SolidBrush(Color.FromArgb((int)Math.Round(hides * 2.55), look.BackColor ?? now.Palette.Background));
             g.FillPath(back, shape);
         }
         // The network first: where the texts are large, one of them may reach its socket, and it's the text that's to be read.
@@ -270,13 +327,13 @@ internal sealed class BoardMap : IDisposable
         foreach (var spot in said)
         {
             var room = Of(_pills[spot.Spot]);
-            var font = FontFor(spot);
+            var (font, its) = (FontFor(spot), LookOf(spot.Spot));
             // As wide as its text, but not another width with each reading.
             float width = Math.Min(room.Width, MathF.Ceiling((Measure(spot.Text, font).Width + 20 * zoom) / 8) * 8);
             covers.Add(new RectangleF(room.X + (room.Width - width) / 2, room.Y, width, room.Height));
             over.Add(Rectangle.Round(RectangleF.Inflate(covers[^1], 1, 1)));
-            Pill(covers[^1]);
-            Text(spot.Text, font, new PointF(room.X + room.Width / 2, room.Y + room.Height / 2 + font.Size * 0.05f), spot.Color);
+            Pill(covers[^1], its);
+            Text(spot.Text, font, new PointF(room.X + room.Width / 2, room.Y + room.Height / 2 + font.Size * 0.05f), spot.Color, look: its);
         }
 
         var wheels = new List<BoardMotion.Wheel>();
@@ -315,17 +372,19 @@ internal sealed class BoardMap : IDisposable
         void Network(BoardPlace place)
         {
             bool isLeft = place.Middle.X < 0, isRight = place.Middle.X > BoardPlace.Board;
-            var area = Of(place.Area);
+            var (area, its) = (Of(place.Area), LookOf(BoardSpot.Network));
             if (!isLeft && !isRight)
-                Pill(area);
+                Pill(area, its);
             // The number has two thirds of it, and the line the rest, or what's left.
             const string longest = "00.0 MB/s";
             float across = Math.Max(3, 7 * zoom), room = area.Width * 0.64f - across * 2.8f - 4 * zoom;
-            int height = Enumerable.Range(0, 5).Select(i => Small + 2 - 2 * i).FirstOrDefault(h => Measure(longest, FontOf(h)).Width <= room, Small - 6);
-            var (small, large) = (FontOf(Math.Min(height, Small)), FontOf(height));
-            float needs = across * 2.8f + 4 * zoom + Measure(longest, large).Width, start = isRight ? area.Right - needs - 4 * zoom : area.X + 4 * zoom, row = area.Height / 3;
-            Text("Network", small, new PointF(start + needs / 2, area.Y + row * 0.5f), now.Palette.Peak);
-            float outer = isRight ? start - 8 * zoom : start + needs + 4 * zoom, edge = isLeft ? X(16) : isRight ? X(BoardPlace.Board - 16) : area.Right - 8 * zoom;
+            int height = Enumerable.Range(0, 5).Select(i => Small + 2 - 2 * i).FirstOrDefault(h => Measure(longest, Usual(its, h)).Width <= room, Small - 6);
+            var (small, large) = (FontOf(its, Math.Min(height, Small)), FontOf(its, height));
+            // The lines are where they are with texts of the usual size. Larger ones need more room, and take it away from the board.
+            float usual = across * 2.8f + 4 * zoom + Measure(longest, Usual(its, height)).Width, arrow = across * Larger(its), needs = arrow * 2.8f + 4 * zoom + Measure(longest, large).Width; // the arrows are as large as what they're with
+            float from = isRight ? area.Right - usual - 4 * zoom : area.X + 4 * zoom, start = isLeft ? from - (needs - usual) : from, row = area.Height / 3;
+            Text("Network", small, new PointF(start + needs / 2, area.Y + row * 0.5f), now.Palette.Peak, look: its);
+            float outer = isRight ? from - 8 * zoom : from + usual + 4 * zoom, edge = isLeft ? X(16) : isRight ? X(BoardPlace.Board - 16) : area.Right - 8 * zoom;
             if (isLeft || isRight)
             {
                 var socket = new RectangleF(isLeft ? edge : edge - 34 * zoom, area.Y + row * 1.5f - 20 * zoom, 34 * zoom, row + 40 * zoom);
@@ -336,14 +395,14 @@ internal sealed class BoardMap : IDisposable
             }
             foreach (var (speed, y, comesIn, key) in new[] { (now.Down, area.Y + row * 1.5f, true, "net down"), (now.Up, area.Y + row * 2.5f, false, "net up") })
             {
-                float left = start + across;
-                using (var pen = new Pen(now.Accent, Math.Max(1.2f, 2.6f * zoom)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                float left = start + arrow;
+                using (var pen = new Pen(now.Accent, Math.Max(1.2f, 2.6f * zoom * Larger(its))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                 {
-                    float tip = comesIn ? across : -across; // Not every font has arrows.
+                    float tip = comesIn ? arrow : -arrow; // Not every font has arrows.
                     g.DrawLine(pen, left, y - tip, left, y + tip);
-                    g.DrawLines(pen, new PointF[] { new(left - across * 0.7f, y + tip * 0.3f), new(left, y + tip), new(left + across * 0.7f, y + tip * 0.3f) });
+                    g.DrawLines(pen, new PointF[] { new(left - arrow * 0.7f, y + tip * 0.3f), new(left, y + tip), new(left + arrow * 0.7f, y + tip * 0.3f) });
                 }
-                Text(speed, large, new PointF(left + across * 1.8f, y + large.Size * 0.05f), now.Palette.Normal, StringAlignment.Near);
+                Text(speed, large, new PointF(left + arrow * 1.8f, y + large.Size * 0.05f), now.Palette.Normal, StringAlignment.Near, its);
                 if ((isRight ? outer - edge : edge - outer) < 6)
                     continue;
                 var way = new[] { new PointF(outer, y), new PointF(edge, y) };
@@ -367,7 +426,9 @@ internal sealed class BoardMap : IDisposable
         void Fans(RectangleF area)
         {
             bool upright = area.Height >= area.Width;
-            var (small, large) = (FontOf(Small - 1), FontOf(Small + 2));
+            // How large the wheels are goes by texts of the usual size: larger ones are just larger.
+            var its = LookOf(BoardSpot.Fans);
+            var (small, large) = (Usual(its, Small - 1), Usual(its, Small + 2));
             float room = (upright ? area.Height : area.Width) / now.Fans.Length, texts = (small.Height + large.Height) * 0.96f;
             // With little room, the texts are beside the fan.
             bool beside = upright && room < texts + 60 * zoom;
@@ -375,12 +436,12 @@ internal sealed class BoardMap : IDisposable
             radius = Math.Max(5, radius);
             // However small the window is, the speeds are to be seen whole.
             float across = beside ? area.Width - radius * 2 - 12 * zoom : upright ? area.Width : room - 8 * zoom, widest = now.Fans.Append(new("", "", "0,000 rpm")).Max(f => Measure(f.Speed, large).Width);
-            if (widest > across)
-                large = small = Exactly(Math.Max(6, large.Size * across / widest));
+            float fits = widest > across ? Math.Max(6, large.Size * across / widest) : 0;
+            (small, large) = fits > 0 ? (Exactly(its, fits * Larger(its)), Exactly(its, fits * Larger(its))) : (FontOf(its, Small - 1), FontOf(its, Small + 2));
             for (int i = 0; i < now.Fans.Length; i++)
             {
-                var its = upright ? new RectangleF(area.X, area.Y + i * room, area.Width, room) : new RectangleF(area.X + i * room, area.Y, room, area.Height);
-                var middle = beside ? new PointF(its.X + radius + 2 * zoom, its.Y + room / 2) : new PointF(its.X + its.Width / 2, its.Y + radius + 3 * zoom);
+                var cell = upright ? new RectangleF(area.X, area.Y + i * room, area.Width, room) : new RectangleF(area.X + i * room, area.Y, room, area.Height);
+                var middle = beside ? new PointF(cell.X + radius + 2 * zoom, cell.Y + room / 2) : new PointF(cell.X + cell.Width / 2, cell.Y + radius + 3 * zoom);
                 using (var light = new SolidBrush(Color.FromArgb(30, now.Accent)))
                     foreach (float more in new[] { 1.22f, 1.12f })
                         g.FillEllipse(light, middle.X - radius * more, middle.Y - radius * more, radius * 2 * more, radius * 2 * more);
@@ -391,13 +452,13 @@ internal sealed class BoardMap : IDisposable
                 wheels.Add(new BoardMotion.Wheel($"fan {now.Fans[i].Id}", middle, radius * 0.94f, now.Accent));
                 if (beside)
                 {
-                    float left = its.X + radius * 2 + 12 * zoom;
-                    Text(Cut(now.Fans[i].Name, small, its.Right - left), small, new PointF(left, middle.Y - small.Height * 0.48f), now.Palette.Peak, StringAlignment.Near);
-                    Text(now.Fans[i].Speed, large, new PointF(left, middle.Y + large.Height * 0.44f), now.Palette.Normal, StringAlignment.Near);
+                    float left = cell.X + radius * 2 + 12 * zoom;
+                    Text(Cut(now.Fans[i].Name, small, Math.Max(cell.Right - left, cell.Width * Larger(its) - radius * 2)), small, new PointF(left, middle.Y - small.Height * 0.48f), now.Palette.Peak, StringAlignment.Near, its);
+                    Text(now.Fans[i].Speed, large, new PointF(left, middle.Y + large.Height * 0.44f), now.Palette.Normal, StringAlignment.Near, its);
                     continue;
                 }
-                Text(Cut(now.Fans[i].Name, small, its.Width), small, new PointF(middle.X, middle.Y + radius + 6 * zoom + small.Height * 0.5f), now.Palette.Peak);
-                Text(now.Fans[i].Speed, large, new PointF(middle.X, middle.Y + radius + 6 * zoom + small.Height * 0.95f + large.Height * 0.5f), now.Palette.Normal);
+                Text(Cut(now.Fans[i].Name, small, cell.Width * Math.Max(1, Larger(its))), small, new PointF(middle.X, middle.Y + radius + 6 * zoom + small.Height * 0.5f), now.Palette.Peak, look: its);
+                Text(now.Fans[i].Speed, large, new PointF(middle.X, middle.Y + radius + 6 * zoom + small.Height * 0.95f + large.Height * 0.5f), now.Palette.Normal, look: its);
             }
         }
 

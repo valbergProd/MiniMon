@@ -511,6 +511,9 @@ internal sealed class Look
     /// <summary>How the motherboard's picture looks, if the boxes have it.</summary>
     public BoardLook Board { get; set; } = BoardLook.Default;
 
+    /// <summary>How the texts on the live motherboard look, where that's not as the window's.</summary>
+    public BoardTexts BoardTexts { get; set; } = BoardTexts.None;
+
     public GraphLook Graphs { get; set; } = GraphLook.Default;
 
     /// <summary>The style of a value's graph: its own, or else the one of all graphs. Memory used and free share theirs.</summary>
@@ -646,6 +649,7 @@ internal sealed class Look
         Pictures = PictureLook.Default;
         _ownPictures.Clear();
         Board = BoardLook.Default;
+        BoardTexts = BoardTexts.None;
         Graphs = GraphLook.Default;
         _graphStyles.Clear();
         _formats.Clear();
@@ -824,6 +828,11 @@ internal sealed class Look
             Board = BoardLook.Parse(value);
             return;
         }
+        if (key.StartsWith("Look.BoardText.", StringComparison.Ordinal))
+        {
+            BoardTexts = BoardTexts.With(key["Look.BoardText.".Length..], value);
+            return;
+        }
         bool before = key.StartsWith("Look.NameBefore.", StringComparison.Ordinal);
         if (before || key.StartsWith("Look.Name.", StringComparison.Ordinal))
         {
@@ -973,6 +982,8 @@ internal sealed class Look
             yield return $"Look.Picture.{part}={own.Save()}";
         if (Board != BoardLook.Default)
             yield return $"Look.Board={Board.Save()}";
+        foreach (var (key, text) in BoardTexts.Save())
+            yield return $"Look.BoardText.{key}={text}";
         if (StatusLabel != StatusLabel.Default)
             yield return FormattableString.Invariant($"Look.StatusLabel={(StatusLabel is { On: true, Beside: true } ? "Beside" : StatusLabel.On.ToString())}|{StatusLabel.X}|{StatusLabel.Y}|{StatusLabel.Text}");
         if (Spacing != 100)

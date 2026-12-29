@@ -97,9 +97,13 @@ internal static partial class Checks
                     && About(now.X + now.Width / 2.0, was.X + was.Width / 2.0) && About(now.Y + now.Height / 2.0, was.Y + was.Height / 2.0), $"{was} -> {now}");
             }
             Check($"{what}: the texts of the board's own temperatures are where they were", plan.Places[BoardSpot.Chipset] == usual.Places[BoardSpot.Chipset] && plan.Places[BoardSpot.Power] == usual.Places[BoardSpot.Power]);
-            Check($"{what}: the network has room for its text", About(plan.Places[BoardSpot.Network].Width, usual.Places[BoardSpot.Network].Width * text / 100.0) && plan.Places[BoardSpot.Network].Area.Right == usual.Places[BoardSpot.Network].Area.Right,
-                plan.Places[BoardSpot.Network]);
-            Check($"{what}: it's drawn again for that", plan.TextScale == text / 100f && plan.Key != usual.Key);
+            // Larger texts are just that: nothing else is larger for them, and nothing moves.
+            Check($"{what}: the network is where it was", plan.Places[BoardSpot.Network] == usual.Places[BoardSpot.Network], plan.Places[BoardSpot.Network]);
+            var parts = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), look with { Text = 100 });
+            Check($"{what}: the texts change nothing but themselves", plan.Places.All(p => parts.Places[p.Key] == p.Value) && plan.Places.Count == parts.Places.Count && (text > 100 || plan.Key == parts.Key));
+            // Beside the board there's room for them, so they can be read whole: that's all that's larger.
+            Check($"{what}: larger texts beside the board have room there", plan.Canvas.Contains(parts.Canvas) && (text > 100 ? plan.Canvas.Width > parts.Canvas.Width && plan.Canvas.Left <= parts.Canvas.Left && plan.Key != parts.Key : plan.Canvas == parts.Canvas)
+                && plan.Canvas.Width - parts.Canvas.Width < 520 * Math.Max(0, text - 100) / 100 + 1, $"{plan.Canvas}, {parts.Canvas}");
             // A place of the user's own is kept as it is by itself, and seen as large as all the others.
             var seen = new BoardPlace(100, 120, 180, 150);
             foreach (var spot in new[] { BoardSpot.Cpu, BoardSpot.Drive1, BoardSpot.Network, BoardSpot.Fans, BoardSpot.Chipset })
@@ -115,7 +119,12 @@ internal static partial class Checks
                 && About(card.Height, moved.Height * larger / 100.0) && its.Canvas.Contains(card.Area), card);
             Check($"{what}: the user's own place is that much larger, too", its.Places[BoardSpot.Cpu] == BoardPlan.Sized(BoardSpot.Cpu, seen, look) && About(its.Places[BoardSpot.Cpu].Width, seen.Width * larger / 100.0), its.Places[BoardSpot.Cpu]);
         }
-        Check("as it comes, nothing is larger", BoardPlan.Sized(BoardSpot.Cpu, new(100, 120, 90, 80), BoardLook.Default) == new BoardPlace(100, 120, 90, 80) && usual.TextScale == 1);
+        // One text that's larger than the others has that room, too; one on the board needs none.
+        var net = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), BoardLook.Default, texts: s => s == BoardSpot.Network ? 2 : 1);
+        var cpuText = BoardPlan.Of(Photo(0.8), HardwareParts.Atx, pc, new(true, true, 2), BoardLook.Default, texts: s => s == BoardSpot.Cpu ? 3 : 0.5f);
+        Check("a larger text of the network's has room at its side", net.Canvas.Left < usual.Canvas.Left - 100 && net.Canvas.Right == usual.Canvas.Right && net.Canvas.Height == usual.Canvas.Height, $"{net.Canvas}, {usual.Canvas}");
+        Check("a text on the board needs none, and a smaller one no less", cpuText.Canvas == usual.Canvas, $"{cpuText.Canvas}, {usual.Canvas}");
+        Check("as it comes, nothing is larger", BoardPlan.Sized(BoardSpot.Cpu, new(100, 120, 90, 80), BoardLook.Default) == new BoardPlace(100, 120, 90, 80));
         // As close as can be, and in every direction.
         foreach (var to in new Rectangle[] { new(100, 0, 100, 100), new(0, 100, 100, 100), new(-100, 0, 100, 100), new(0, -100, 100, 100), new(300, 40, 60, 60), new(-300, 40, 60, 60), new(300, 300, 60, 60), new(-300, -300, 60, 60), new(20, 500, 30, 30) })
             Check($"a line to {to}, if there's room for one", BoardPlan.Route(new(0, 0, 100, 100), to, [], [], [], 1000) is { Length: 2 or 3 } way ? way[0] != way[^1] : to.X is 100 or -100 || to.Y is 100 or -100, to);
@@ -131,6 +140,38 @@ internal static partial class Checks
         Check("shown again, it's as before", look.With(BoardSpot.Fans, true).With(BoardSpot.Drive2, true) == look with { Hidden = 0 });
         var sized = look with { Text = 150, Parts = 120, Shakes = true };
         Check("how large it is and that it shakes, too", BoardLook.Parse(sized.Save()) == sized && sized.Save() == "True|False|80|Drive2,Fans|150|120|True", sized.Save());
+        Check("and that the board's own picture isn't there", BoardLook.Parse((sized with { Photo = false }).Save()) == sized with { Photo = false } && (look with { Photo = false }).Save() == "True|False|80|Drive2,Fans|100|100|False|False"
+            && BoardLook.Parse(sized.Save()).Photo && BoardLook.Parse("True|False|80|").Photo, (look with { Photo = false }).Save());
+        // How a text looks: its own way, and where it says nothing, as all of them.
+        var text = new BoardText("Consolas", true, null, 140, Color.FromArgb(255, 0x12, 0x34, 0x56), 3, null, 0, Color.FromArgb(255, 1, 2, 3));
+        Check("a text's look is read as it was written", BoardText.Parse(text.Save()) == text && BoardText.Parse(BoardText.Default.Save()) == BoardText.Default && text.Save() == "Consolas|True||140|#123456|3||0|#010203", text.Save());
+        Check("an odd one is as far as it goes", BoardText.Parse("") == BoardText.Default && BoardText.Parse("|x|True|9999|red?|99|#FFFFFF|-4|") is { Font: null, Bold: null, Italic: true, Size: BoardText.MaxSize, Color: null, Outline: BoardText.MaxOutline, Back: 0 } odd
+            && odd.OutlineColor == Color.FromArgb(255, 255, 255, 255), BoardText.Parse("|x|True|9999|red?|99|#FFFFFF|-4|"));
+        var all = BoardText.Default with { Font = "Arial", Outline = 2, Back = 40 };
+        var texts = BoardTexts.None.With(null, all).With(BoardSpot.Gpu, text);
+        Check("one text has what's its own, and the rest as all of them", texts.Of(BoardSpot.Gpu) is { Font: "Consolas", Bold: true, Size: 140, Outline: 3, Back: 0 } && texts.Of(BoardSpot.Cpu) == all && texts.OwnOf(BoardSpot.Cpu) == BoardText.Default
+            && BoardTexts.None.Of(BoardSpot.Cpu) == BoardText.Default, texts);
+        Check("the same looks are the same", texts == BoardTexts.None.With(BoardSpot.Gpu, text).With(null, all) && texts != BoardTexts.None && texts.With(null, BoardText.Default).With(BoardSpot.Gpu, BoardText.Default) == BoardTexts.None
+            && texts.GetHashCode() == BoardTexts.None.With(BoardSpot.Gpu, text).With(null, all).GetHashCode());
+        var back = texts.Save().Aggregate(BoardTexts.None, (t, line) => t.With(line.Key, line.Value));
+        Check("they're read as they were written", back == texts && texts.Save().Select(t => t.Key).SequenceEqual(["All", "Gpu"]) && BoardTexts.None.With("Nothing", text.Save()) == BoardTexts.None
+            && BoardTexts.None.With("3", text.Save()) == BoardTexts.None && !BoardTexts.None.Save().Any(), string.Join(" ", texts.Save()));
+        var whole = new Look { BoardTexts = texts, Board = look with { Photo = false } };
+        var kept = new Look();
+        foreach (string line in whole.Save())
+            if (line.Split('=', 2) is { Length: 2 } pair)
+                kept.Load(pair[0], pair[1]);
+        Check("and with the rest of the look", kept.BoardTexts == texts && kept.Board == whole.Board && whole.Save().Count(l => l.StartsWith("Look.BoardText.")) == 2, string.Join(" ", whole.Save().Where(l => l.Contains("Board"))));
+        kept.Reset();
+        Check("a look set back has none of it", kept.BoardTexts == BoardTexts.None && kept.Board == BoardLook.Default && !new Look().Save().Any(l => l.Contains("BoardText")));
+        // The frame around the window goes with the background of a live motherboard, and only with that.
+        var framed = new Look { BorderWidth = 1 };
+        Check("a window with a background has its frame", Chrome.FrameStrength(framed, true, true, 1) == 1 && Chrome.FrameStrength(framed, true, true, 0.8) == 1 && Chrome.FrameStrength(framed, true, false, 0.01) == 1
+            && Chrome.FrameStrength(new Look(), true, true, 1) == 0);
+        Check("it fades with the last of a live motherboard's background", Chrome.FrameStrength(framed, true, true, 0.1) is > 0.3 and < 0.5 && Chrome.FrameStrength(framed, true, true, 0.01) is > 0 and < 0.05
+            && Chrome.FrameStrength(framed, false, true, 0.01) == 1, Chrome.FrameStrength(framed, true, true, 0.01));
+        framed.BackgroundHidden = true;
+        Check("a live motherboard without a background has none, and another window still has", Chrome.FrameStrength(framed, true, true, 0) == 0 && Chrome.FrameStrength(framed, true, false, 0) == 1 && Chrome.FrameStrength(framed, false, true, 0) == 1);
         Check("a size that can't be is the nearest that can", BoardLook.Parse("True|True|62||9|9999|x") == BoardLook.Default with { Live = true, Text = BoardLook.MinSize, Parts = BoardLook.MaxSize }, BoardLook.Parse("True|True|62||9|9999|x"));
         Check("odd ones are the default, as far as they are", BoardLook.Parse("") == BoardLook.Default && BoardLook.Parse("True|x|999|Nothing,3,Cpu") == new BoardLook(true, true, 100, 1), BoardLook.Parse("True|x|999|Nothing,3,Cpu"));
         var seen = new BoardSeen(true, false, ["CPU Fan", "System Fan #1"]);
@@ -365,6 +406,27 @@ internal static partial class Checks
             Check($"{family}: what's moving isn't drawn with it", !Draw(now with { Look = look with { Moves = true } }, 700).SequenceEqual(drawn));
             foreach (int width in new[] { 60, 200, 1600 })
                 Check($"{family}: also {width} wide", Draw(now, width).Any(p => p != 0));
+
+            // How the texts look, each or all of them; what they're read on; and the board without its own picture.
+            int[] Shown(BoardTexts texts, BoardLook? other = null, PictureLook? board = null) => Draw(now with { Texts = texts, Look = other ?? look, BoardPicture = board ?? PictureLook.Default }, 700);
+            int Differing(int[] other) => other.Zip(drawn).Count(p => p.First != p.Second);
+            var outlined = Shown(BoardTexts.None.With(null, BoardText.Default with { Outline = 3, OutlineColor = Color.Magenta }));
+            Check($"{family}: a line around the texts is seen", outlined.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 200 && !drawn.Any(p => (p & 0xFFFFFF) == 0xFF00FF), outlined.Count(p => (p & 0xFFFFFF) == 0xFF00FF));
+            var one = Shown(BoardTexts.None.With(BoardSpot.Cpu, BoardText.Default with { Color = Color.Magenta, Bold = true, Italic = true, Font = "Consolas", Size = 150 }));
+            // A part's text is right above it, or below it.
+            Rectangle Around(BoardSpot spot) => Rectangle.FromLTRB(At(plan.Places[spot].Area.Location).X - 40, At(new(0, plan.Places[spot].Area.Y - 60)).Y, At(new(plan.Places[spot].Area.Right, 0)).X + 40, At(new(0, plan.Places[spot].Area.Bottom + 60)).Y);
+            var (byCpu, byGpu) = (Around(BoardSpot.Cpu), Around(BoardSpot.Gpu));
+            bool Same(int[] other, Rectangle area) => Enumerable.Range(area.Y, area.Height).All(y => Enumerable.Range(area.X, area.Width).All(x => x < 0 || y < 0 || x >= 700 || (y * 700 + x) is var i && (i >= other.Length || other[i] == drawn[i])));
+            Check($"{family}: one text looks its own way, and the others as they did", one.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 40 && Same(one, byGpu) && !Same(one, byCpu), $"{one.Count(p => (p & 0xFFFFFF) == 0xFF00FF)} {byCpu} {byGpu}");
+            var bare = Shown(BoardTexts.None.With(null, BoardText.Default with { Back = 0 }));
+            var solid = Shown(BoardTexts.None.With(null, BoardText.Default with { Back = 100, BackColor = Color.Magenta }));
+            Check($"{family}: what a text is read on can be another color, or not there", solid.Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 1500 && Differing(bare) > 300 && !bare.SequenceEqual(solid), $"{solid.Count(p => (p & 0xFFFFFF) == 0xFF00FF)} {Differing(bare)}");
+            var gone = Shown(BoardTexts.None, look with { Photo = false });
+            Check($"{family}: without the board's picture there are the parts and the lines", gone.Count(p => p >>> 24 > 128) is var left && left > 2000 && left < drawn.Count(p => p >>> 24 > 128) / 2, $"{gone.Count(p => p >>> 24 > 128)} of {drawn.Count(p => p >>> 24 > 128)}");
+            Check($"{family}: and with it again it's as it was", Shown(BoardTexts.None).SequenceEqual(drawn));
+            if (PictureStore.IsId(picture.Id) || name is not null)
+                Check($"{family}: the board's own picture has an outline, if it's to", Shown(BoardTexts.None, board: PictureLook.Default with { Outline = 6, OutlineColor = Color.Magenta }).Count(p => (p & 0xFFFFFF) == 0xFF00FF) > 100);
+            _ = Shown(BoardTexts.None);
 
             // Larger parts and texts.
             var large = look with { Parts = 130, Text = 170 };

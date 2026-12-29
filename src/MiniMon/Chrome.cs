@@ -78,6 +78,15 @@ internal static class Chrome
     /// <summary>How much of a frame needs room of its own, so it doesn't cover the text.</summary>
     public static int Thick(int border, float scale) => Math.Max(0, border - Math.Max(Slim, (int)(Slim * scale)));
 
+    /// <summary>
+    /// How much of the user's frame around the window is there, from 0 to 1. Around a live motherboard it goes with the background: whole
+    /// while most of that is there, fainter with the last quarter of it, and gone when the background is, or it would be a line around
+    /// nothing. Another window can be just a frame and its text.
+    /// </summary>
+    /// <param name="backgroundOpacity">How much of the background is there, from 0 to 1.</param>
+    public static double FrameStrength(Look look, bool minimal, bool liveBoard, double backgroundOpacity) =>
+        look.BorderWidth <= 0 ? 0 : !(minimal && liveBoard) ? 1 : look.BackgroundHidden ? 0 : Math.Clamp(backgroundOpacity * 4, 0, 1);
+
     /// <summary>How thick a frame can be drawn: the classic design has no room for a thick one.</summary>
     public static int FrameWidth(int border, bool minimal) => minimal ? border : Math.Min(border, Slim);
 

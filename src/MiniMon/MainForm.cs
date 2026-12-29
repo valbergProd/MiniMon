@@ -2829,7 +2829,11 @@ internal sealed partial class MainForm : Form, IAppearanceHost
     /// <summary>The user's own frame around the window, if any.</summary>
     private void PaintFrame(Graphics g)
     {
-        Chrome.PaintFrame(g, Chrome.Frame(_settings.Look, _minimal, _scale, ClientSize), Chrome.FrameWidth(_settings.Look.BorderWidth, _minimal), FrameColor, _minimal && _settings.Look.Rounded ? S(8) : 0);
+        double strength = Chrome.FrameStrength(_settings.Look, _minimal, IsLive, BackgroundOpacity);
+        if (strength <= 0)
+            return;
+        var color = strength >= 1 ? FrameColor : Color.FromArgb((int)Math.Round(255 * strength), FrameColor);
+        Chrome.PaintFrame(g, Chrome.Frame(_settings.Look, _minimal, _scale, ClientSize), Chrome.FrameWidth(_settings.Look.BorderWidth, _minimal), color, _minimal && _settings.Look.Rounded ? S(8) : 0);
     }
 
     /// <summary>The system menu look, without the separator line it draws under a menu bar (it sits in the title line).</summary>

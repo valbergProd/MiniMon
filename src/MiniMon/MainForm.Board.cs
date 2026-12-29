@@ -44,8 +44,10 @@ internal sealed partial class MainForm
     {
         var (picture, family) = _pictures.BoardFromAbove;
         var seen = _settings.BoardSeen;
+        var texts = _settings.Look.BoardTexts;
         return BoardPlan.Of(picture, family, _pictures.Parts, new BoardHas(seen.Chipset, seen.Power, ShownFans.Count), look,
-            spot => _settings.BoardPlaces.TryGetValue(PlaceKey(picture, family, spot), out var own) ? own : null);
+            spot => _settings.BoardPlaces.TryGetValue(PlaceKey(picture, family, spot), out var own) ? own : null,
+            spot => look.TextScale * Math.Clamp(texts.Of(spot).Size, BoardText.MinSize, BoardText.MaxSize) / 100f);
     }
 
     /// <summary>The same place in another picture would be somewhere else, so it goes with that. All drawings of a size are alike.</summary>
@@ -89,8 +91,10 @@ internal sealed partial class MainForm
                     text = Text((null, drive.Temp), (null, drive.Free));
                     break;
             }
-            var color = Tint.ColorOf(level, look.Pictures, look.WarmFrom, look.HotAbove, Palette);
-            spots.Add(new SpotNow(spot, picture, level, color ?? Palette.Peak, text));
+            // Its picture looks as it does elsewhere in the window: with its own outline and glow, if it has them.
+            var own = part is PicturePart pictured ? look.PictureOf(pictured) : look.Pictures;
+            var color = Tint.ColorOf(level, own, look.WarmFrom, look.HotAbove, Palette);
+            spots.Add(new SpotNow(spot, picture, level, color ?? Palette.Peak, text) { Look = own, Busy = part is PicturePart busy ? view.Levels.Busy(busy) : null });
         }
         var ram = _pictures[PicturePart.Ram];
         string slots = ram?.Slots is { Length: >= 1 and <= 8 } known && known.Contains('1') ? known : new string('1', Math.Clamp(ram?.Count ?? 2, 1, 4));
@@ -102,6 +106,8 @@ internal sealed partial class MainForm
             // The card's own fans turn in its picture, if its fan is among those that are shown.
             CardFans = board.Moves && ShownFans.Contains(CardFan) && _pictures[PicturePart.Gpu] is { Kind: PictureKind.GraphicsCard } ? _pictures.CardFans : [],
             Shaking = board.Shakes ? _shakes.Where(s => s.Value > Environment.TickCount64).Select(s => s.Key).Order().ToArray() : [],
+            Texts = look.BoardTexts,
+            BoardPicture = look.PictureOf(PicturePart.Board),
         };
     }
 
@@ -214,6 +220,76 @@ internal sealed partial class MainForm
             ApplyTransparency(); // what moves is drawn another way
         }
     }
+
+    /// <summary>How the texts on it look, where that's not as the window's.</summary>
+    internal BoardTexts BoardTexts
+    {
+        get => _settings.Look.BoardTexts;
+        set
+        {
+            _settings.Look.BoardTexts = value;
+            BoardEdited();
+        }
+    }
+
+    /// <summary>The font the texts on it have unless they have another.</summary>
+    internal TextStyle BoardFont => _settings.Look.Text;
+
+    /// <summary>How the picture of something on it looks; null is all of them. That's the same as elsewhere in the window: a part's picture is one picture.</summary>
+    internal PictureLook BoardPicture(PicturePart? part) => part is PicturePart one ? _settings.Look.PictureOf(one) : _settings.Look.Pictures;
+
+    /// <param name="change">Of all of them, it changes this one thing in each: what else one has of its own stays.</param>
+    internal void ChangeBoardPicture(PicturePart? part, Func<PictureLook, PictureLook> change)
+    {
+        if (part is PicturePart one)
+            _settings.Look.SetPicture(one, change(_settings.Look.PictureOf(one)));
+        else
+            _settings.Look.ChangePictures(change);
+        BoardEdited();
+    }
+
+    /// <summary>How see-through the window's background is, in percent; all the way is none at all.</summary>
+    internal int BoardBackground
+    {
+        get => _settings.Transparency;
+        set
+        {
+            SetTransparency(Math.Clamp(value, 0, AppSettings.MaxTransparency), _settings.TextTransparency);
+            _settings.Save();
+            SyncMenuChecks();
+            _boardForm?.Renew();
+        }
+    }
+
+    /// <summary>The window's background color; null is the design's own.</summary>
+    internal Color? BoardBackColor
+    {
+        get => _settings.Look[LookColor.Background];
+        set
+        {
+            _settings.Look[LookColor.Background] = value;
+            ApplyLook();
+            BoardEdited();
+        }
+    }
+
+    /// <summary>
+    /// How thick the frame around the window is, px at 100% scaling; 0 for none. Around the live motherboard it fades with the last of the
+    /// background, and isn't there without one (see <see cref="Chrome.FrameStrength"/>).
+    /// </summary>
+    internal int BoardFrame
+    {
+        get => _settings.Look.BorderWidth;
+        set
+        {
+            _settings.Look.BorderWidth = Math.Clamp(value, 0, Look.MaxBorder);
+            ApplyLook();
+            BoardEdited();
+        }
+    }
+
+    /// <summary>What the window's background is when it has no color of its own.</summary>
+    internal Color BoardBackShown => Palette.Background;
 
     internal Func<string, Pixels?> PictureSource => _pictures.Source;
 
