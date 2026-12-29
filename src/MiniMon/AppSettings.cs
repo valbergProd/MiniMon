@@ -173,6 +173,9 @@ internal sealed class AppSettings
     /// <summary>Whether MiniMon asks GitHub for a newer version when it starts, and every hour. On by default. Stored as "CheckUpdates".</summary>
     public bool CheckUpdates { get; set; } = true;
 
+    /// <summary>The user's answer to what MiniMon says about the task that starts it as administrator (AdminTask): keep it, and don't ask again. Stored as "KeepAdminTask".</summary>
+    public bool KeepAdminTask { get; set; }
+
     /// <summary>A newer version the user doesn't want to hear about. Stored as "SkipUpdate".</summary>
     public string? SkipUpdate { get; set; }
 
@@ -283,6 +286,7 @@ internal sealed class AppSettings
                     case "Advanced" when bool.TryParse(parts[1], out var av): settings.Advanced = av; break;
                     case "CheckUpdates" when bool.TryParse(parts[1], out var cu): settings.CheckUpdates = cu; break;
                     case "SkipUpdate" when parts[1].Length > 0: settings.SkipUpdate = parts[1]; break;
+                    case "KeepAdminTask" when bool.TryParse(parts[1], out var kt): settings.KeepAdminTask = kt; break;
                     case "ModulePhysics" when bool.TryParse(parts[1], out var mp): settings.ModulePhysics = mp; break;
                     case "LogFolder" when parts[1].Length > 0: settings.LogFolder = parts[1]; break;
                     case "TrayIcon" when bool.TryParse(parts[1], out var ti): settings.TrayIcon = ti; break;
@@ -392,6 +396,8 @@ internal sealed class AppSettings
             lines.Add($"CheckUpdates={CheckUpdates}");
             if (SkipUpdate is not null)
                 lines.Add($"SkipUpdate={SkipUpdate}");
+            if (KeepAdminTask)
+                lines.Add($"KeepAdminTask={KeepAdminTask}");
             lines.Add($"Pictures={PicturesOn}");
             lines.AddRange(PictureChoices.OrderBy(c => c.Key).Select(c => $"Picture.{c.Key}={c.Value.Id}|{c.Value.Words}"));
             if (BoardSeen != BoardSeen.Nothing)

@@ -5,9 +5,6 @@ namespace MiniMon;
 
 internal static class Program
 {
-    /// <summary>Created by tools\admin-shortcut.ps1; runs this exe with highest privileges.</summary>
-    private const string AdminTaskName = "MiniMon (admin)";
-
     /// <summary>Set when MiniMon has been updated, or is to use a newer .NET: this exe is started again when it has closed.</summary>
     internal static string? RestartWith;
 
@@ -51,7 +48,7 @@ internal static class Program
 
         // Started without admin rights (e.g. double-clicked) while the admin task exists:
         // hand over to the task so CPU/DIMM temperatures work, without a UAC prompt.
-        if (!OrdinaryRights.IsElevated && TryRunAdminTask())
+        if (!OrdinaryRights.IsElevated && AdminTask.Run(Environment.ProcessPath))
         {
             BringExistingToFront(waitMs: 3000);
             return 0;
@@ -123,36 +120,6 @@ internal static class Program
         while (Environment.TickCount64 < deadline && FindWindow(null, "MiniMon") == window)
             Thread.Sleep(100);
         WaitForExit(owner);
-    }
-
-    /// <summary>
-    /// Starts the admin task if it exists and points at this exe. If it is already running,
-    /// the task's "ignore new instance" setting makes this a no-op. Returns false on any problem,
-    /// in which case MiniMon just runs normally without admin rights.
-    /// </summary>
-    private static bool TryRunAdminTask()
-    {
-        try
-        {
-            var type = Type.GetTypeFromProgID("Schedule.Service");
-            if (type is null)
-                return false;
-            dynamic service = Activator.CreateInstance(type)!;
-            service.Connect();
-            dynamic task = service.GetFolder(@"\").GetTask(AdminTaskName);
-
-            // Only hand over to the same exe, never to an older copy somewhere else.
-            string taskExe = task.Definition.Actions.Item(1).Path;
-            if (!string.Equals(Path.GetFullPath(taskExe), Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            task.Run(null);
-            return true;
-        }
-        catch
-        {
-            return false; // task missing, Task Scheduler unavailable, or the run was refused
-        }
     }
 
     /// <summary>
